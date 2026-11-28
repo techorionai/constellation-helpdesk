@@ -1,0 +1,98 @@
+# MCP server
+
+The helpdesk service has a built-in MCP server. A client such as an agent gateway calls the same operations as the REST API. Each tool calls the same command or query as the REST handler of its operation. A tool call writes the same events and audit entries. See section 4 of `VISION.md` in the planner repository.
+
+The server uses the package `mcpserver` of `constellation-platform-go`. The transport is Streamable HTTP in stateless mode with JSON responses.
+
+## Endpoint
+
+| Item | Value |
+| ---- | ----- |
+| MCP endpoint | `POST <base URL>/mcp` |
+| Protected resource metadata (RFC 9728) | `GET <base URL>/.well-known/oauth-protected-resource/mcp` |
+| Audience of the token | `helpdesk` |
+
+The `<base URL>` is `HELPDESK_PUBLIC_BASE_URL`. See `configuration.md`. The `/mcp` route is on the public listener, next to the REST routes. It is not in the scope table of the REST server. The `mcpserver` package checks the scopes of each tool call.
+
+The metadata names the resource `<base URL>/mcp` and the issuer of identity as authorization server. A response with the status 401 has the header `WWW-Authenticate` with the parameter `resource_metadata`. Each response has `Cache-Control: no-store` and `Pragma: no-cache`.
+
+The token is the same as for the REST API: a JWT access token, or a personal API token with the prefix `cpat_`. The service accepts the audience `helpdesk` only.
+
+## Public base URL rule
+
+`HELPDESK_PUBLIC_BASE_URL` must start with `https://`, or with `http://localhost` for development. It has no path, no query, no fragment, and no user info. A `/` at the end is an error. The service does not start with a value that breaks these rules. A reverse proxy must send `/mcp` and `/.well-known/oauth-protected-resource/mcp` to the service.
+
+## Tools
+
+Each tool has the scope of its operation in the contract. A tool has the scope in the `_meta` of `tools/list`, with the key `ai.techorion.constellation/requiredScopes`. A read tool has the hint `readOnly`.
+
+| Tool | Operation | Scope | Input properties |
+| ---- | --------- | ----- | ---------------- |
+| `list_customers` | `Customers_list` | `helpdesk:customer:read` | `pageToken`, `pageSize`. It has no filter. |
+| `get_customer` | `Customers_get` | `helpdesk:customer:read` | `customerId` (required). |
+| `lookup_customer` | `Customers_lookup` | `helpdesk:customer:read` | `email` (required, 1 to 254 characters). |
+| `create_customer` | `Customers_create` | `helpdesk:customer:write` | `name` and `email` (required), `phone`. |
+| `update_customer` | `Customers_update` | `helpdesk:customer:write` | `customerId` (required), `name`, `email`, `phone`. |
+| `list_tickets` | `Tickets_list` | `helpdesk:ticket:read` | `status`, `priority`, `customerId`, `pageToken`, `pageSize`. |
+| `get_ticket` | `Tickets_get` | `helpdesk:ticket:read` | `ticketId` (required). |
+| `create_ticket` | `Tickets_create` | `helpdesk:ticket:write` | `subject` and `customerId` (required), `description`, `priority`. |
+| `update_ticket` | `Tickets_update` | `helpdesk:ticket:write` | `ticketId` (required), `subject`, `description`, `priority`, `status`. |
+
+The names of the properties are the names of the contract. The schemas of a tool come from its operation in the embedded OpenAPI file. They have the same types, enum values, lengths, limits, and formats. A unit test compares each schema with its operation. The output schema of a tool is the schema of the 200 or 201 response. A list tool returns `items` and `nextPageToken`.
+
+`lookup_customer` finds one customer by email address. The match is exact and has no case. It is a read. It writes no event and no audit entry. No tool result, error text, log record, or span has the email value.
+
+## Errors
+
+| Case | Result |
+| ---- | ------ |
+| Token missing, not valid, or for another audience | HTTP 401 with `resource_metadata`. |
+| Scope missing | HTTP 403 with the code `insufficient_scope` and the list `missingScopes`. |
+| Argument not valid for the schema | Tool result with `isError` true and the code `invalid_arguments`. Each bad value has a field error. The `field` is a JSON Pointer, for example `/status`. An argument that the schema does not name is also not valid. |
+| Domain refusal | Tool result with `isError` true and the code of the contract: `customer_email_taken`, `customer_not_found`, `ticket_not_found`, `customer_unknown`, `empty_update`, `validation_failed`, `invalid_page_token`, `invalid_parameter`, or `unavailable`. A `validation_failed` result has the field errors of the contract. The message of an `unavailable` result gives the wait time in seconds. |
+| Email of `lookup_customer` that is not a plain address | `invalid_arguments` with one field error at `/email`. |
+
+The text of an error result is a JSON object with `code`, `message`, and `fields`. The text has no value of the arguments.
+
+## Link templates resource
+
+The resource `constellation://helpdesk/link-templates` gives the link templates. A read needs a valid token and no scope. The content is a `LinkTemplateSet` of `constellation-contracts` with the app `helpdesk` and the base URL of the config.
+
+| Resource type | Template |
+| ------------- | -------- |
+| `ticket` | `{base_url}/tickets/{id}` |
+| `customer` | `{base_url}/customers/{id}` |
+
+The UI pages at these URLs do not exist yet. They come with the UI of the helpdesk.
+
+## Allowed origins
+
+`HELPDESK_MCP__ALLOWED_ORIGINS` is a list of origins with a comma between them. The default is empty. A request with no `Origin` header is always accepted. A request with an `Origin` header that is not in the list gets 403. The usual clients are servers, such as Bifrost, and send no `Origin` header.
+
+## Bifrost settings
+
+Add the helpdesk as an MCP client in the Bifrost settings:
+
+| Setting | Value |
+| ------- | ----- |
+| Connection type | HTTP (Streamable HTTP) |
+| URL | `<base URL>/mcp` |
+| Header | `Authorization: Bearer <token>`. The token has the audience `helpdesk` and the scopes that the agent needs. |
+
+Bifrost adds the name of the client to the name of each tool, so the tool names have no app prefix.
+
+## Example call
+
+```sh
+curl -sS "$BASE/mcp" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_ticket","arguments":{"ticketId":"0192f2c4-7b1e-7c3a-9d4e-5a6b7c8d9e0f"}}}'
+```
+
+## Telemetry
+
+- Span `mcp.tool` for each tool call, with the attribute `mcp.tool.name`. The span has no argument and no result.
+- Counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`. The outcomes are `success`, `error`, `denied`, and `invalid`.
+- The `mcpserver` package never writes the arguments or the results of a tool call to a log or a span.

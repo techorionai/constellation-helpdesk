@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,6 +73,107 @@ func (h HTTP) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 		return nil, err
 	}
 	return cfg.TrustedProxies, nil
+}
+
+// MCP is the config of the MCP endpoint.
+type MCP struct {
+	// AllowedOrigins is a comma list of origins that the endpoint accepts in the
+	// Origin header. The default is empty.
+	AllowedOrigins string `env:"ALLOWED_ORIGINS"`
+}
+
+// OriginList parses AllowedOrigins. Each item is an origin: a scheme, a host,
+// and no path, query, fragment, or user info.
+func (m MCP) OriginList() ([]string, error) {
+	raw := strings.TrimSpace(m.AllowedOrigins)
+	if raw == "" {
+		return nil, nil
+	}
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		// The Origin header of a browser has a scheme and a host in lower case.
+		// A value in other case would never match, so it is normalized.
+		item = lowerOrigin(item)
+		u, err := url.Parse(item)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Hostname() == "" ||
+			u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || u.Opaque != "" ||
+			strings.ContainsAny(item, "?#") || checkHost(u) != nil {
+			return nil, errors.New("each item must be an origin with a scheme and a valid host and port, and no path, query, fragment, or user info")
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// lowerOrigin returns an origin with the scheme and the host in lower case. The
+// text that does not have the form scheme://host stays as it is.
+func lowerOrigin(item string) string {
+	scheme, rest, found := strings.Cut(item, "://")
+	if !found {
+		return item
+	}
+	return strings.ToLower(scheme) + "://" + strings.ToLower(rest)
+}
+
+// checkHost checks the host and the port of a URL. A host name has labels of 1
+// to 63 characters: lower case letters, digits, and hyphens, with no hyphen at
+// the start or at the end. An IP address is also valid. A port is a number from
+// 1 to 65535.
+func checkHost(u *url.URL) error {
+	host := u.Hostname()
+	if host == "" || strings.HasSuffix(u.Host, ":") {
+		return errors.New("the host or the port is empty")
+	}
+	if _, err := netip.ParseAddr(host); err != nil {
+		if len(host) > 253 {
+			return errors.New("the host is too long")
+		}
+		for _, label := range strings.Split(host, ".") {
+			if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return errors.New("the host is not valid")
+			}
+			for _, r := range label {
+				if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+					return errors.New("the host is not valid")
+				}
+			}
+		}
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return errors.New("the port is not valid")
+		}
+	}
+	return nil
+}
+
+// CheckPublicBaseURL checks the public base URL. It must be https, or http on
+// localhost for development. The scheme and the host are in lower case. The host
+// and the port are valid. It has no path, no query, no fragment, and no user
+// info. A slash at the end is an error.
+func CheckPublicBaseURL(raw string) error {
+	if raw == "" {
+		return errors.New("is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || strings.ContainsAny(raw, "?#") || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawPath != "" {
+		return errors.New("must be a URL with no path, no query, no fragment, and no user info")
+	}
+	if raw != lowerOrigin(raw) {
+		return errors.New("must have the scheme and the host in lower case")
+	}
+	if err := checkHost(u); err != nil {
+		return err
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && u.Hostname() == "localhost":
+	default:
+		return errors.New("must start with https://, or with http://localhost for development")
+	}
+	return nil
 }
 
 // Retention is the config of the retention jobs. A job with no period uses the
@@ -159,17 +262,21 @@ func (a Auth) IntrospectConfig() introspect.Config {
 
 // Config is the configuration of the service.
 type Config struct {
-	LogLevel  slog.Level        `env:"LOG_LEVEL" envDefault:"INFO"`
-	HTTP      HTTP              `envPrefix:"HTTP__"`
-	Admin     health.Config     `envPrefix:"ADMIN__"`
-	Database  clientpg.Config   `envPrefix:"DATABASE__"`
-	Valkey    clientvk.Config   `envPrefix:"VALKEY__"`
-	Auth      Auth              `envPrefix:"AUTH__"`
-	Client    clientcred.Config `envPrefix:"CLIENT__"`
-	Identity  identity.Config   `envPrefix:"IDENTITY__"`
-	Events    events.Config     `envPrefix:"EVENTS__"`
-	Audit     Audit             `envPrefix:"AUDIT__"`
-	Retention Retention         `envPrefix:"RETENTION__"`
+	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"INFO"`
+	HTTP     HTTP       `envPrefix:"HTTP__"`
+	// PublicBaseURL is the public URL of the service. The MCP resource URL and
+	// the link templates use it.
+	PublicBaseURL string            `env:"PUBLIC_BASE_URL,required"`
+	MCP           MCP               `envPrefix:"MCP__"`
+	Admin         health.Config     `envPrefix:"ADMIN__"`
+	Database      clientpg.Config   `envPrefix:"DATABASE__"`
+	Valkey        clientvk.Config   `envPrefix:"VALKEY__"`
+	Auth          Auth              `envPrefix:"AUTH__"`
+	Client        clientcred.Config `envPrefix:"CLIENT__"`
+	Identity      identity.Config   `envPrefix:"IDENTITY__"`
+	Events        events.Config     `envPrefix:"EVENTS__"`
+	Audit         Audit             `envPrefix:"AUDIT__"`
+	Retention     Retention         `envPrefix:"RETENTION__"`
 }
 
 // Load reads the environment and checks the values.
@@ -189,6 +296,12 @@ func (c Config) Validate() error {
 	var errs []error
 	if _, err := c.HTTP.TrustedProxyPrefixes(); err != nil {
 		errs = append(errs, fmt.Errorf("%sHTTP__TRUSTED_PROXIES: %w", Prefix, err))
+	}
+	if err := CheckPublicBaseURL(c.PublicBaseURL); err != nil {
+		errs = append(errs, fmt.Errorf("%sPUBLIC_BASE_URL: %w", Prefix, err))
+	}
+	if _, err := c.MCP.OriginList(); err != nil {
+		errs = append(errs, fmt.Errorf("%sMCP__ALLOWED_ORIGINS: %w", Prefix, err))
 	}
 	if c.Database.MaxConns < MinMaxConns {
 		errs = append(errs, fmt.Errorf("%sDATABASE__MAX_CONNS: must be %d or more", Prefix, MinMaxConns))

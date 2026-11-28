@@ -151,6 +151,7 @@ func (h *CreateCustomerHandler) Execute(ctx context.Context, cmd CreateCustomer)
 			Result:  audit.Success,
 			Target:  &audit.Target{Type: TargetCustomer, ID: c.ID},
 			Summary: "Customer created",
+			Details: withChannel(ctx, nil),
 			Time:    now,
 		}); err != nil {
 			return &writeError{what: "audit entry", err: err}

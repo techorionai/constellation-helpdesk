@@ -81,7 +81,7 @@ func (h *UpdateCustomerHandler) Execute(ctx context.Context, cmd UpdateCustomer)
 			Result:  audit.Success,
 			Target:  &audit.Target{Type: TargetCustomer, ID: updated.ID},
 			Summary: "Customer updated",
-			Details: map[string]any{"changedFields": changed},
+			Details: withChannel(ctx, map[string]any{"changedFields": changed}),
 			Time:    updated.UpdatedAt,
 		}); err != nil {
 			return &writeError{what: "audit entry", err: err}

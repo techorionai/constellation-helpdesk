@@ -54,6 +54,10 @@ func WithConfigure(f func(*config.Config)) Option {
 	return func(s *settings) { s.configure = append(s.configure, f) }
 }
 
+// TestPublicBaseURL is the public base URL in the config of a test server. The
+// MCP resource URL and the link templates use it.
+const TestPublicBaseURL = "http://localhost:8081"
+
 // Server is a running helpdesk service.
 type Server struct {
 	App        *services.App
@@ -107,8 +111,9 @@ func (e *Env) StartE(t testing.TB, opts ...Option) (*Server, error) {
 				MaxConcurrent: 16, MaxCallsPerSecond: 20, HTTPTimeout: 5 * time.Second, AllowInsecureHTTP: true,
 			},
 		},
-		Client: e.ClientConfig(s.client),
-		Events: events.Config{URL: e.EventsURL, Timeout: 10 * time.Second, AllowInsecureHTTP: true},
+		PublicBaseURL: TestPublicBaseURL,
+		Client:        e.ClientConfig(s.client),
+		Events:        events.Config{URL: e.EventsURL, Timeout: 10 * time.Second, AllowInsecureHTTP: true},
 	}
 	cfg.Audit.RefusedLimitPerMinute = config.DefaultRefusedLimitPerMinute
 	job := retention.Config{Interval: time.Hour, BatchSize: retention.DefaultBatchSize}

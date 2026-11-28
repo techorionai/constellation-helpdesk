@@ -22,6 +22,7 @@ func setRequired(t *testing.T) {
 	t.Setenv("HELPDESK_CLIENT__ISSUER", "https://id.example.com")
 	t.Setenv("HELPDESK_IDENTITY__URL", "https://id.example.com")
 	t.Setenv("HELPDESK_EVENTS__URL", "https://events.example.com")
+	t.Setenv("HELPDESK_PUBLIC_BASE_URL", "https://helpdesk.example.com")
 }
 
 // U6: a bad value gives an error that names the variable. The audiences are
@@ -119,5 +120,95 @@ func TestMissingEventsURL(t *testing.T) {
 	_, err := config.Load()
 	if err == nil || !strings.Contains(err.Error(), "EVENTS__URL") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// U1: the public base URL and the allowed origins of the MCP endpoint.
+func TestU1_MCPConfig(t *testing.T) {
+	bad := []string{
+		"",
+		"http://example.com",
+		"https://helpdesk.example.com/",
+		"https://helpdesk.example.com/helpdesk",
+		"https://helpdesk.example.com/a/../b",
+		"https://user@helpdesk.example.com",
+		"https://helpdesk.example.com?x=1",
+		"HTTPS://helpdesk.example.com",
+		"https://Helpdesk.Example.com",
+		"https://..",
+		"https://helpdesk..example.com",
+		"https://-helpdesk.example.com",
+		"https://helpdesk.example.com:99999",
+		"https://helpdesk.example.com:0",
+		"https://helpdesk.example.com:",
+		"http://localhost:99999",
+	}
+	for _, v := range bad {
+		t.Run("base URL "+v, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("HELPDESK_PUBLIC_BASE_URL", v)
+			_, err := config.Load()
+			if err == nil || !strings.Contains(err.Error(), "PUBLIC_BASE_URL") {
+				t.Fatalf("error = %v, want the variable HELPDESK_PUBLIC_BASE_URL", err)
+			}
+		})
+	}
+	for _, v := range []string{"https://helpdesk.example.com", "http://localhost:8081"} {
+		t.Run("base URL "+v, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("HELPDESK_PUBLIC_BASE_URL", v)
+			cfg, err := config.Load()
+			if err != nil || cfg.PublicBaseURL != v {
+				t.Fatalf("config = %q, error = %v", cfg.PublicBaseURL, err)
+			}
+		})
+	}
+
+	t.Run("origins not set", func(t *testing.T) {
+		setRequired(t)
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list, err := cfg.MCP.OriginList(); err != nil || len(list) != 0 {
+			t.Fatalf("origins = %v, error = %v", list, err)
+		}
+	})
+	t.Run("two origins", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HELPDESK_MCP__ALLOWED_ORIGINS", "https://a.example.com, http://localhost:3000")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := cfg.MCP.OriginList()
+		if err != nil || len(list) != 2 || list[0] != "https://a.example.com" || list[1] != "http://localhost:3000" {
+			t.Fatalf("origins = %v, error = %v", list, err)
+		}
+	})
+	t.Run("origin case is normalized", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HELPDESK_MCP__ALLOWED_ORIGINS", "HTTPS://A.Example.com")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := cfg.MCP.OriginList()
+		if err != nil || len(list) != 1 || list[0] != "https://a.example.com" {
+			t.Fatalf("origins = %v, error = %v", list, err)
+		}
+	})
+	for _, v := range []string{
+		"https://a.example.com/path", "a.example.com", "https://a.example.com,", "https://u@a.example.com",
+		"https://..", "https://a.example.com:99999", "https://a.example.com:0", "https://a..example.com",
+	} {
+		t.Run("bad origin "+v, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("HELPDESK_MCP__ALLOWED_ORIGINS", v)
+			_, err := config.Load()
+			if err == nil || !strings.Contains(err.Error(), "MCP__ALLOWED_ORIGINS") {
+				t.Fatalf("error = %v, want the variable HELPDESK_MCP__ALLOWED_ORIGINS", err)
+			}
+		})
 	}
 }

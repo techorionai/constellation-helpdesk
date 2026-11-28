@@ -152,6 +152,7 @@ func (h *CreateTicketHandler) Execute(ctx context.Context, cmd CreateTicket) (do
 			Result:  audit.Success,
 			Target:  &audit.Target{Type: TargetTicket, ID: t.ID},
 			Summary: "Ticket created",
+			Details: withChannel(ctx, nil),
 			Time:    now,
 		}); err != nil {
 			return &writeError{what: "audit entry", err: err}
@@ -282,7 +283,7 @@ func (h *UpdateTicketHandler) Execute(ctx context.Context, cmd UpdateTicket) (do
 			Result:  audit.Success,
 			Target:  &audit.Target{Type: TargetTicket, ID: updated.ID},
 			Summary: "Ticket updated",
-			Details: details,
+			Details: withChannel(ctx, details),
 			Time:    updated.UpdatedAt,
 		}); err != nil {
 			return &writeError{what: "audit entry", err: err}

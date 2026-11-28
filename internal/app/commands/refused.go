@@ -135,7 +135,7 @@ func (r *Refusals) Write(ctx context.Context, p auth.Principal, f Refused) {
 		Action:  f.Action,
 		Result:  f.Result,
 		Summary: f.Summary,
-		Details: map[string]any{"code": f.Code},
+		Details: withChannel(ctx, map[string]any{"code": f.Code}),
 		Time:    r.now(),
 	}
 	if f.TargetID != "" {
