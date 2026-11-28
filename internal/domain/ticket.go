@@ -230,8 +230,8 @@ func checkSubject(ptr, v string) []FieldError {
 }
 
 func checkDescription(ptr, v string) []FieldError {
-	if strings.TrimSpace(v) == "" {
-		return []FieldError{{Field: ptr, Code: CodeRequired, Message: "The description must have at least one character that is not a space."}}
+	if v == "" {
+		return []FieldError{{Field: ptr, Code: CodeRequired, Message: "The description must have at least one character."}}
 	}
 	if utf8.RuneCountInString(v) > MaxDescriptionLength {
 		return []FieldError{{Field: ptr, Code: CodeTooLong, Message: "The description has a maximum of 10000 characters."}}

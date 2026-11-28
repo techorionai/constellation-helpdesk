@@ -22,6 +22,7 @@ func TestU1_TicketCheck(t *testing.T) {
 		{Subject: "S", Description: sp("D"), CustomerID: customerID},
 		{Subject: "S", Description: sp(strings.Repeat("é", 10000)), CustomerID: customerID},
 		{Subject: "S", Description: sp("line 1\nline 2\ttab"), CustomerID: customerID},
+		{Subject: "S", Description: sp("   "), CustomerID: customerID},
 	}
 	for i, in := range valid {
 		if errs := in.Validate(); len(errs) != 0 {
