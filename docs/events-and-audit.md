@@ -2,27 +2,34 @@
 
 ## Event types
 
-The service registers the 5 event types of `api/openapi/helpdesk-event-types.json` with the events service at start. This version writes 2 of them. The ticket types come with the ticket operations.
+The service registers the 5 event types of `api/openapi/helpdesk-event-types.json` with the events service at start. This version writes all 5 of them.
 
 | Type | Written when | Data |
 | ---- | ------------ | ---- |
 | `helpdesk.customer.created` | A customer is created. | `customerId` |
 | `helpdesk.customer.updated` | A real change of a customer. | `customerId` and `changedFields` (`name`, `email`, or `phone`) |
+| `helpdesk.ticket.created` | A ticket is created. | `ticketId`, `number`, `status`, `priority`, and `customerId` |
+| `helpdesk.ticket.updated` | A real change of the subject, the description, or the priority of a ticket. | `ticketId`, `number`, and `changedFields` (`subject`, `description`, or `priority`) |
+| `helpdesk.ticket.status_changed` | A real change of the status of a ticket. | `ticketId`, `number`, `from`, and `to` |
 
-The subject of an event is `customers/<id>`. The source is `/helpdesk`. The actor is the verified principal. The event data has no email, no phone, and no name. It has the ID of the customer and the names of the changed fields only. A consumer reads the customer through the API.
+The subject of an event is `customers/<id>` for a customer and `tickets/<id>` for a ticket. The source is `/helpdesk`. The actor is the verified principal. The event data has no email, no phone, and no name. It has the ID of the customer and the names of the changed fields only. The data of a ticket event has no subject and no description of the ticket. A consumer reads the customer or the ticket through the API.
+
+An update of a ticket that changes the status writes `helpdesk.ticket.status_changed`. An update that changes the subject, the description, or the priority writes `helpdesk.ticket.updated` with the changed fields. An update that changes both writes both events in the same transaction. The status is never in `changedFields`. An update with no real change writes no event.
 
 The outbox writer does not check the data against the `dataSchema`. A unit test builds each event data value and checks it against the `dataSchema` of the contract file. The test finds a difference between the Go type and the contract.
 
 ## Audit entries
 
-Each change writes an audit entry in the transaction of the change. The target is `{type: "customer", id}`.
+Each change writes an audit entry in the transaction of the change. The target is `{type: "customer", id}` for a customer and `{type: "ticket", id}` for a ticket.
 
 | Action | Written when |
 | ------ | ------------ |
 | `helpdesk:customer:create` | A customer is created (`success`). |
 | `helpdesk:customer:update` | A real change of a customer (`success`). The details have `changedFields`. |
+| `helpdesk:ticket:create` | A ticket is created (`success`). |
+| `helpdesk:ticket:update` | A real change of a ticket (`success`). The details have `changedFields` with the names of all changed fields, also `status`. A change of the status also gives `from` and `to`. |
 
-The summary and the details have no email, no phone, and no name.
+The summary and the details have no email, no phone, no name, no subject, and no description. The text of a customer stays in the helpdesk database.
 
 ## Refused requests
 
@@ -31,11 +38,11 @@ A refused write also writes an audit entry, in a short transaction of its own wi
 | Result | Case | Target |
 | ------ | ---- | ------ |
 | `denied` | The token lacks the scope of a write route (403). The step runs before the scope check, and for write routes only. | The customer or the ticket of the path, if the path has a valid ID. |
-| `invalid` | A create or update with a field that is not valid (422), an email that is taken (409), an update of an unknown customer (404), or an update with no field (400). | The customer of the path for an update. No target for a create. |
+| `invalid` | A create or update with a field that is not valid (422), a ticket with an unknown customer (422), an email that is taken (409), an update of an unknown customer or ticket (404), or an update with no field (400). | The customer or the ticket of the path for an update. No target for a create. |
 
 The details have the `code` of the refusal. A read writes no audit entry, also when the scope is missing. The lookup of a customer is a `POST`, but it is a read, so it writes no entry. The service finds a write route from the scope of the route, a scope that ends with `:write`. It does not use the HTTP method. At the start, the service checks that each write route has audit data. A body that is not JSON writes no entry.
 
-The `denied` entries of the ticket write routes have the actions `helpdesk:ticket:create` and `helpdesk:ticket:update` and the target type `ticket`. The next version of the service writes the same action keys.
+The refused entries of the ticket write routes have the actions `helpdesk:ticket:create` and `helpdesk:ticket:update` and the target type `ticket`.
 
 ### The limit
 
