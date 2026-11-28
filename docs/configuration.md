@@ -9,6 +9,8 @@ The service reads its settings from environment variables with the prefix `HELPD
 | `HELPDESK_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARN`, or `ERROR` | Log level. |
 | `HELPDESK_HTTP__ADDR` | `:8080` | | Public listener. |
 | `HELPDESK_HTTP__TRUSTED_PROXIES` | empty | Comma list of CIDR prefixes, for example `10.0.0.0/8,192.168.1.5/32` | The own reverse proxies. Only a request from these addresses can set the client IP address with `X-Forwarded-For`. The audit entries have the client IP address and the user agent. Set only proxies that you control. |
+| `HELPDESK_PUBLIC_BASE_URL` | required | `https://`, or `http://localhost` for development. No path, no query, no fragment, no user info, and no `/` at the end | Public URL of the service. The MCP resource URL is `<base URL>/mcp`. The link templates use it. See `mcp.md`. |
+| `HELPDESK_MCP__ALLOWED_ORIGINS` | empty | Comma list of origins. Each item has a scheme and a host and has no path | Values of the `Origin` header that the MCP endpoint accepts. A request with no `Origin` header is always accepted. |
 | `HELPDESK_ADMIN__ADDR` | `:9090` | | Listener for `/livez` and `/readyz`. Do not publish it at the edge. |
 | `HELPDESK_ADMIN__CHECK_TIMEOUT` | `2s` | | Time limit of the readiness checks. |
 | `HELPDESK_ADMIN__DRAIN_DELAY` | `5s` | | Time that `/readyz` is 503 before the public server stops. |

@@ -44,6 +44,19 @@ The details have the `code` of the refusal. A read writes no audit entry, also w
 
 The refused entries of the ticket write routes have the actions `helpdesk:ticket:create` and `helpdesk:ticket:update` and the target type `ticket`.
 
+## The channel
+
+A change that a tool call of the MCP server makes writes the same events and audit entries as the REST call. The details of each audit entry have one more value: `{"channel": "mcp"}`. This is true for the `success` entries and for the `denied` and `invalid` entries. An entry of a REST call has no `channel` value.
+
+The MCP server writes refused entries for the write tools only, with the same actions, the same limit for each principal, and the same short transaction as for REST:
+
+| Result | Case | Target |
+| ------ | ---- | ------ |
+| `denied` | The token lacks the scope of a write tool (HTTP 403). | For `update_customer` and `update_ticket`, the ID in the argument `customerId` or `ticketId`, if it is a valid UUID in text form. Else the entry has no target ID. No target ID for a create tool. |
+| `invalid` | An argument is not valid for the schema (`invalid_arguments`), or a domain refusal of the command. | The same rule. |
+
+The hooks do not write the arguments to the entry or to a log. A value that is not a valid ID never goes into the audit trail. The details of an `invalid_arguments` entry have the code `invalid_arguments`. A read tool writes no audit entry, also `lookup_customer`, and also when the scope is missing.
+
 ### The limit
 
 A limit for each principal stops a caller that fills the audit trail. `HELPDESK_AUDIT__REFUSED_LIMIT_PER_MINUTE` (default 60) gives the largest number of refused entries of one principal in one minute. A request over the limit still gets its error response. It writes no entry. The first dropped request in a window writes a `warn` log record with the principal ID. The counter `constellation.helpdesk.audit.refused_dropped` counts the dropped entries. The limit is in each process.

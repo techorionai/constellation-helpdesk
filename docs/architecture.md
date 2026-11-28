@@ -18,6 +18,7 @@ The code follows the hexagonal architecture guide of the planner repository.
 | `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, and `ListTickets`, and the page token. |
 | `internal/handlers/http/` | The HTTP handlers, the scope table, and the error map. |
 | `internal/handlers/http/gen/` | The generated server code. |
+| `internal/handlers/mcp/` | The MCP tools, the schemas of the tools from the OpenAPI file, the error map, the hooks for refused calls, and the link templates. |
 | `internal/services/` | The composition root: startup, shutdown, readiness. |
 | `internal/config/` | The configuration. |
 | `migrations/` | The SQL migrations. |
@@ -41,6 +42,10 @@ The depguard rules of `.golangci.yml` check the layers. The lint test in `resour
 
 The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed).
 
+## The MCP route
+
+The route `/mcp` and the route `/.well-known/oauth-protected-resource/mcp` are on the public listener. They are outside the scope table of the REST server. The package `mcpserver` of platform-go checks the token and the scopes of each tool. Each tool calls the same command or query as the REST handler. The chain is `otelhttp`, `requestid`, `clientinfo`, and then the `mcpserver` handler. See `mcp.md`.
+
 ## Tokens
 
 The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` selects the verifier. A token with the prefix `cpat_` goes to introspection at the identity service (the cache time is 60 seconds or less). Each other token goes to the JWT verifier. Both verifiers require the audience `helpdesk`. The code sets this audience. The operator cannot change it.
@@ -52,7 +57,7 @@ The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` s
 3. Run the migrations with the advisory lock. The order is the outbox set (table `platform_outbox`), the audit outbox set (table `platform_audit_outbox`), and then the own set.
 4. Start the event relay, the audit relay, and the retention runner in goroutines.
 5. Publish the manifest to identity, and register the event types with the events service, in the background. The two checks are part of `/readyz`.
-6. Make the writers, the commands, and the queries with their decorators (logging and tracing). Start the public server. Mark the service as started.
+6. Make the writers, the commands, and the queries with their decorators (logging and tracing). Make the MCP server with its tools and the link templates. Start the public server with the REST routes and the MCP routes. Mark the service as started.
 7. At shutdown: drain the admin server, stop the public server, stop the publishers, the relays, and the retention runner, stop the verifier, close the clients, and stop the admin server last.
 
 The service does not wait for identity or for the events service. It stays not ready, and it tries again with a backoff.
@@ -86,9 +91,9 @@ The database pool has 8 or more connections. The migrations take 2 connections. 
 
 ## Telemetry
 
-- Spans for each request and each command. The decorators of platform-go make the spans of the commands and the queries.
+- Spans for each request and each command. The MCP server makes the span `mcp.tool` for each tool call. The decorators of platform-go make the spans of the commands and the queries.
 - Logs have no email, no phone, no name, and no token.
-- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attribute `priority`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped.
+- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attribute `priority`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
 
 ## Response headers
 

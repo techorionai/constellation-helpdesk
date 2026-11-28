@@ -126,9 +126,7 @@ func compareProperty(t *testing.T, tool, name string, got *jsonschema.Schema, wa
 		}
 	}
 	var enum []any
-	for _, v := range got.Enum {
-		enum = append(enum, v)
-	}
+	enum = append(enum, got.Enum...)
 	wantEnum, _ := want["enum"].([]any)
 	if !reflect.DeepEqual(enum, wantEnum) {
 		t.Errorf("%s.%s: enum = %v, want %v", tool, name, enum, wantEnum)
@@ -367,7 +365,7 @@ func TestU4_ErrorMap(t *testing.T) {
 	})
 	t.Run("other error stays", func(t *testing.T) {
 		in := errors.New("boom")
-		if got := toolError(ToolGetTicket, in); got != in {
+		if got := toolError(ToolGetTicket, in); !errors.Is(got, in) {
 			t.Fatalf("error = %v", got)
 		}
 	})

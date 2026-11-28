@@ -9,6 +9,7 @@ This version has the customer operations: create, change, get, list, and lookup 
 - [Architecture](docs/architecture.md)
 - [Configuration](docs/configuration.md)
 - [API](docs/api.md)
+- [MCP server](docs/mcp.md)
 - [Events and audit](docs/events-and-audit.md)
 - [Retention](docs/retention.md)
 - [Development](docs/development.md)
