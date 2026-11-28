@@ -1,0 +1,83 @@
+# Configuration
+
+The service reads its settings from environment variables with the prefix `HELPDESK_`. A double underscore `__` separates the levels of a nested name. A variable with a `_FILE` form reads its value from a file where the platform-go package says so.
+
+## Variables
+
+| Variable | Default | Rule | Use |
+| -------- | ------- | ---- | --- |
+| `HELPDESK_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARN`, or `ERROR` | Log level. |
+| `HELPDESK_HTTP__ADDR` | `:8080` | | Public listener. |
+| `HELPDESK_HTTP__TRUSTED_PROXIES` | empty | Comma list of CIDR prefixes, for example `10.0.0.0/8,192.168.1.5/32` | The own reverse proxies. Only a request from these addresses can set the client IP address with `X-Forwarded-For`. The audit entries have the client IP address and the user agent. Set only proxies that you control. |
+| `HELPDESK_ADMIN__ADDR` | `:9090` | | Listener for `/livez` and `/readyz`. Do not publish it at the edge. |
+| `HELPDESK_ADMIN__CHECK_TIMEOUT` | `2s` | | Time limit of the readiness checks. |
+| `HELPDESK_ADMIN__DRAIN_DELAY` | `5s` | | Time that `/readyz` is 503 before the public server stops. |
+| `HELPDESK_DATABASE__URL`, `HELPDESK_DATABASE__NAME` | required | platform-go `clients/postgres` rules | PostgreSQL. Also `HELPDESK_DATABASE__URL_FILE`. |
+| `HELPDESK_DATABASE__MAX_CONNS` | `10` | `8` or more | Size of the pool. The migrations take 2 connections. Each retention tick takes 2. The two relays, the API, and the checks need others. |
+| `HELPDESK_VALKEY__ADDRESS`, `HELPDESK_VALKEY__KEY_PREFIX` | required | platform-go `clients/valkey` rules | Valkey. Use the key prefix `helpdesk`. The service uses Valkey for the readiness check, for the event stream, and for the audit stream. |
+| `HELPDESK_AUTH__ISSUER` | required | `https`, or `http` with `HELPDESK_AUTH__ALLOW_INSECURE_HTTP` | Issuer of the identity service. It is the `iss` claim that the verifier requires. |
+| `HELPDESK_AUTH__JWKS_URL` | `<issuer>/.well-known/jwks.json` | | URL of the key set of identity. |
+| `HELPDESK_AUTH__REFRESH_INTERVAL`, `HELPDESK_AUTH__MIN_REFETCH_INTERVAL`, `HELPDESK_AUTH__LEEWAY`, `HELPDESK_AUTH__HTTP_TIMEOUT` | `10m`, `30s`, `30s`, `5s` | Same as `auth/jwt.Config` of platform-go | Verifier settings. |
+| `HELPDESK_AUTH__ALLOW_INSECURE_HTTP` | `false` | | Allows `http` for the issuer. Use it only for local compose and tests. |
+| `HELPDESK_AUTH__INTROSPECT__ISSUER` | the value of `HELPDESK_AUTH__ISSUER` | `https`, or `http` with the insecure variable | Issuer for the introspection verifier of personal API tokens. |
+| `HELPDESK_AUTH__INTROSPECT__URL` | `<issuer>/oauth/introspect` | | Introspection endpoint. In Compose it is the internal URL, for example `http://identity:8080/oauth/introspect`. |
+| `HELPDESK_AUTH__INTROSPECT__CACHE_TTL` | `30s` | `1s` to `60s` | Longest time that an active result stays in the cache. A revoked token works for at most this time. |
+| `HELPDESK_AUTH__INTROSPECT__INACTIVE_TTL`, `..._CACHE_SIZE`, `..._INACTIVE_CACHE_SIZE`, `..._MAX_CONCURRENT`, `..._MAX_CALLS_PER_SECOND`, `..._HTTP_TIMEOUT`, `..._ALLOW_INSECURE_HTTP` | `5s`, `10000`, `1000`, `16`, `20`, `5s`, `false` | Same as `auth/introspect.Config` of platform-go | Introspection settings. The calls of all instances must stay below the limits `introspect_client` and `introspect_ip` of identity. |
+| `HELPDESK_CLIENT__*` | required | `auth/clientcred.Config` of platform-go | The service client `helpdesk` of identity: `ID`, `KEY_ID`, `PRIVATE_KEY` (or `PRIVATE_KEY_FILE`), `ISSUER`, `TOKEN_URL`. The service uses it to publish its manifest, to register its event types, and to call introspection. |
+| `HELPDESK_IDENTITY__URL` | required | `clients/identity.Config` of platform-go | Internal URL of identity. Also `HELPDESK_IDENTITY__ALLOW_INSECURE_HTTP`. |
+| `HELPDESK_EVENTS__URL` | required | `clients/events.Config` of platform-go | Internal URL of the events service. Also `HELPDESK_EVENTS__TIMEOUT` and `HELPDESK_EVENTS__ALLOW_INSECURE_HTTP`. |
+| `HELPDESK_AUDIT__REFUSED_LIMIT_PER_MINUTE` | `60` | `1` to `10000` | Largest number of audit entries of the results `invalid` and `denied` that one principal writes in one minute. The limit is in each process. |
+| `HELPDESK_RETENTION__<JOB>__PERIOD`, `__INTERVAL`, `__BATCH_SIZE` | see `retention.md` | Same as `retention.Config` of platform-go | The 4 retention jobs `OUTBOX`, `EVENT_STREAM`, `AUDIT_OUTBOX`, and `AUDIT_STREAM`. |
+
+## The audiences
+
+The audience of the service is the constant `helpdesk`. It is the audience for the JWT verifier and for the introspection verifier. The service does not read `HELPDESK_AUTH__AUDIENCE` or `HELPDESK_AUTH__INTROSPECT__AUDIENCE`. A value in these variables has no effect. A wrong audience would let tokens of another service in.
+
+The service stops at start with a message that names the variable when a rule fails.
+
+## The Valkey user
+
+The Valkey user of the helpdesk service needs the key pattern `~helpdesk:*`, the two stream selectors from `ACLSelectors("helpdesk")`, and the audit producer selector from `AuditProducerSelectors("helpdesk")` of `platform-go`:
+
+```txt
+(~events.stream:helpdesk +xadd +xtrim)
+(~events.stream:* +xreadgroup +xack +xautoclaim +xpending +xinfo|groups +xinfo|stream +xinfo|consumers +xgroup|create +xgroup|createconsumer +xgroup|delconsumer +xrange)
+(~audit.stream:helpdesk +xadd +xtrim)
+```
+
+The `constellation-deploy` install gives these selectors. Give them before you start the image. The service cannot read any audit stream. The service sends no command to an audit index.
+
+The audit service reads only the audit streams of the apps in the trusted set `audit.apps`. Only the provisioner writes this set. As the Valkey admin, register the helpdesk service:
+
+```txt
+SADD audit.apps helpdesk
+```
+
+If `helpdesk` is not in `audit.apps`, the audit service does not read the audit stream of the helpdesk service. The entries stay in the stream until the retention job trims them.
+
+## The service client
+
+The service needs a client in the clients file of identity:
+
+```yaml
+clients:
+  - id: helpdesk
+    app: helpdesk
+    name: Helpdesk service
+    roles:
+      - events:producer
+    keys:
+      - kid: helpdesk-2026-11
+        jwk: { kty: EC, crv: P-256, x: "...", y: "..." }
+```
+
+The client needs the role `events:producer`, so that it can register its event types. The implicit role `identity:service` lets it publish its manifest and call introspection. The roles `helpdesk:support_agent` and `helpdesk:viewer` come from the manifest of the service. Give them to the clients of agents and of scripts.
+
+## Commands
+
+| Command | Use |
+| ------- | --- |
+| `helpdesk` | Start the server. |
+| `helpdesk healthcheck` | Exit 0 if `/readyz` of the local admin port is 200. Else exit 1. The container health check uses it. It reads `HELPDESK_ADMIN__ADDR`. |
+
+Telemetry uses the standard `OTEL_*` variables. See the `telemetry` package of `constellation-platform-go`.
