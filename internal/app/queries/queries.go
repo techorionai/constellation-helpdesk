@@ -132,8 +132,11 @@ func (h *ListCustomersHandler) Execute(ctx context.Context, q ListCustomers) (Li
 	}
 	var after *customers.Cursor
 	if q.PageToken != "" {
+		if len(q.PageToken) > MaxPageTokenLength {
+			return ListCustomersResult{}, apperrors.NewBadRequest(CodeInvalidPageToken, "The page token is not valid.")
+		}
 		c, err := decodePageToken(OpCustomersList, q.PageToken)
-		if err != nil || len(q.PageToken) > MaxPageTokenLength {
+		if err != nil {
 			return ListCustomersResult{}, apperrors.NewBadRequest(CodeInvalidPageToken, "The page token is not valid.")
 		}
 		after = &c
