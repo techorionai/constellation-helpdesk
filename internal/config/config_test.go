@@ -63,6 +63,9 @@ func TestU6_Config(t *testing.T) {
 	if cfg.Auth.JWT().Audience != "helpdesk" || cfg.Auth.IntrospectConfig().Audience != "helpdesk" {
 		t.Fatalf("audiences = %q and %q", cfg.Auth.JWT().Audience, cfg.Auth.IntrospectConfig().Audience)
 	}
+	if cfg.Database.MaxConns < config.MinMaxConns {
+		t.Fatalf("the default pool size = %d, want %d or more", cfg.Database.MaxConns, config.MinMaxConns)
+	}
 	if cfg.Audit.RefusedLimitPerMinute != 60 || cfg.Auth.Introspect.CacheTTL != 30*time.Second {
 		t.Fatalf("defaults: refused limit = %d, cache = %s", cfg.Audit.RefusedLimitPerMinute, cfg.Auth.Introspect.CacheTTL)
 	}
