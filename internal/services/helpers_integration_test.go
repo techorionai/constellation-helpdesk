@@ -15,12 +15,19 @@ import (
 	"time"
 
 	"github.com/techorionai/constellation-helpdesk/resources/test/testserver"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 // env is the shared containers of the package.
 var env *testserver.Env
 
+// metricReader reads the metrics that the services of the tests write. TestMain
+// sets the global meter provider before the first service starts.
+var metricReader = sdkmetric.NewManualReader()
+
 func TestMain(m *testing.M) {
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(metricReader)))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	e, err := testserver.NewEnv(ctx)
 	cancel()
