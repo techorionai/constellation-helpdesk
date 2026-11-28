@@ -29,7 +29,7 @@ func TestWrapUnavailableCodes(t *testing.T) {
 	}
 	for name, err := range map[string]error{
 		"closed network": net.ErrClosed, "end of stream": io.ErrUnexpectedEOF,
-		"timeout": context.DeadlineExceeded, "connect": &pgconn.ConnectError{},
+		"timeout": context.DeadlineExceeded, "connect": &pgconn.ConnectError{}, "driver closed the connection": pgconn.ErrConnClosed,
 	} {
 		if !errors.Is(wrap("op", err), customers.ErrUnavailable) || !(&Customers{}).Unavailable(err) {
 			t.Errorf("%s must be unavailable", name)

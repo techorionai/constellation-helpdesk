@@ -1,0 +1,66 @@
+# Development
+
+## Commands
+
+| Task | Command |
+| ---- | ------- |
+| Lint | `test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run` |
+| Unit tests | `go test -race ./...` |
+| Integration tests | `go test -race -tags=integration -timeout 40m ./...` |
+| Generate the server code | `go generate ./...` |
+
+The option `-race` needs a C compiler. A machine with no compiler runs the tests without it. The CI runs them with `-race`.
+
+The integration tests need Docker. They start PostgreSQL, Valkey, the identity image, and the events image. The first run pulls the images. Each integration test file has the build tag `integration`.
+
+## Code generation
+
+`internal/handlers/http/gen/helpdesk.gen.go` comes from `api/openapi/Constellation.Helpdesk.openapi.yaml` with `oapi-codegen`. The CI runs `go generate ./...` and fails if the work tree changes.
+
+## Update the contract
+
+1. Copy these files from a release tag of `constellation-contracts` into `api/openapi/`:
+   - `generated/openapi/Constellation.Helpdesk.openapi.yaml`,
+   - `services/helpdesk/manifest.json` as `helpdesk-manifest.json`,
+   - `generated/event-types/helpdesk.event-types.json` as `helpdesk-event-types.json`.
+2. Write the tag in `api/openapi/CONTRACTS_VERSION`.
+3. Run `go generate ./...`.
+4. Run the tests.
+
+Do not change the copies by hand. A change goes into `constellation-contracts` first.
+
+## Dockerfile
+
+The build stage uses `golang:1.27.4-alpine`. The final stage uses `gcr.io/distroless/static-debian12:nonroot`. Both images are pinned by digest. The entry point is `/helpdesk`. The container exposes the ports 8080 and 9090. The image workflow builds the image on each pull request and pushes it on a version tag.
+
+## The fixtures of the tests
+
+The package `resources/test/testserver` starts one network with:
+
+- one PostgreSQL container with the databases `identity` and `events`, and one new database for each helpdesk service,
+- one Valkey container,
+- the identity image `ghcr.io/techorionai/constellation-identity` with the tag `0.9.1`,
+- the events image `ghcr.io/techorionai/constellation-events` with the tag `0.2.1`.
+
+The audit service does not run in the tests. The tests read `events.stream:helpdesk` and `audit.stream:helpdesk` with the Valkey admin user.
+
+The identity container has the issuer `http://localhost:<port>` with a fixed host port. The test makes one P-256 key pair for each client at the start and writes the clients file. The rate limits of identity are off.
+
+| Client ID | App | Roles |
+| --------- | --- | ----- |
+| `events` | `events` | None. The implicit role `identity:service` lets it publish its manifest |
+| `helpdesk` | `helpdesk` | `events:producer` |
+| `agent-svc` | `agent` | `helpdesk:support_agent` |
+| `viewer-svc` | `viewer` | `helpdesk:viewer` |
+| `reader-svc` | `reader` | `events:reader` |
+| `noroles-svc` | `noroles` | None |
+
+Identity gives a token only for the scopes of the roles of the client. A client with no role cannot get a token with a scope of the helpdesk. A test that needs a token with fewer scopes asks for a subset of the scopes of a role.
+
+The helpdesk service runs in the test process, except in the image test. By default it connects to Valkey with an ACL user that has the key pattern `~helpdesk:*`, the two stream selectors, and the audit producer selector, as in production. The test environment registers the app in `audit.apps`.
+
+A test that needs a database that is not available uses the TCP proxy of the package. The test stops the proxy and starts it again.
+
+## A personal API token
+
+A user cannot get a personal API token in a test without the login code flow, which needs a browser. The test sends a random token with the prefix `cpat_` and expects 401 from the live introspection endpoint. This proves the wiring of introspection with the identity service. A valid API token is not in the tests of this repository.

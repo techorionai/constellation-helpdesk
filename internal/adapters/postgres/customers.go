@@ -48,7 +48,7 @@ func unavailableCode(code string) bool {
 // error with a PostgreSQL error code is unavailable only for a code of class
 // 08, class 53, or 57P01 to 57P03. An error with no code is unavailable only
 // for a failure of the connection: a closed or refused connection, an end of
-// the stream, or a timeout. A canceled context, a scan error, and each other
+// the stream, a connection that the driver closed, or a timeout. A canceled context, a scan error, and each other
 // error are not unavailable.
 func unavailable(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
@@ -63,6 +63,7 @@ func unavailable(err error) bool {
 	return errors.As(err, &connErr) || errors.As(err, &netErr) ||
 		errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) ||
 		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, pgconn.ErrConnClosed) ||
 		pgconn.Timeout(err)
 }
 

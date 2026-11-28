@@ -1,0 +1,30 @@
+# constellation-helpdesk
+
+The helpdesk service of the Constellation platform. It keeps customers and tickets. It publishes its permission manifest to the identity service, and it registers its event types with the events service at start. It writes an event for each change through the outbox, and an audit entry for each change and for each refused change through the audit outbox.
+
+This version has the customer operations: create, change, get, list, and lookup by email address. The ticket operations answer `501 not_implemented`. The next version has them.
+
+## Docs
+
+- [Architecture](docs/architecture.md)
+- [Configuration](docs/configuration.md)
+- [API](docs/api.md)
+- [Events and audit](docs/events-and-audit.md)
+- [Retention](docs/retention.md)
+- [Development](docs/development.md)
+
+## Quick start
+
+```sh
+go test ./...
+go test -tags=integration -timeout 40m ./...
+docker build -t constellation-helpdesk .
+```
+
+Add `-race` to the test commands where the machine has a C compiler. The CI runs them with `-race`.
+
+The API contract is in `constellation-contracts`. This repository has a copy of the OpenAPI file, of the permission manifest, and of the event type file in `api/openapi/`. The file `api/openapi/CONTRACTS_VERSION` gives the release tag of the copy.
+
+## License
+
+MIT. See `LICENSE`.
