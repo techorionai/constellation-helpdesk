@@ -139,6 +139,7 @@ func TestI12_LogsHaveNoPersonalData(t *testing.T) {
 	secrets := []string{
 		"Zelda Fitzgerald", "zelda.secret@example.com", "ZELDA.SECRET@EXAMPLE.COM", "+1-555-0100-ZZ",
 		"Zora Other", "zora.other@example.com", "+1-555-0199-QQ", "bad-address-VALUE",
+		"bad-lookup-VALUE", "Zed Lookup", "zed.lookup@example.com",
 		agent, viewer, narrow, random, other,
 	}
 	c := mustCreate(t, srv, agent, "Zelda Fitzgerald", "zelda.secret@example.com")
@@ -150,6 +151,9 @@ func TestI12_LogsHaveNoPersonalData(t *testing.T) {
 	srv.Do(t, http.MethodPost, "/v1/customers", agent, jsonBody(t, map[string]string{"name": "Zora Other", "email": "bad-address-VALUE"}))
 	srv.Do(t, http.MethodPost, "/v1/customers:lookup", agent, jsonBody(t, map[string]string{"email": "zelda.secret@example.com"}))
 	srv.Do(t, http.MethodPost, "/v1/customers:lookup", agent, jsonBody(t, map[string]string{"email": "zora.other@example.com"}))
+	srv.Do(t, http.MethodPost, "/v1/customers:lookup", agent, jsonBody(t, map[string]string{"email": "bad-lookup-VALUE"}))
+	srv.Do(t, http.MethodPost, "/v1/customers:lookup", agent, jsonBody(t, map[string]string{"email": `"Zed Lookup" <zed.lookup@example.com>`}))
+	srv.Do(t, http.MethodPost, "/v1/customers:lookup", narrow, jsonBody(t, map[string]string{"email": "zelda.secret@example.com"}))
 	srv.Do(t, http.MethodGet, "/v1/customers", agent, nil)
 	srv.Do(t, http.MethodGet, "/v1/customers/"+c.ID, agent, nil)
 	srv.Do(t, http.MethodPost, "/v1/customers", viewer, jsonBody(t, map[string]string{"name": "Zora Other", "email": "zora.other@example.com"}))
@@ -220,6 +224,8 @@ func TestI17_NoStoreHeaders(t *testing.T) {
 		"200 list":              srv.Do(t, http.MethodGet, "/v1/customers", agent, nil),
 		"200 update":            patchCustomer(t, srv, agent, c.ID, map[string]any{"phone": "1"}),
 		"200 lookup":            srv.Do(t, http.MethodPost, "/v1/customers:lookup", agent, jsonBody(t, map[string]string{"email": "ada@example.com"})),
+		"400 lookup":            srv.Do(t, http.MethodPost, "/v1/customers:lookup", agent, jsonBody(t, map[string]string{"email": "not-an-address"})),
+		"404 lookup":            srv.Do(t, http.MethodPost, "/v1/customers:lookup", agent, jsonBody(t, map[string]string{"email": "nobody@example.com"})),
 		"401 no token":          srv.Do(t, http.MethodGet, "/v1/customers", "", nil),
 		"401 random API token":  srv.Do(t, http.MethodGet, "/v1/customers", randomAPIToken(), nil),
 		"403":                   createCustomer(t, srv, viewer, "A", "a@example.com"),

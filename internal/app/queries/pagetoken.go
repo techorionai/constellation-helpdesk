@@ -12,9 +12,12 @@ import (
 	"github.com/techorionai/constellation-helpdesk/internal/ports/customers"
 )
 
-// Operations that a page token can belong to. A token of one operation does not
-// work for another operation.
-const opListCustomers = "customers.list"
+// Operations that a page token can belong to. They are the operation IDs of the
+// contract. A token of one operation does not work for another operation.
+const (
+	OpCustomersList = "Customers_list"
+	OpTicketsList   = "Tickets_list"
+)
 
 // checkBytes is the length of the check value at the end of a token.
 const checkBytes = 6
@@ -30,11 +33,11 @@ type pageTokenBody struct {
 	ID      string `json:"i"`
 }
 
-// encodePageToken makes an opaque token. The token ends with a short check
+// EncodePageToken makes an opaque token. The token ends with a short check
 // value, so that a changed token is easy to find. The value is no protection
 // against a caller that makes a token of its own: such a token only moves the
 // position in the list that the caller can read.
-func encodePageToken(op string, c customers.Cursor) string {
+func EncodePageToken(op string, c customers.Cursor) string {
 	body, err := json.Marshal(pageTokenBody{Op: op, Created: c.CreatedAt.UTC().Format(time.RFC3339Nano), ID: c.ID})
 	if err != nil {
 		// The body has strings only.

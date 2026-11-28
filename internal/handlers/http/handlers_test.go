@@ -69,6 +69,51 @@ func TestU5_ScopeTable(t *testing.T) {
 	}
 }
 
+// U13: the route class from the scope table. The lookup of a customer is a POST
+// and it is a read route.
+func TestU13_RouteClass(t *testing.T) {
+	table := mustTable(t)
+	for pattern, want := range map[string]httpapi.RouteClass{
+		"POST /v1/customers:lookup":        httpapi.ClassRead,
+		"GET /v1/customers/{customerId}":   httpapi.ClassRead,
+		"GET /v1/customers":                httpapi.ClassRead,
+		"POST /v1/customers":               httpapi.ClassWrite,
+		"PATCH /v1/customers/{customerId}": httpapi.ClassWrite,
+		"POST /v1/tickets":                 httpapi.ClassWrite,
+		"PATCH /v1/tickets/{ticketId}":     httpapi.ClassWrite,
+		"GET /v1/tickets":                  httpapi.ClassRead,
+	} {
+		scopes, ok := table[pattern]
+		if !ok {
+			t.Fatalf("the scope table has no route %q", pattern)
+		}
+		if got := httpapi.ClassOf(scopes); got != want {
+			t.Errorf("%s: class = %d, want %d", pattern, got, want)
+		}
+	}
+	if err := httpapi.CheckAuditRoutes(table); err != nil {
+		t.Fatalf("the audit data of the routes: %v", err)
+	}
+	// A new write route with no audit data, and an audit route that is a read
+	// route, are errors.
+	broken := httpapi.ScopeTable{}
+	for k, v := range table {
+		broken[k] = v
+	}
+	broken["POST /v1/things"] = []string{"helpdesk:thing:write"}
+	broken["POST /v1/customers:lookup"] = []string{"helpdesk:customer:write"}
+	delete(broken, "POST /v1/tickets")
+	err := httpapi.CheckAuditRoutes(broken)
+	if err == nil {
+		t.Fatal("a table with a write route that has no audit data must fail")
+	}
+	for _, want := range []string{"POST /v1/things", "POST /v1/tickets", "POST /v1/customers:lookup"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not name %q: %v", want, err)
+		}
+	}
+}
+
 type harness struct {
 	srv     http.Handler
 	mu      sync.Mutex

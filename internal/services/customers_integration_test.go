@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/techorionai/constellation-helpdesk/internal/app/queries"
+	"github.com/techorionai/constellation-helpdesk/internal/ports/customers"
 	"github.com/techorionai/constellation-helpdesk/resources/test/testserver"
 )
 
@@ -130,9 +133,8 @@ func TestI4_Update(t *testing.T) {
 	}
 }
 
-// I5: a list with 3 customers and pageSize 2, then the next page. The lookup
-// by email finds a customer with no case.
-func TestI5_ListAndLookup(t *testing.T) {
+// I5: a list with 3 customers and pageSize 2, then the next page.
+func TestI5_List(t *testing.T) {
 	srv := started(t)
 	token := agentToken(t)
 	var created []customer
@@ -161,18 +163,6 @@ func TestI5_ListAndLookup(t *testing.T) {
 	resp.JSON(t, &all)
 	if len(all.Items) != 3 || all.NextPageToken != "" {
 		t.Fatalf("all = %+v", all)
-	}
-
-	// The lookup uses the email in the body, with no case.
-	resp = srv.Do(t, http.MethodPost, "/v1/customers:lookup", token, jsonBody(t, map[string]string{"email": "TWO@EXAMPLE.COM"}))
-	var found customer
-	resp.JSON(t, &found)
-	if resp.Status != http.StatusOK || found.ID != created[1].ID {
-		t.Fatalf("lookup: status = %d, customer = %+v", resp.Status, found)
-	}
-	resp = srv.Do(t, http.MethodPost, "/v1/customers:lookup", token, jsonBody(t, map[string]string{"email": "nobody@example.com"}))
-	if resp.Status != http.StatusNotFound || problemOf(t, resp).Code != "customer_not_found" {
-		t.Fatalf("lookup of an unknown address: status = %d, body = %s", resp.Status, resp.Body)
 	}
 }
 
@@ -301,10 +291,13 @@ func TestI16_PagingAndParameters(t *testing.T) {
 	} else {
 		changed[10] = 'a'
 	}
+	// A token of another operation: the page token code of the service makes it.
+	otherOp := queries.EncodePageToken(queries.OpTicketsList, customers.Cursor{CreatedAt: time.Now().UTC(), ID: "0192f2c4-7b1e-7c3a-9d4e-5a6b7c8d9e0f"})
 	for name, tok := range map[string]string{
-		"a changed token": string(changed),
-		"a bad token":     "not-a-token",
-		"a long token":    strings.Repeat("a", 1025),
+		"a token of Tickets_list": otherOp,
+		"a changed token":         string(changed),
+		"a bad token":             "not-a-token",
+		"a long token":            strings.Repeat("a", 1025),
 	} {
 		resp := srv.Do(t, http.MethodGet, "/v1/customers?pageToken="+tok, token, nil)
 		if resp.Status != http.StatusBadRequest || problemOf(t, resp).Code != "invalid_page_token" {
@@ -318,13 +311,6 @@ func TestI16_PagingAndParameters(t *testing.T) {
 		}
 		if want == 400 && problemOf(t, resp).Code != "invalid_parameter" {
 			t.Errorf("pageSize %s: code = %s", size, problemOf(t, resp).Code)
-		}
-	}
-	// A lookup with no valid email.
-	for _, email := range []string{"", strings.Repeat("a", 255)} {
-		resp := srv.Do(t, http.MethodPost, "/v1/customers:lookup", token, jsonBody(t, map[string]string{"email": email}))
-		if resp.Status != http.StatusBadRequest || problemOf(t, resp).Code != "invalid_parameter" {
-			t.Errorf("lookup of %d characters: status = %d, body = %s", len(email), resp.Status, resp.Body)
 		}
 	}
 	// The contract has no email filter. An unknown query parameter does not

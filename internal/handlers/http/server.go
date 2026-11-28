@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -35,9 +36,31 @@ const (
 	pragma       = "no-cache"
 )
 
-// writeRoute describes a route that changes data. The denied step of the audit
-// trail runs on these routes.
-type writeRoute struct {
+// RouteClass tells if a route changes data.
+type RouteClass int
+
+// The classes of a route. The scope table of the contract gives the class: a
+// route with a scope that ends with ":write" changes data. The HTTP method does
+// not give the class, because the lookup of a customer is a POST that only
+// reads.
+const (
+	ClassRead RouteClass = iota
+	ClassWrite
+)
+
+// ClassOf returns the class of a route from its scopes.
+func ClassOf(scopes []string) RouteClass {
+	for _, s := range scopes {
+		if strings.HasSuffix(s, ":write") {
+			return ClassWrite
+		}
+	}
+	return ClassRead
+}
+
+// auditRoute gives the audit data of a route that changes data. The denied step
+// of the audit trail runs on these routes.
+type auditRoute struct {
 	action     string
 	targetType string
 	// idParam is the name of the path parameter with the ID of the target. It
@@ -45,12 +68,37 @@ type writeRoute struct {
 	idParam string
 }
 
-// writeRoutes are the routes that change data, by route pattern.
-var writeRoutes = map[string]writeRoute{
+// auditRoutes are the audit data of the routes that change data, by route
+// pattern. CheckAuditRoutes checks that each route of class ClassWrite has an
+// entry.
+var auditRoutes = map[string]auditRoute{
 	"POST /v1/customers":               {action: commands.ActionCustomerCreate},
 	"PATCH /v1/customers/{customerId}": {action: commands.ActionCustomerUpdate, targetType: commands.TargetCustomer, idParam: "customerId"},
 	"POST /v1/tickets":                 {action: commands.ActionTicketCreate},
 	"PATCH /v1/tickets/{ticketId}":     {action: commands.ActionTicketUpdate, targetType: commands.TargetTicket, idParam: "ticketId"},
+}
+
+// CheckAuditRoutes checks that each route of class ClassWrite in the scope table
+// has audit data, and that each route with audit data is a route of class
+// ClassWrite. A new write route with no audit data would skip the denied step,
+// so the start of the service fails.
+func CheckAuditRoutes(table ScopeTable) error {
+	var errs []error
+	for pattern, scopes := range table {
+		_, has := auditRoutes[pattern]
+		switch {
+		case ClassOf(scopes) == ClassWrite && !has:
+			errs = append(errs, fmt.Errorf("audit routes: the write route %q has no audit data", pattern))
+		case ClassOf(scopes) == ClassRead && has:
+			errs = append(errs, fmt.Errorf("audit routes: the read route %q has audit data", pattern))
+		}
+	}
+	for pattern := range auditRoutes {
+		if _, ok := table[pattern]; !ok {
+			errs = append(errs, fmt.Errorf("audit routes: the route %q is not in the scope table", pattern))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Server implements the generated strict server interface.
@@ -148,8 +196,12 @@ func (s *Server) protect(next http.Handler) http.Handler {
 			return
 		}
 		inner := auth.RequireScopes(scopes...)(next)
-		if route, isWrite := writeRoutes[r.Pattern]; isWrite {
-			inner = s.auditDenied(route, scopes, inner)
+		if ClassOf(scopes) == ClassWrite {
+			if route, ok := auditRoutes[r.Pattern]; ok {
+				inner = s.auditDenied(route, scopes, inner)
+			} else {
+				s.log.ErrorContext(r.Context(), "a write route has no audit data", "pattern", r.Pattern)
+			}
 		}
 		s.authMW(inner).ServeHTTP(w, r)
 	})
@@ -159,7 +211,7 @@ func (s *Server) protect(next http.Handler) http.Handler {
 // all scopes. It runs after the token check and before RequireScopes, so the
 // entry does not depend on the response status or on the connection of the
 // client. RequireScopes then sends the 403.
-func (s *Server) auditDenied(route writeRoute, scopes []string, next http.Handler) http.Handler {
+func (s *Server) auditDenied(route auditRoute, scopes []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := auth.PrincipalFromContext(r.Context()); ok && s.d.AuditDenied != nil && len(p.MissingScopes(scopes...)) > 0 {
 			s.d.AuditDenied(r.Context(), p, route.action, route.targetType, targetID(route, r))
@@ -170,7 +222,7 @@ func (s *Server) auditDenied(route writeRoute, scopes []string, next http.Handle
 
 // targetID returns the ID of the target of a route in lower case text form, or
 // an empty text if the route has no target or the ID is not a UUID.
-func targetID(route writeRoute, r *http.Request) string {
+func targetID(route auditRoute, r *http.Request) string {
 	if route.idParam == "" {
 		return ""
 	}

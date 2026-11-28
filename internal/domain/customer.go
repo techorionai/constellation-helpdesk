@@ -134,12 +134,17 @@ func (c Customer) Apply(u UpdateCustomerInput) Customer {
 	return c
 }
 
-// ValidLookupEmail tells whether text can be the email of a lookup. The lookup
-// does not parse the address, because an unknown address gives a 404. It
-// refuses a value that is empty, too long, or not text that the database can
-// keep.
-func ValidLookupEmail(email string) bool {
-	return email != "" && utf8.RuneCountInString(email) <= MaxEmailLength && safeText(email)
+// LookupKey checks the email of a lookup with the rules of the email of a
+// customer, and returns the key to compare with the column email_lower. An
+// address that these rules refuse cannot match a stored customer, so the check
+// gives a clear error early. The errors have no value of the request. The key
+// keeps the spaces of the value, and a value with a space at the start or at the
+// end is not valid.
+func LookupKey(email string) (string, []FieldError) {
+	if errs := checkEmail("/email", email); len(errs) > 0 {
+		return "", errs
+	}
+	return EmailKey(email), nil
 }
 
 func checkName(ptr, v string) []FieldError {

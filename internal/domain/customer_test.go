@@ -113,15 +113,28 @@ func TestApply(t *testing.T) {
 	}
 }
 
-func TestEmailKeyAndLookup(t *testing.T) {
+func TestEmailKey(t *testing.T) {
 	if domain.EmailKey("Ada@Example.COM") != "ada@example.com" {
 		t.Fatal("the key is the email in lower case")
 	}
-	for email, want := range map[string]bool{
-		"a@b.example": true, "no address at all": true, "": false, strings.Repeat("a", 255): false, "a\x00b": false,
-	} {
-		if got := domain.ValidLookupEmail(email); got != want {
-			t.Errorf("ValidLookupEmail(%q) = %v, want %v", email, got, want)
+}
+
+// U12: the lookup key. A plain address gives the key in lower case. A value with
+// a space at the start, a display name, or no address gives one field error. No
+// error text has the value.
+func TestU12_LookupKey(t *testing.T) {
+	key, errs := domain.LookupKey("Ada@Example.com")
+	if len(errs) != 0 || key != "ada@example.com" {
+		t.Fatalf("key = %q, errors = %v", key, errs)
+	}
+	for _, bad := range []string{" ada@example.com", `"A" <a@b.example>`, "not-an-address", "", strings.Repeat("a", 255), "a\x00@b.example"} {
+		key, errs := domain.LookupKey(bad)
+		if key != "" || len(errs) != 1 || errs[0].Field != "/email" {
+			t.Errorf("LookupKey(%.20q) = %q, %v, want one error for /email", bad, key, errs)
+			continue
+		}
+		if bad != "" && strings.Contains(errs[0].Message, strings.TrimSpace(bad)) {
+			t.Errorf("the error text has the value %.20q", bad)
 		}
 	}
 }

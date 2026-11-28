@@ -149,6 +149,9 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	if err != nil {
 		return nil, err
 	}
+	if err := httpapi.CheckAuditRoutes(scopes); err != nil {
+		return nil, err
+	}
 	perms, err := manifest.Load(openapi.Files, openapi.HelpdeskManifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("own manifest: %w", err)

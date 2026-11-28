@@ -33,7 +33,7 @@ A refused write also writes an audit entry, in a short transaction of its own wi
 | `denied` | The token lacks the scope of a write route (403). The step runs before the scope check, and for write routes only. | The customer or the ticket of the path, if the path has a valid ID. |
 | `invalid` | A create or update with a field that is not valid (422), an email that is taken (409), an update of an unknown customer (404), or an update with no field (400). | The customer of the path for an update. No target for a create. |
 
-The details have the `code` of the refusal. A read writes no audit entry, also when the scope is missing. A body that is not JSON writes no entry.
+The details have the `code` of the refusal. A read writes no audit entry, also when the scope is missing. The lookup of a customer is a `POST`, but it is a read, so it writes no entry. The service finds a write route from the scope of the route, a scope that ends with `:write`. It does not use the HTTP method. At the start, the service checks that each write route has audit data. A body that is not JSON writes no entry.
 
 The `denied` entries of the ticket write routes have the actions `helpdesk:ticket:create` and `helpdesk:ticket:update` and the target type `ticket`. The next version of the service writes the same action keys.
 

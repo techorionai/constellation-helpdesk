@@ -23,6 +23,7 @@ const (
 	CodeCustomerNotFound = "customer_not_found"
 	CodeInvalidParameter = "invalid_parameter"
 	CodeInvalidPageToken = "invalid_page_token"
+	CodeInvalidRequest   = "invalid_request"
 )
 
 // mapStoreError maps an error of the store.
@@ -77,13 +78,15 @@ func NewLookupCustomer(repo customers.Repository) *LookupCustomerHandler {
 	return &LookupCustomerHandler{repo: repo}
 }
 
-// Execute returns the customer, a 400 error for an email that is not valid text,
-// or a 404 error.
+// Execute returns the customer, a 400 error with the code invalid_request for
+// an email that is not a plain address, or a 404 error. The error has no value of
+// the request.
 func (h *LookupCustomerHandler) Execute(ctx context.Context, q LookupCustomer) (domain.Customer, error) {
-	if !domain.ValidLookupEmail(q.Email) {
-		return domain.Customer{}, apperrors.NewBadRequest(CodeInvalidParameter, "The email address is not valid.")
+	key, errs := domain.LookupKey(q.Email)
+	if len(errs) > 0 {
+		return domain.Customer{}, apperrors.NewBadRequest(CodeInvalidRequest, "The request is not valid.")
 	}
-	c, err := h.repo.FindByEmail(ctx, domain.EmailKey(q.Email))
+	c, err := h.repo.FindByEmail(ctx, key)
 	switch {
 	case errors.Is(err, customers.ErrNotFound):
 		return domain.Customer{}, customerNotFound()
@@ -129,7 +132,7 @@ func (h *ListCustomersHandler) Execute(ctx context.Context, q ListCustomers) (Li
 	}
 	var after *customers.Cursor
 	if q.PageToken != "" {
-		c, err := decodePageToken(opListCustomers, q.PageToken)
+		c, err := decodePageToken(OpCustomersList, q.PageToken)
 		if err != nil || len(q.PageToken) > MaxPageTokenLength {
 			return ListCustomersResult{}, apperrors.NewBadRequest(CodeInvalidPageToken, "The page token is not valid.")
 		}
@@ -143,7 +146,7 @@ func (h *ListCustomersHandler) Execute(ctx context.Context, q ListCustomers) (Li
 	if len(items) > size {
 		res.Items = items[:size]
 		last := res.Items[size-1]
-		res.NextPageToken = encodePageToken(opListCustomers, customers.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
+		res.NextPageToken = EncodePageToken(OpCustomersList, customers.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}
 	return res, nil
 }

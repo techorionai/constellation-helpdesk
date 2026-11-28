@@ -138,8 +138,13 @@ func TestGetAndLookup(t *testing.T) {
 	}
 	_, err = lookup.Execute(context.Background(), queries.LookupCustomer{Email: "other@example.com"})
 	wantProblem(t, err, http.StatusNotFound, "customer_not_found")
-	_, err = lookup.Execute(context.Background(), queries.LookupCustomer{Email: ""})
-	wantProblem(t, err, http.StatusBadRequest, "invalid_parameter")
+	for _, bad := range []string{"", "not-an-address", " e@example.com", `"A" <e@example.com>`, strings.Repeat("a", 255)} {
+		_, err = lookup.Execute(context.Background(), queries.LookupCustomer{Email: bad})
+		wantProblem(t, err, http.StatusBadRequest, "invalid_request")
+		if pe, _ := apperrors.AsProblem(err); bad != "" && strings.Contains(pe.Detail, strings.TrimSpace(bad)) {
+			t.Errorf("the problem has the value %.20q", bad)
+		}
+	}
 
 	repo.GetFunc = func(context.Context, string) (domain.Customer, error) { return domain.Customer{}, errors.New("boom") }
 	if _, err := get.Execute(context.Background(), queries.GetCustomer{ID: c.ID}); err == nil {
