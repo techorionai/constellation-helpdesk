@@ -278,6 +278,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	if err != nil {
 		return nil, err
 	}
+	ticketRepo := postgres.NewTickets(a.db.Pool)
 	deps := commands.Deps{
 		Repo: repo, Tx: tx, Events: eventWriter, Audit: auditWriter, Refusals: refusals,
 		NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify, Log: log, Now: o.clock,
@@ -287,6 +288,18 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		return nil, err
 	}
 	updateCustomer, err := commands.NewUpdateCustomer(deps)
+	if err != nil {
+		return nil, err
+	}
+	ticketDeps := commands.TicketDeps{
+		Repo: ticketRepo, Tx: tx, Events: eventWriter, Audit: auditWriter, Refusals: refusals,
+		NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify, Log: log, Now: o.clock,
+	}
+	createTicket, err := commands.NewCreateTicket(ticketDeps)
+	if err != nil {
+		return nil, err
+	}
+	updateTicket, err := commands.NewUpdateTicket(ticketDeps)
 	if err != nil {
 		return nil, err
 	}
@@ -301,6 +314,12 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 			queries.NewLookupCustomer(repo), "LookupCustomer", observe...), "LookupCustomer"),
 		ListCustomers: decorators.ApplyTracing(decorators.ApplyLogging(
 			queries.NewListCustomers(repo), "ListCustomers", observe...), "ListCustomers"),
+		CreateTicket: decorators.ApplyTracing(decorators.ApplyLogging(createTicket, "CreateTicket", observe...), "CreateTicket"),
+		UpdateTicket: decorators.ApplyTracing(decorators.ApplyLogging(updateTicket, "UpdateTicket", observe...), "UpdateTicket"),
+		GetTicket: decorators.ApplyTracing(decorators.ApplyLogging(
+			queries.NewGetTicket(ticketRepo), "GetTicket", observe...), "GetTicket"),
+		ListTickets: decorators.ApplyTracing(decorators.ApplyLogging(
+			queries.NewListTickets(ticketRepo), "ListTickets", observe...), "ListTickets"),
 		Verifier: auth.ByFormat(a.verify, apiVerifier),
 		Scopes:   scopes,
 		Log:      log,
