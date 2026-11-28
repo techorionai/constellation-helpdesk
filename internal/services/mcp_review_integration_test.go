@@ -149,4 +149,3 @@ func TestMCP_R14_FoldedKeys(t *testing.T) {
 		t.Fatalf("the log has the value of the caller")
 	}
 }
-
