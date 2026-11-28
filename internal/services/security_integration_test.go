@@ -74,30 +74,12 @@ func TestI7_AccessControl(t *testing.T) {
 	}
 }
 
-// I8: the ticket operations answer 501 after the token and scope checks. A
-// viewer that writes gets 403 and a denied entry.
-func TestI8_TicketOperationsNotImplemented(t *testing.T) {
+// I8: a viewer that writes a ticket gets 403 and a denied entry. A viewer can
+// read tickets.
+func TestI8_ViewerTicketWrites(t *testing.T) {
 	_, audits := readers(t)
-	srv := started(t)
-	agent := agentToken(t)
 	const id = "0192f2c4-7b1e-7c3a-9d4e-5a6b7c8d9e0f"
-
-	for _, tc := range []struct{ method, path, body string }{
-		{http.MethodGet, "/v1/tickets", ""},
-		{http.MethodPost, "/v1/tickets", `{"customerId":"` + id + `","subject":"S","description":"D"}`},
-		{http.MethodGet, "/v1/tickets/" + id, ""},
-		{http.MethodPatch, "/v1/tickets/" + id, `{"subject":"S2"}`},
-	} {
-		var body []byte
-		if tc.body != "" {
-			body = []byte(tc.body)
-		}
-		resp := srv.Do(t, tc.method, tc.path, agent, body)
-		if resp.Status != http.StatusNotImplemented || problemOf(t, resp).Code != "not_implemented" {
-			t.Errorf("%s %s: status = %d, body = %s", tc.method, tc.path, resp.Status, resp.Body)
-		}
-		assertNoStore(t, tc.method+" "+tc.path, resp)
-	}
+	srv := started(t)
 
 	viewer := viewerToken(t)
 	resp := srv.Do(t, http.MethodPost, "/v1/tickets", viewer, []byte(`{"customerId":"`+id+`","subject":"S","description":"D"}`))
@@ -109,7 +91,7 @@ func TestI8_TicketOperationsNotImplemented(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", resp.Status, resp.Body)
 	}
 	resp = srv.Do(t, http.MethodGet, "/v1/tickets", viewer, nil)
-	if resp.Status != http.StatusNotImplemented {
+	if resp.Status != http.StatusOK {
 		t.Fatalf("a viewer reads the tickets: status = %d", resp.Status)
 	}
 	entries := testserver.Audit(t, audits.WaitEvents(2))
@@ -205,8 +187,7 @@ func TestI13_RefusedLimit(t *testing.T) {
 	}
 }
 
-// I17: each response has the no-store headers: 200, 201, 401, 403, 404, 501,
-// and 503.
+// I17: each response has the no-store headers: 200, 201, 401, 403, 404, and 503.
 func TestI17_NoStoreHeaders(t *testing.T) {
 	db := env.NewDB(t)
 	proxy, proxied := env.NewProxy(t, db)
@@ -233,16 +214,15 @@ func TestI17_NoStoreHeaders(t *testing.T) {
 		"409":                   createCustomer(t, srv, agent, "Other", "ADA@example.com"),
 		"422":                   createCustomer(t, srv, agent, "", "ada2@example.com"),
 		"400":                   patchCustomer(t, srv, agent, c.ID, map[string]any{}),
-		"501":                   srv.Do(t, http.MethodGet, "/v1/tickets", agent, nil),
 		"404 unknown route":     srv.Do(t, http.MethodGet, "/v1/nothing", agent, nil),
 		"405 method not served": srv.Do(t, http.MethodDelete, "/v1/customers", agent, nil),
 	} {
 		assertNoStore(t, label, r)
 	}
 
-	// The status of each response, for the 7 statuses of the plan.
+	// The status of each response, for the statuses of the plan.
 	wants := map[string]int{
-		"200": 200, "201": 201, "401": 401, "403": 403, "404": 404, "501": 501,
+		"200": 200, "201": 201, "401": 401, "403": 403, "404": 404,
 	}
 	got := map[string]int{
 		"200": srv.Do(t, http.MethodGet, "/v1/customers", agent, nil).Status,
@@ -250,7 +230,6 @@ func TestI17_NoStoreHeaders(t *testing.T) {
 		"401": srv.Do(t, http.MethodGet, "/v1/customers", "", nil).Status,
 		"403": createCustomer(t, srv, viewer, "A", "a@example.com").Status,
 		"404": srv.Do(t, http.MethodGet, "/v1/customers/"+unknown, agent, nil).Status,
-		"501": srv.Do(t, http.MethodGet, "/v1/tickets", agent, nil).Status,
 	}
 	for k, w := range wants {
 		if got[k] != w {

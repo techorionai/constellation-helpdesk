@@ -10,11 +10,12 @@ The code follows the hexagonal architecture guide of the planner repository.
 | ------ | ------- |
 | `cmd/helpdesk/` | `main.go` (`serve`) and `healthcheck.go`. |
 | `api/openapi/` | Copy of the OpenAPI file, of the permission manifest, and of the event type file from `constellation-contracts`. `CONTRACTS_VERSION` gives the release tag. |
-| `internal/domain/` | The rules of a customer, the changed fields, and the event data. It imports the standard library only. |
+| `internal/domain/` | The rules of a customer and of a ticket, the changed fields, and the event data. It imports the standard library only. |
 | `internal/ports/customers/` | The port of the customer store. |
-| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port. |
-| `internal/app/commands/` | The use cases `CreateCustomer` and `UpdateCustomer`, and the writer of the audit entries of refused requests. |
-| `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, and `ListCustomers`, and the page token. |
+| `internal/ports/tickets/` | The port of the ticket store. |
+| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port and of the ticket port. |
+| `internal/app/commands/` | The use cases `CreateCustomer`, `UpdateCustomer`, `CreateTicket`, and `UpdateTicket`, and the writer of the audit entries of refused requests. |
+| `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, and `ListTickets`, and the page token. |
 | `internal/handlers/http/` | The HTTP handlers, the scope table, and the error map. |
 | `internal/handlers/http/gen/` | The generated server code. |
 | `internal/services/` | The composition root: startup, shutdown, readiness. |
@@ -38,7 +39,7 @@ The depguard rules of `.golangci.yml` check the layers. The lint test in `resour
 | `GET /v1/tickets/{ticketId}` | `Tickets_get` | `helpdesk:ticket:read` |
 | `PATCH /v1/tickets/{ticketId}` | `Tickets_update` | `helpdesk:ticket:write` |
 
-The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed). The four ticket operations answer `501 not_implemented` after the token check and the scope check.
+The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed).
 
 ## Tokens
 
@@ -56,9 +57,28 @@ The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` s
 
 The service does not wait for identity or for the events service. It stays not ready, and it tries again with a backoff.
 
+## Data model
+
+Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`.
+
+| Column of `tickets` | Type | Note |
+| ------------------- | ---- | ---- |
+| `id` | `uuid` | Primary key. A UUIDv7. |
+| `number` | `bigint` | `GENERATED ALWAYS AS IDENTITY`, unique. The service never sets it. |
+| `subject` | `text` | Not null. |
+| `description` | `text` | Null if the ticket has no description. |
+| `status` | `text` | `open`, `pending`, `resolved`, or `closed`. A check constraint keeps the values. |
+| `priority` | `text` | `low`, `normal`, `high`, or `urgent`. A check constraint keeps the values. |
+| `customer_id` | `uuid` | Not null. Foreign key to `customers(id)`. |
+| `created_at`, `updated_at` | `timestamptz` | Not null. |
+
+The indexes are `(created_at desc, id desc)`, `(status, created_at desc, id desc)`, `(priority, created_at desc, id desc)`, and `(customer_id, created_at desc, id desc)`. They serve the list and its filters. The migration adds a new table only, so the previous version of the service runs with it.
+
 ## Transactions
 
-A change of a customer runs in one database transaction. The transaction has the business row, the event in the outbox, and the audit entry in the audit outbox. After the commit, a hook tells both relays that new rows exist. If any step fails, the transaction rolls back, and nothing is written. The relays publish the rows to the Valkey streams `events.stream:helpdesk` and `audit.stream:helpdesk`.
+A change of a customer or of a ticket runs in one database transaction. The transaction has the business row, the event in the outbox, and the audit entry in the audit outbox. After the commit, a hook tells both relays that new rows exist. If any step fails, the transaction rolls back, and nothing is written. The relays publish the rows to the Valkey streams `events.stream:helpdesk` and `audit.stream:helpdesk`.
+
+An update of a ticket locks the row with `SELECT ... FOR UPDATE` before it computes the changes. Parallel updates of one ticket compute their changes one after the other. A create gives the number from the database and writes the event with it in the same transaction.
 
 A refused request has no change. A refused write (`denied` or `invalid`) writes its audit entry in a short transaction of its own with a time limit of 2 seconds. See `events-and-audit.md`.
 
@@ -68,7 +88,7 @@ The database pool has 8 or more connections. The migrations take 2 connections. 
 
 - Spans for each request and each command. The decorators of platform-go make the spans of the commands and the queries.
 - Logs have no email, no phone, no name, and no token.
-- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped.
+- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attribute `priority`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped.
 
 ## Response headers
 
@@ -76,4 +96,4 @@ Each response has `Cache-Control: no-store` and `Pragma: no-cache`. A middleware
 
 ## The cursor of a list
 
-The list order is `createdAt` descending, then `id` descending. A page token has the operation, the position of the last customer, and a short check value. A token of another operation, or a token that was changed, gives 400 `invalid_page_token`. The check value finds an error in a token. It is no protection against a caller that makes a token of its own. Such a token moves the position in the list that the caller can already read.
+The list order is `createdAt` descending, then `id` descending. A page token has the operation, the filters of the request, the position of the last item, and a short check value. A token of another operation, a token with other filters, or a token that was changed, gives 400 `invalid_page_token`. The check value finds an error in a token. It is no protection against a caller that makes a token of its own. Such a token moves the position in the list that the caller can already read.

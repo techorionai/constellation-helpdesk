@@ -21,3 +21,39 @@ type CustomerUpdatedData struct {
 	CustomerID    string   `json:"customerId"`
 	ChangedFields []string `json:"changedFields"`
 }
+
+// Types of the events of a ticket. They are the types of the contract.
+const (
+	EventTicketCreated       = "helpdesk.ticket.created"
+	EventTicketUpdated       = "helpdesk.ticket.updated"
+	EventTicketStatusChanged = "helpdesk.ticket.status_changed"
+)
+
+// TicketSubject returns the subject of the events of a ticket.
+func TicketSubject(id string) string { return "tickets/" + id }
+
+// TicketCreatedData is the data of the event helpdesk.ticket.created. It has no
+// subject and no description of the ticket.
+type TicketCreatedData struct {
+	TicketID   string         `json:"ticketId"`
+	Number     int64          `json:"number"`
+	Status     TicketStatus   `json:"status"`
+	Priority   TicketPriority `json:"priority"`
+	CustomerID string         `json:"customerId"`
+}
+
+// TicketUpdatedData is the data of the event helpdesk.ticket.updated. It names
+// the changed fields and gives no value. It never names the status.
+type TicketUpdatedData struct {
+	TicketID      string   `json:"ticketId"`
+	Number        int64    `json:"number"`
+	ChangedFields []string `json:"changedFields"`
+}
+
+// TicketStatusChangedData is the data of the event helpdesk.ticket.status_changed.
+type TicketStatusChangedData struct {
+	TicketID string       `json:"ticketId"`
+	Number   int64        `json:"number"`
+	From     TicketStatus `json:"from"`
+	To       TicketStatus `json:"to"`
+}

@@ -2,7 +2,7 @@
 
 The helpdesk service of the Constellation platform. It keeps customers and tickets. It publishes its permission manifest to the identity service, and it registers its event types with the events service at start. It writes an event for each change through the outbox, and an audit entry for each change and for each refused change through the audit outbox.
 
-This version has the customer operations: create, change, get, list, and lookup by email address. The ticket operations answer `501 not_implemented`. The next version has them.
+This version has the customer operations: create, change, get, list, and lookup by email address. It has the ticket operations: create, change, get, and list.
 
 ## Docs
 

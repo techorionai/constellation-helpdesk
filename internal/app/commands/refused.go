@@ -38,6 +38,8 @@ const (
 	CodeCustomerNotFound   = "customer_not_found"
 	CodeCustomerEmailTaken = "customer_email_taken"
 	CodeEmptyUpdate        = "empty_update"
+	CodeTicketNotFound     = "ticket_not_found"
+	CodeCustomerUnknown    = "customer_unknown"
 	// CodeForbidden is the code in the details of a denied entry.
 	CodeForbidden = "forbidden"
 )

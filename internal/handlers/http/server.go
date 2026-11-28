@@ -121,6 +121,10 @@ type Deps struct {
 	GetCustomer    executor.ExecutorWithReturn[queries.GetCustomer, domain.Customer]
 	LookupCustomer executor.ExecutorWithReturn[queries.LookupCustomer, domain.Customer]
 	ListCustomers  executor.ExecutorWithReturn[queries.ListCustomers, queries.ListCustomersResult]
+	CreateTicket   executor.ExecutorWithReturn[commands.CreateTicket, domain.Ticket]
+	UpdateTicket   executor.ExecutorWithReturn[commands.UpdateTicket, domain.Ticket]
+	GetTicket      executor.ExecutorWithReturn[queries.GetTicket, domain.Ticket]
+	ListTickets    executor.ExecutorWithReturn[queries.ListTickets, queries.ListTicketsResult]
 	// Verifier checks the bearer token of each /v1 request. Scopes gives the
 	// scopes of each /v1 operation. Without them, each /v1 request fails with
 	// a 500 Problem, because the service fails closed.
@@ -251,14 +255,17 @@ func principal(ctx context.Context) (auth.Principal, error) {
 	return p, nil
 }
 
-func notImplemented() error {
-	return apperrors.NewProblem(http.StatusNotImplemented, "not_implemented", "The operation is not implemented in this version.")
-}
-
 // requestError writes the 400 Problem of a request that the server cannot
 // read. On a route that changes data, it also writes an audit entry with the
 // result invalid, because the request is a refused write.
-func (s *Server) requestError(w http.ResponseWriter, r *http.Request, _ error) {
+func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error) {
+	// A filter value of the ticket list that cannot be read is a filter value that
+	// is not valid. The list is a read, so it writes no audit entry.
+	var paramErr *gen.InvalidParamFormatError
+	if r.Pattern == "GET /v1/tickets" && errors.As(err, &paramErr) && paramErr.ParamName == "customerId" {
+		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The customerId is not valid.")
+		return
+	}
 	if route, ok := auditRoutes[r.Pattern]; ok && s.d.AuditInvalid != nil {
 		if p, ok := auth.PrincipalFromContext(r.Context()); ok {
 			s.d.AuditInvalid(r.Context(), p, route.action, route.targetType, targetID(route, r), CodeInvalidRequest)

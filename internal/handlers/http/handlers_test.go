@@ -130,6 +130,9 @@ func newHarness(t *testing.T, p auth.Principal) *harness {
 	}
 	h := &harness{}
 	customer := domain.Customer{ID: id, Name: "Ada", Email: "ada@example.com"}
+	ticket := domain.Ticket{
+		ID: id, Number: 1, Subject: "S", Status: domain.StatusOpen, Priority: domain.PriorityNormal, CustomerID: id,
+	}
 	deps := httpapi.Deps{
 		CreateCustomer: executor.FuncWithReturn[commands.CreateCustomer, domain.Customer](
 			func(context.Context, commands.CreateCustomer) (domain.Customer, error) {
@@ -147,6 +150,18 @@ func newHarness(t *testing.T, p auth.Principal) *harness {
 		ListCustomers: executor.FuncWithReturn[queries.ListCustomers, queries.ListCustomersResult](
 			func(context.Context, queries.ListCustomers) (queries.ListCustomersResult, error) {
 				return queries.ListCustomersResult{Items: []domain.Customer{customer}}, nil
+			}),
+		CreateTicket: executor.FuncWithReturn[commands.CreateTicket, domain.Ticket](
+			func(context.Context, commands.CreateTicket) (domain.Ticket, error) { return ticket, nil }),
+		UpdateTicket: executor.FuncWithReturn[commands.UpdateTicket, domain.Ticket](
+			func(context.Context, commands.UpdateTicket) (domain.Ticket, error) {
+				return domain.Ticket{}, apperrors.NewNotFound("ticket_not_found", "The ticket does not exist.")
+			}),
+		GetTicket: executor.FuncWithReturn[queries.GetTicket, domain.Ticket](
+			func(context.Context, queries.GetTicket) (domain.Ticket, error) { return ticket, nil }),
+		ListTickets: executor.FuncWithReturn[queries.ListTickets, queries.ListTicketsResult](
+			func(context.Context, queries.ListTickets) (queries.ListTicketsResult, error) {
+				return queries.ListTicketsResult{Items: []domain.Ticket{ticket}}, nil
 			}),
 		Verifier: &platformmock.Verifier{VerifyFunc: func(context.Context, string) (auth.Principal, error) { return p, nil }},
 		Scopes:   table,
@@ -203,10 +218,11 @@ func TestOperationsAndNoStore(t *testing.T) {
 		{http.MethodPatch, "/v1/customers/" + id, `{"name":"B"}`, 404, "customer_not_found"},
 		{http.MethodPost, "/v1/customers:lookup", `{"email":"ada@example.com"}`, 200, ""},
 		{http.MethodPost, "/v1/customers", `{not json`, 400, "invalid_request"},
-		{http.MethodGet, "/v1/tickets", "", 501, "not_implemented"},
-		{http.MethodPost, "/v1/tickets", `{}`, 501, "not_implemented"},
-		{http.MethodGet, "/v1/tickets/" + id, "", 501, "not_implemented"},
-		{http.MethodPatch, "/v1/tickets/" + id, `{}`, 501, "not_implemented"},
+		{http.MethodGet, "/v1/tickets", "", 200, ""},
+		{http.MethodGet, "/v1/tickets?customerId=abc", "", 400, "invalid_parameter"},
+		{http.MethodPost, "/v1/tickets", `{"subject":"S","customerId":"` + id + `"}`, 201, ""},
+		{http.MethodGet, "/v1/tickets/" + id, "", 200, ""},
+		{http.MethodPatch, "/v1/tickets/" + id, `{"subject":"T"}`, 404, "ticket_not_found"},
 		{http.MethodGet, "/v1/unknown", "", 404, ""},
 	}
 	for _, tc := range cases {
