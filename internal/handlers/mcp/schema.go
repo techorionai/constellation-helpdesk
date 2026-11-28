@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,7 +28,7 @@ type operation struct {
 
 // schemaKeys are the keywords of the OpenAPI schema that a tool schema keeps.
 var schemaKeys = []string{
-	"type", "format", "enum", "minLength", "maxLength", "minimum", "maximum", "pattern", "description", "default", "required",
+	"type", "format", "enum", "minLength", "maxLength", "minimum", "maximum", "pattern", "description", "default", "required", "minItems", "maxItems", "uniqueItems",
 }
 
 // loadOperations reads the operations of the OpenAPI file by operationId.
@@ -111,6 +112,7 @@ func buildOperation(root, raw map[string]any) (operation, error) {
 		}
 	}
 	in["properties"] = props
+	closeObjects(in)
 	if len(required) > 0 {
 		in["required"] = required
 	}
@@ -185,7 +187,11 @@ func resolve(root map[string]any, node any, depth int) (any, error) {
 }
 
 // cleanSchema resolves the references and the allOf lists of an OpenAPI schema
-// and keeps the keywords of a JSON Schema that the tools use.
+// and keeps the keywords of a JSON Schema that the tools use. It returns an
+// error for a keyword that it does not know, so a change of the OpenAPI file
+// never removes a check with no error. The parts of an allOf list and the
+// schema itself are merged: the properties are joined and the required lists
+// are joined.
 func cleanSchema(root map[string]any, node any, depth int) (map[string]any, error) {
 	if depth > 16 {
 		return nil, errors.New("schema is too deep")
@@ -198,6 +204,11 @@ func cleanSchema(root map[string]any, node any, depth int) (map[string]any, erro
 	if !ok {
 		return nil, errors.New("a schema is not an object")
 	}
+	for _, k := range sortedKeys(m) {
+		if !knownKeyword(k) {
+			return nil, fmt.Errorf("the schema keyword %q is not supported", k)
+		}
+	}
 	out := map[string]any{}
 	if all, ok := m["allOf"].([]any); ok {
 		for _, part := range all {
@@ -205,14 +216,13 @@ func cleanSchema(root map[string]any, node any, depth int) (map[string]any, erro
 			if err != nil {
 				return nil, err
 			}
-			for k, v := range sub {
-				out[k] = v
-			}
+			mergeSchema(out, sub)
 		}
 	}
+	own := map[string]any{}
 	for _, k := range schemaKeys {
 		if v, ok := m[k]; ok {
-			out[k] = v
+			own[k] = v
 		}
 	}
 	if props, ok := m["properties"].(map[string]any); ok {
@@ -224,16 +234,77 @@ func cleanSchema(root map[string]any, node any, depth int) (map[string]any, erro
 			}
 			cp[name] = sub
 		}
-		out["properties"] = cp
+		own["properties"] = cp
 	}
 	if items, ok := m["items"]; ok {
 		sub, err := cleanSchema(root, items, depth+1)
 		if err != nil {
 			return nil, err
 		}
-		out["items"] = sub
+		own["items"] = sub
 	}
+	mergeSchema(out, own)
 	return out, nil
+}
+
+// knownKeyword tells if cleanSchema handles a keyword of a schema.
+func knownKeyword(k string) bool {
+	switch k {
+	case "allOf", "properties", "items", "$ref":
+		return true
+	}
+	return slices.Contains(schemaKeys, k)
+}
+
+// mergeSchema adds the keywords of src to dst. The properties and the required
+// lists are joined. Another keyword of src replaces the keyword of dst.
+func mergeSchema(dst, src map[string]any) {
+	for k, v := range src {
+		switch k {
+		case "properties":
+			props, _ := dst[k].(map[string]any)
+			if props == nil {
+				props = map[string]any{}
+			}
+			sp, _ := v.(map[string]any)
+			for name, p := range sp {
+				props[name] = p
+			}
+			dst[k] = props
+		case "required":
+			list, _ := dst[k].([]any)
+			sl, _ := v.([]any)
+			for _, item := range sl {
+				if !slices.Contains(list, item) {
+					list = append(list, item)
+				}
+			}
+			dst[k] = list
+		default:
+			dst[k] = v
+		}
+	}
+}
+
+// closeObjects sets additionalProperties to false on each object schema that
+// has properties, and on the schemas in its properties and items. A caller can
+// send only the arguments that the schema names. The schema check and the
+// decoder of the arguments then see the same keys.
+func closeObjects(node any) {
+	m, ok := node.(map[string]any)
+	if !ok {
+		return
+	}
+	if props, ok := m["properties"].(map[string]any); ok {
+		m["additionalProperties"] = false
+		for _, p := range props {
+			closeObjects(p)
+		}
+	}
+	if m["type"] == "object" {
+		m["additionalProperties"] = false
+	}
+	closeObjects(m["items"])
 }
 
 func sortedKeys(m map[string]any) []string {

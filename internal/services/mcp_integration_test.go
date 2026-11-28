@@ -370,20 +370,28 @@ func TestMCP_I9_LogsHaveNoSecrets(t *testing.T) {
 	narrow := scopedToken(t, ticketRead)
 	secrets := []string{
 		"Zelda Fitzgerald", "zelda.secret@example.com", "ZELDA.SECRET@EXAMPLE.COM", "+1-555-0100-ZZ", "Subject-SECRET-Zebra",
-		"Zora Other", "bad-address-VALUE", "bad-lookup-VALUE", "agent-svc-secret", agent, viewer, narrow,
+		"Zelda Updated-SECRET", "Zora Other", "bad-address-VALUE", "bad-lookup-VALUE", "agent-svc-secret", agent, viewer, narrow,
 	}
 	s := mcpConnect(t, srv, agent)
 	var c customer
 	mcpOK(t, mcpCall(t, s, "create_customer", map[string]any{"name": "Zelda Fitzgerald", "email": "zelda.secret@example.com", "phone": "+1-555-0100-ZZ"}), &c)
-	mcpOK(t, mcpCall(t, s, "create_ticket", map[string]any{"customerId": c.ID, "subject": "Subject-SECRET-Zebra"}), new(ticket))
+	var tk ticket
+	mcpOK(t, mcpCall(t, s, "create_ticket", map[string]any{"customerId": c.ID, "subject": "Subject-SECRET-Zebra"}), &tk)
 	mcpFail(t, mcpCall(t, s, "create_customer", map[string]any{"name": "Zora Other", "email": "ZELDA.SECRET@EXAMPLE.COM"}))
 	mcpFail(t, mcpCall(t, s, "create_customer", map[string]any{"name": "Zora Other", "email": 5, "phone": "bad-address-VALUE"}))
 	mcpFail(t, mcpCall(t, s, "update_ticket", map[string]any{"ticketId": unknownID, "subject": "Subject-SECRET-Zebra"}))
 	mcpFail(t, mcpCall(t, s, "lookup_customer", map[string]any{"email": "bad-lookup-VALUE"}))
 	mcpOK(t, mcpCall(t, s, "lookup_customer", map[string]any{"email": "ZELDA.SECRET@EXAMPLE.COM"}), new(customer))
+	mcpOK(t, mcpCall(t, s, "update_customer", map[string]any{"customerId": c.ID, "name": "Zelda Updated-SECRET"}), new(customer))
+	mcpOK(t, mcpCall(t, s, "list_tickets", map[string]any{"customerId": c.ID}), new(ticketPage))
+	mcpOK(t, mcpCall(t, s, "get_ticket", map[string]any{"ticketId": tk.ID}), new(ticket))
 	mcpRaw(t, srv, viewer, "create_customer", map[string]any{"name": "Zelda Fitzgerald", "email": "zelda.secret@example.com"})
 	mcpRaw(t, srv, narrow, "lookup_customer", map[string]any{"email": "zelda.secret@example.com"})
 	mcpRaw(t, srv, randomAPIToken(), "lookup_customer", map[string]any{"email": "zelda.secret@example.com"})
+	// 61 refused calls go over the limit of the refused entries.
+	for range 61 {
+		mcpRaw(t, srv, viewer, "create_ticket", map[string]any{"customerId": c.ID, "subject": "Subject-SECRET-Zebra"})
+	}
 
 	text := capture.Text()
 	if !strings.Contains(text, "executor") {

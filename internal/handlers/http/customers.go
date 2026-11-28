@@ -3,21 +3,12 @@ package httpapi
 import (
 	"context"
 
-	"github.com/google/uuid"
-
 	"github.com/techorionai/constellation-helpdesk/internal/app/commands"
 	"github.com/techorionai/constellation-helpdesk/internal/app/queries"
 	"github.com/techorionai/constellation-helpdesk/internal/domain"
+	"github.com/techorionai/constellation-helpdesk/internal/handlers/apimap"
 	"github.com/techorionai/constellation-helpdesk/internal/handlers/http/gen"
 )
-
-// toAPI maps a customer to the type of the contract.
-func toAPI(c domain.Customer) gen.Customer {
-	id, _ := uuid.Parse(c.ID) // The store gives IDs that are UUIDs.
-	return gen.Customer{
-		Id: id, Name: c.Name, Email: c.Email, Phone: c.Phone, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
-	}
-}
 
 // CustomersCreate implements gen.StrictServerInterface.
 func (s *Server) CustomersCreate(ctx context.Context, req gen.CustomersCreateRequestObject) (gen.CustomersCreateResponseObject, error) {
@@ -35,8 +26,12 @@ func (s *Server) CustomersCreate(ctx context.Context, req gen.CustomersCreateReq
 	if err != nil {
 		return nil, err
 	}
+	body, err := apimap.Customer(c)
+	if err != nil {
+		return nil, err
+	}
 	return gen.CustomersCreate201JSONResponse{
-		Body:    toAPI(c),
+		Body:    body,
 		Headers: gen.CustomersCreate201ResponseHeaders{CacheControl: cacheControl, Pragma: pragma},
 	}, nil
 }
@@ -58,8 +53,12 @@ func (s *Server) CustomersUpdate(ctx context.Context, req gen.CustomersUpdateReq
 	if err != nil {
 		return nil, err
 	}
+	body, err := apimap.Customer(c)
+	if err != nil {
+		return nil, err
+	}
 	return gen.CustomersUpdate200JSONResponse{
-		Body:    toAPI(c),
+		Body:    body,
 		Headers: gen.CustomersUpdate200ResponseHeaders{CacheControl: cacheControl, Pragma: pragma},
 	}, nil
 }
@@ -70,8 +69,12 @@ func (s *Server) CustomersGet(ctx context.Context, req gen.CustomersGetRequestOb
 	if err != nil {
 		return nil, err
 	}
+	body, err := apimap.Customer(c)
+	if err != nil {
+		return nil, err
+	}
 	return gen.CustomersGet200JSONResponse{
-		Body:    toAPI(c),
+		Body:    body,
 		Headers: gen.CustomersGet200ResponseHeaders{CacheControl: cacheControl, Pragma: pragma},
 	}, nil
 }
@@ -85,8 +88,12 @@ func (s *Server) CustomersLookup(ctx context.Context, req gen.CustomersLookupReq
 	if err != nil {
 		return nil, err
 	}
+	body, err := apimap.Customer(c)
+	if err != nil {
+		return nil, err
+	}
 	return gen.CustomersLookup200JSONResponse{
-		Body:    toAPI(c),
+		Body:    body,
 		Headers: gen.CustomersLookup200ResponseHeaders{CacheControl: cacheControl, Pragma: pragma},
 	}, nil
 }
@@ -107,7 +114,11 @@ func (s *Server) CustomersList(ctx context.Context, req gen.CustomersListRequest
 	}
 	items := make([]gen.Customer, 0, len(res.Items))
 	for _, c := range res.Items {
-		items = append(items, toAPI(c))
+		item, err := apimap.Customer(c)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
 	page := gen.CustomerPage{Items: items}
 	if res.NextPageToken != "" {

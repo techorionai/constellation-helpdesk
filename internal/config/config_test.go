@@ -133,6 +133,15 @@ func TestU1_MCPConfig(t *testing.T) {
 		"https://helpdesk.example.com/a/../b",
 		"https://user@helpdesk.example.com",
 		"https://helpdesk.example.com?x=1",
+		"HTTPS://helpdesk.example.com",
+		"https://Helpdesk.Example.com",
+		"https://..",
+		"https://helpdesk..example.com",
+		"https://-helpdesk.example.com",
+		"https://helpdesk.example.com:99999",
+		"https://helpdesk.example.com:0",
+		"https://helpdesk.example.com:",
+		"http://localhost:99999",
 	}
 	for _, v := range bad {
 		t.Run("base URL "+v, func(t *testing.T) {
@@ -177,7 +186,22 @@ func TestU1_MCPConfig(t *testing.T) {
 			t.Fatalf("origins = %v, error = %v", list, err)
 		}
 	})
-	for _, v := range []string{"https://a.example.com/path", "a.example.com", "https://a.example.com,", "https://u@a.example.com"} {
+	t.Run("origin case is normalized", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HELPDESK_MCP__ALLOWED_ORIGINS", "HTTPS://A.Example.com")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := cfg.MCP.OriginList()
+		if err != nil || len(list) != 1 || list[0] != "https://a.example.com" {
+			t.Fatalf("origins = %v, error = %v", list, err)
+		}
+	})
+	for _, v := range []string{
+		"https://a.example.com/path", "a.example.com", "https://a.example.com,", "https://u@a.example.com",
+		"https://..", "https://a.example.com:99999", "https://a.example.com:0", "https://a..example.com",
+	} {
 		t.Run("bad origin "+v, func(t *testing.T) {
 			setRequired(t)
 			t.Setenv("HELPDESK_MCP__ALLOWED_ORIGINS", v)

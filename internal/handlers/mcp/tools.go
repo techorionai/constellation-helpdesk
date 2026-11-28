@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/techorionai/constellation-platform-go/auth"
@@ -15,6 +16,7 @@ import (
 	"github.com/techorionai/constellation-helpdesk/internal/app/queries"
 	apperrors "github.com/techorionai/constellation-helpdesk/internal/common/errors"
 	"github.com/techorionai/constellation-helpdesk/internal/domain"
+	"github.com/techorionai/constellation-helpdesk/internal/handlers/apimap"
 	"github.com/techorionai/constellation-helpdesk/internal/handlers/http/gen"
 )
 
@@ -185,25 +187,40 @@ func Register(s *mcpserver.Server, d Deps) error {
 			return fmt.Errorf("the OpenAPI file has no operation %s", def.Operation)
 		}
 	}
-	spec := func(name string) mcpserver.ToolSpec {
-		def, _ := defByName(name)
+	spec := func(name string) (mcpserver.ToolSpec, error) {
+		def, ok := defByName(name)
+		if !ok {
+			return mcpserver.ToolSpec{}, fmt.Errorf("the tool %s has no definition", name)
+		}
 		op := ops[def.Operation]
 		return mcpserver.ToolSpec{
 			Name: def.Name, Description: def.Description, Scopes: def.Scopes,
 			ReadOnly: !def.write(), InputSchema: op.Input, OutputSchema: op.Output,
-		}
+		}, nil
 	}
-	return errors.Join(
-		mcpserver.AddTool(s, spec(ToolListCustomers), d.listCustomers),
-		mcpserver.AddTool(s, spec(ToolGetCustomer), d.getCustomer),
-		mcpserver.AddTool(s, spec(ToolLookupCustomer), d.lookupCustomer),
-		mcpserver.AddTool(s, spec(ToolCreateCustomer), d.createCustomer),
-		mcpserver.AddTool(s, spec(ToolUpdateCustomer), d.updateCustomer),
-		mcpserver.AddTool(s, spec(ToolListTickets), d.listTickets),
-		mcpserver.AddTool(s, spec(ToolGetTicket), d.getTicket),
-		mcpserver.AddTool(s, spec(ToolCreateTicket), d.createTicket),
-		mcpserver.AddTool(s, spec(ToolUpdateTicket), d.updateTicket),
-	)
+	var errs []error
+	add := func(name string, register func(mcpserver.ToolSpec) error) {
+		sp, err := spec(name)
+		if err != nil {
+			errs = append(errs, err)
+			return
+		}
+		errs = append(errs, register(sp))
+	}
+	add(ToolListCustomers, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.listCustomers) })
+	add(ToolGetCustomer, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.getCustomer) })
+	add(ToolLookupCustomer, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.lookupCustomer) })
+	add(ToolCreateCustomer, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.createCustomer) })
+	add(ToolUpdateCustomer, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.updateCustomer) })
+	add(ToolListTickets, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.listTickets) })
+	add(ToolGetTicket, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.getTicket) })
+	add(ToolCreateTicket, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.createTicket) })
+	add(ToolUpdateTicket, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.updateTicket) })
+	return errors.Join(errs...)
+}
+
+func mcpCtx(ctx context.Context) context.Context {
+	return commands.WithChannel(ctx, commands.ChannelMCP)
 }
 
 func (d Deps) listCustomers(ctx context.Context, _ auth.Principal, in listIn) (gen.CustomerPage, error) {
@@ -211,13 +228,17 @@ func (d Deps) listCustomers(ctx context.Context, _ auth.Principal, in listIn) (g
 	if in.PageToken != nil {
 		q.PageToken = *in.PageToken
 	}
-	res, err := d.ListCustomers.Execute(commands.WithChannel(ctx, commands.ChannelMCP), q)
+	res, err := d.ListCustomers.Execute(mcpCtx(ctx), q)
 	if err != nil {
 		return gen.CustomerPage{}, toolError(ToolListCustomers, err)
 	}
 	items := make([]gen.Customer, 0, len(res.Items))
 	for _, c := range res.Items {
-		items = append(items, customerToAPI(c))
+		item, err := apimap.Customer(c)
+		if err != nil {
+			return gen.CustomerPage{}, err
+		}
+		items = append(items, item)
 	}
 	page := gen.CustomerPage{Items: items}
 	if res.NextPageToken != "" {
@@ -228,60 +249,75 @@ func (d Deps) listCustomers(ctx context.Context, _ auth.Principal, in listIn) (g
 }
 
 func (d Deps) getCustomer(ctx context.Context, _ auth.Principal, in getCustomerIn) (gen.Customer, error) {
-	c, err := d.GetCustomer.Execute(commands.WithChannel(ctx, commands.ChannelMCP), queries.GetCustomer{ID: canonicalID(in.CustomerID)})
+	id, err := canonicalID("customerId", in.CustomerID)
+	if err != nil {
+		return gen.Customer{}, err
+	}
+	c, err := d.GetCustomer.Execute(mcpCtx(ctx), queries.GetCustomer{ID: id})
 	if err != nil {
 		return gen.Customer{}, toolError(ToolGetCustomer, err)
 	}
-	return customerToAPI(c), nil
+	return apimap.Customer(c)
 }
 
 func (d Deps) lookupCustomer(ctx context.Context, _ auth.Principal, in lookupIn) (gen.Customer, error) {
-	c, err := d.LookupCustomer.Execute(commands.WithChannel(ctx, commands.ChannelMCP), queries.LookupCustomer{Email: in.Email})
+	c, err := d.LookupCustomer.Execute(mcpCtx(ctx), queries.LookupCustomer{Email: in.Email})
 	if err != nil {
 		return gen.Customer{}, toolError(ToolLookupCustomer, err)
 	}
-	return customerToAPI(c), nil
+	return apimap.Customer(c)
 }
 
 func (d Deps) createCustomer(ctx context.Context, p auth.Principal, in createCustomerIn) (gen.Customer, error) {
-	c, err := d.CreateCustomer.Execute(commands.WithChannel(ctx, commands.ChannelMCP), commands.CreateCustomer{
+	c, err := d.CreateCustomer.Execute(mcpCtx(ctx), commands.CreateCustomer{
 		Input:     domain.NewCustomerInput{Name: in.Name, Email: in.Email, Phone: in.Phone},
 		Principal: p,
 	})
 	if err != nil {
 		return gen.Customer{}, toolError(ToolCreateCustomer, err)
 	}
-	return customerToAPI(c), nil
+	return apimap.Customer(c)
 }
 
 func (d Deps) updateCustomer(ctx context.Context, p auth.Principal, in updateCustomerIn) (gen.Customer, error) {
-	c, err := d.UpdateCustomer.Execute(commands.WithChannel(ctx, commands.ChannelMCP), commands.UpdateCustomer{
-		ID:        canonicalID(in.CustomerID),
+	id, err := canonicalID("customerId", in.CustomerID)
+	if err != nil {
+		return gen.Customer{}, err
+	}
+	c, err := d.UpdateCustomer.Execute(mcpCtx(ctx), commands.UpdateCustomer{
+		ID:        id,
 		Input:     domain.UpdateCustomerInput{Name: in.Name, Email: in.Email, Phone: in.Phone},
 		Principal: p,
 	})
 	if err != nil {
 		return gen.Customer{}, toolError(ToolUpdateCustomer, err)
 	}
-	return customerToAPI(c), nil
+	return apimap.Customer(c)
 }
 
 func (d Deps) listTickets(ctx context.Context, _ auth.Principal, in listTicketsIn) (gen.TicketPage, error) {
 	q := queries.ListTickets{PageSize: in.PageSize, Status: in.Status, Priority: in.Priority}
 	if in.CustomerID != nil {
-		id := canonicalID(*in.CustomerID)
+		id, err := canonicalID("customerId", *in.CustomerID)
+		if err != nil {
+			return gen.TicketPage{}, err
+		}
 		q.CustomerID = &id
 	}
 	if in.PageToken != nil {
 		q.PageToken = *in.PageToken
 	}
-	res, err := d.ListTickets.Execute(commands.WithChannel(ctx, commands.ChannelMCP), q)
+	res, err := d.ListTickets.Execute(mcpCtx(ctx), q)
 	if err != nil {
 		return gen.TicketPage{}, toolError(ToolListTickets, err)
 	}
 	items := make([]gen.Ticket, 0, len(res.Items))
 	for _, t := range res.Items {
-		items = append(items, ticketToAPI(t))
+		item, err := apimap.Ticket(t)
+		if err != nil {
+			return gen.TicketPage{}, err
+		}
+		items = append(items, item)
 	}
 	page := gen.TicketPage{Items: items}
 	if res.NextPageToken != "" {
@@ -292,30 +328,42 @@ func (d Deps) listTickets(ctx context.Context, _ auth.Principal, in listTicketsI
 }
 
 func (d Deps) getTicket(ctx context.Context, _ auth.Principal, in getTicketIn) (gen.Ticket, error) {
-	t, err := d.GetTicket.Execute(commands.WithChannel(ctx, commands.ChannelMCP), queries.GetTicket{ID: canonicalID(in.TicketID)})
+	id, err := canonicalID("ticketId", in.TicketID)
+	if err != nil {
+		return gen.Ticket{}, err
+	}
+	t, err := d.GetTicket.Execute(mcpCtx(ctx), queries.GetTicket{ID: id})
 	if err != nil {
 		return gen.Ticket{}, toolError(ToolGetTicket, err)
 	}
-	return ticketToAPI(t), nil
+	return apimap.Ticket(t)
 }
 
 func (d Deps) createTicket(ctx context.Context, p auth.Principal, in createTicketIn) (gen.Ticket, error) {
-	t, err := d.CreateTicket.Execute(commands.WithChannel(ctx, commands.ChannelMCP), commands.CreateTicket{
+	customerID, err := canonicalID("customerId", in.CustomerID)
+	if err != nil {
+		return gen.Ticket{}, err
+	}
+	t, err := d.CreateTicket.Execute(mcpCtx(ctx), commands.CreateTicket{
 		Input: domain.NewTicketInput{
 			Subject: in.Subject, Description: in.Description, Priority: priorityPtr(in.Priority),
-			CustomerID: canonicalID(in.CustomerID),
+			CustomerID: customerID,
 		},
 		Principal: p,
 	})
 	if err != nil {
 		return gen.Ticket{}, toolError(ToolCreateTicket, err)
 	}
-	return ticketToAPI(t), nil
+	return apimap.Ticket(t)
 }
 
 func (d Deps) updateTicket(ctx context.Context, p auth.Principal, in updateTicketIn) (gen.Ticket, error) {
-	t, err := d.UpdateTicket.Execute(commands.WithChannel(ctx, commands.ChannelMCP), commands.UpdateTicket{
-		ID: canonicalID(in.TicketID),
+	id, err := canonicalID("ticketId", in.TicketID)
+	if err != nil {
+		return gen.Ticket{}, err
+	}
+	t, err := d.UpdateTicket.Execute(mcpCtx(ctx), commands.UpdateTicket{
+		ID: id,
 		Input: domain.UpdateTicketInput{
 			Subject: in.Subject, Description: in.Description,
 			Priority: priorityPtr(in.Priority), Status: statusPtr(in.Status),
@@ -325,33 +373,22 @@ func (d Deps) updateTicket(ctx context.Context, p auth.Principal, in updateTicke
 	if err != nil {
 		return gen.Ticket{}, toolError(ToolUpdateTicket, err)
 	}
-	return ticketToAPI(t), nil
+	return apimap.Ticket(t)
 }
 
 // canonicalID returns an ID in lower case text form. The schema pattern lets only
-// this form in, so the value does not change.
-func canonicalID(s string) string {
-	if id, err := uuid.Parse(s); err == nil {
-		return id.String()
+// this form in, and additionalProperties false stops a key that the schema does
+// not name. If the value is still not a UUID, the call gives invalid_arguments,
+// and the value does not go to the store.
+func canonicalID(prop, s string) (string, error) {
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return "", &mcpserver.ToolError{
+			Code: CodeInvalidArguments, Message: "The arguments are not valid.",
+			Fields: []mcpserver.FieldError{{Field: "/" + prop, Code: "invalid_value", Message: "The value is not a UUID."}},
+		}
 	}
-	return s
-}
-
-func customerToAPI(c domain.Customer) gen.Customer {
-	id, _ := uuid.Parse(c.ID) // The store gives IDs that are UUIDs.
-	return gen.Customer{
-		Id: id, Name: c.Name, Email: c.Email, Phone: c.Phone, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
-	}
-}
-
-func ticketToAPI(t domain.Ticket) gen.Ticket {
-	id, _ := uuid.Parse(t.ID) // The store gives IDs that are UUIDs.
-	customerID, _ := uuid.Parse(t.CustomerID)
-	return gen.Ticket{
-		Id: id, Number: t.Number, Subject: t.Subject, Description: t.Description,
-		Status: gen.TicketStatus(t.Status), Priority: gen.TicketPriority(t.Priority),
-		CustomerId: customerID, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
-	}
+	return id.String(), nil
 }
 
 func priorityPtr(p *string) *domain.TicketPriority {
@@ -398,7 +435,11 @@ func toolError(tool string, err error) error {
 				Fields: []mcpserver.FieldError{{Field: "/email", Code: "invalid_value", Message: "The email address is not valid."}},
 			}
 		}
-		return &mcpserver.ToolError{Code: pe.Code, Message: pe.Detail}
+		msg := pe.Detail
+		if pe.RetryAfter > 0 {
+			msg += fmt.Sprintf(" Try again after %d seconds.", int((pe.RetryAfter+time.Second-1)/time.Second))
+		}
+		return &mcpserver.ToolError{Code: pe.Code, Message: msg}
 	}
 	return err
 }

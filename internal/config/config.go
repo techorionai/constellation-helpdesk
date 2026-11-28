@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"net/url"
-	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,24 +92,66 @@ func (m MCP) OriginList() ([]string, error) {
 	var out []string
 	for _, item := range strings.Split(raw, ",") {
 		item = strings.TrimSpace(item)
+		// The Origin header of a browser has a scheme and a host in lower case.
+		// A value in other case would never match, so it is normalized.
+		item = lowerOrigin(item)
 		u, err := url.Parse(item)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Hostname() == "" ||
 			u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || u.Opaque != "" ||
-			strings.ContainsAny(item, "?#") {
-			return nil, errors.New("each item must be an origin with a scheme and a host, and no path, query, fragment, or user info")
+			strings.ContainsAny(item, "?#") || checkHost(u) != nil {
+			return nil, errors.New("each item must be an origin with a scheme and a valid host and port, and no path, query, fragment, or user info")
 		}
 		out = append(out, item)
 	}
 	return out, nil
 }
 
-var (
-	httpsHostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
-	localhostPattern = regexp.MustCompile(`^localhost(:[0-9]{1,5})?$`)
-)
+// lowerOrigin returns an origin with the scheme and the host in lower case. The
+// text that does not have the form scheme://host stays as it is.
+func lowerOrigin(item string) string {
+	scheme, rest, found := strings.Cut(item, "://")
+	if !found {
+		return item
+	}
+	return strings.ToLower(scheme) + "://" + strings.ToLower(rest)
+}
+
+// checkHost checks the host and the port of a URL. A host name has labels of 1
+// to 63 characters: lower case letters, digits, and hyphens, with no hyphen at
+// the start or at the end. An IP address is also valid. A port is a number from
+// 1 to 65535.
+func checkHost(u *url.URL) error {
+	host := u.Hostname()
+	if host == "" || strings.HasSuffix(u.Host, ":") {
+		return errors.New("the host or the port is empty")
+	}
+	if _, err := netip.ParseAddr(host); err != nil {
+		if len(host) > 253 {
+			return errors.New("the host is too long")
+		}
+		for _, label := range strings.Split(host, ".") {
+			if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return errors.New("the host is not valid")
+			}
+			for _, r := range label {
+				if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+					return errors.New("the host is not valid")
+				}
+			}
+		}
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return errors.New("the port is not valid")
+		}
+	}
+	return nil
+}
 
 // CheckPublicBaseURL checks the public base URL. It must be https, or http on
-// localhost for development. It has no path, no query, no fragment, and no user
+// localhost for development. The scheme and the host are in lower case. The host
+// and the port are valid. It has no path, no query, no fragment, and no user
 // info. A slash at the end is an error.
 func CheckPublicBaseURL(raw string) error {
 	if raw == "" {
@@ -119,9 +161,15 @@ func CheckPublicBaseURL(raw string) error {
 	if err != nil || strings.ContainsAny(raw, "?#") || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawPath != "" {
 		return errors.New("must be a URL with no path, no query, no fragment, and no user info")
 	}
+	if raw != lowerOrigin(raw) {
+		return errors.New("must have the scheme and the host in lower case")
+	}
+	if err := checkHost(u); err != nil {
+		return err
+	}
 	switch {
-	case u.Scheme == "https" && httpsHostPattern.MatchString(u.Host):
-	case u.Scheme == "http" && localhostPattern.MatchString(u.Host):
+	case u.Scheme == "https":
+	case u.Scheme == "http" && u.Hostname() == "localhost":
 	default:
 		return errors.New("must start with https://, or with http://localhost for development")
 	}

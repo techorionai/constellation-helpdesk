@@ -48,8 +48,8 @@ The names of the properties are the names of the contract. The schemas of a tool
 | ---- | ------ |
 | Token missing, not valid, or for another audience | HTTP 401 with `resource_metadata`. |
 | Scope missing | HTTP 403 with the code `insufficient_scope` and the list `missingScopes`. |
-| Argument not valid for the schema | Tool result with `isError` true and the code `invalid_arguments`. Each bad value has a field error. The `field` is a JSON Pointer, for example `/status`. |
-| Domain refusal | Tool result with `isError` true and the code of the contract: `customer_email_taken`, `customer_not_found`, `ticket_not_found`, `customer_unknown`, `empty_update`, `validation_failed`, `invalid_page_token`, `invalid_parameter`, or `unavailable`. A `validation_failed` result has the field errors of the contract. |
+| Argument not valid for the schema | Tool result with `isError` true and the code `invalid_arguments`. Each bad value has a field error. The `field` is a JSON Pointer, for example `/status`. An argument that the schema does not name is also not valid. |
+| Domain refusal | Tool result with `isError` true and the code of the contract: `customer_email_taken`, `customer_not_found`, `ticket_not_found`, `customer_unknown`, `empty_update`, `validation_failed`, `invalid_page_token`, `invalid_parameter`, or `unavailable`. A `validation_failed` result has the field errors of the contract. The message of an `unavailable` result gives the wait time in seconds. |
 | Email of `lookup_customer` that is not a plain address | `invalid_arguments` with one field error at `/email`. |
 
 The text of an error result is a JSON object with `code`, `message`, and `fields`. The text has no value of the arguments.
