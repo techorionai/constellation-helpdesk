@@ -434,6 +434,7 @@ func (e *Env) ContainerEnv(t testing.TB) map[string]string {
 		"HELPDESK_IDENTITY__ALLOW_INSECURE_HTTP":         "true",
 		"HELPDESK_EVENTS__URL":                           "http://events:8080",
 		"HELPDESK_EVENTS__ALLOW_INSECURE_HTTP":           "true",
+		"HELPDESK_PUBLIC_BASE_URL":                       TestPublicBaseURL,
 	}
 }
 

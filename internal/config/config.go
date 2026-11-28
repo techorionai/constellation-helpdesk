@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -71,6 +73,59 @@ func (h HTTP) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 		return nil, err
 	}
 	return cfg.TrustedProxies, nil
+}
+
+// MCP is the config of the MCP endpoint.
+type MCP struct {
+	// AllowedOrigins is a comma list of origins that the endpoint accepts in the
+	// Origin header. The default is empty.
+	AllowedOrigins string `env:"ALLOWED_ORIGINS"`
+}
+
+// OriginList parses AllowedOrigins. Each item is an origin: a scheme, a host,
+// and no path, query, fragment, or user info.
+func (m MCP) OriginList() ([]string, error) {
+	raw := strings.TrimSpace(m.AllowedOrigins)
+	if raw == "" {
+		return nil, nil
+	}
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		u, err := url.Parse(item)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Hostname() == "" ||
+			u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || u.Opaque != "" ||
+			strings.ContainsAny(item, "?#") {
+			return nil, errors.New("each item must be an origin with a scheme and a host, and no path, query, fragment, or user info")
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+var (
+	httpsHostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+	localhostPattern = regexp.MustCompile(`^localhost(:[0-9]{1,5})?$`)
+)
+
+// CheckPublicBaseURL checks the public base URL. It must be https, or http on
+// localhost for development. It has no path, no query, no fragment, and no user
+// info. A slash at the end is an error.
+func CheckPublicBaseURL(raw string) error {
+	if raw == "" {
+		return errors.New("is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || strings.ContainsAny(raw, "?#") || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawPath != "" {
+		return errors.New("must be a URL with no path, no query, no fragment, and no user info")
+	}
+	switch {
+	case u.Scheme == "https" && httpsHostPattern.MatchString(u.Host):
+	case u.Scheme == "http" && localhostPattern.MatchString(u.Host):
+	default:
+		return errors.New("must start with https://, or with http://localhost for development")
+	}
+	return nil
 }
 
 // Retention is the config of the retention jobs. A job with no period uses the
@@ -159,17 +214,21 @@ func (a Auth) IntrospectConfig() introspect.Config {
 
 // Config is the configuration of the service.
 type Config struct {
-	LogLevel  slog.Level        `env:"LOG_LEVEL" envDefault:"INFO"`
-	HTTP      HTTP              `envPrefix:"HTTP__"`
-	Admin     health.Config     `envPrefix:"ADMIN__"`
-	Database  clientpg.Config   `envPrefix:"DATABASE__"`
-	Valkey    clientvk.Config   `envPrefix:"VALKEY__"`
-	Auth      Auth              `envPrefix:"AUTH__"`
-	Client    clientcred.Config `envPrefix:"CLIENT__"`
-	Identity  identity.Config   `envPrefix:"IDENTITY__"`
-	Events    events.Config     `envPrefix:"EVENTS__"`
-	Audit     Audit             `envPrefix:"AUDIT__"`
-	Retention Retention         `envPrefix:"RETENTION__"`
+	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"INFO"`
+	HTTP     HTTP       `envPrefix:"HTTP__"`
+	// PublicBaseURL is the public URL of the service. The MCP resource URL and
+	// the link templates use it.
+	PublicBaseURL string            `env:"PUBLIC_BASE_URL,required"`
+	MCP           MCP               `envPrefix:"MCP__"`
+	Admin         health.Config     `envPrefix:"ADMIN__"`
+	Database      clientpg.Config   `envPrefix:"DATABASE__"`
+	Valkey        clientvk.Config   `envPrefix:"VALKEY__"`
+	Auth          Auth              `envPrefix:"AUTH__"`
+	Client        clientcred.Config `envPrefix:"CLIENT__"`
+	Identity      identity.Config   `envPrefix:"IDENTITY__"`
+	Events        events.Config     `envPrefix:"EVENTS__"`
+	Audit         Audit             `envPrefix:"AUDIT__"`
+	Retention     Retention         `envPrefix:"RETENTION__"`
 }
 
 // Load reads the environment and checks the values.
@@ -189,6 +248,12 @@ func (c Config) Validate() error {
 	var errs []error
 	if _, err := c.HTTP.TrustedProxyPrefixes(); err != nil {
 		errs = append(errs, fmt.Errorf("%sHTTP__TRUSTED_PROXIES: %w", Prefix, err))
+	}
+	if err := CheckPublicBaseURL(c.PublicBaseURL); err != nil {
+		errs = append(errs, fmt.Errorf("%sPUBLIC_BASE_URL: %w", Prefix, err))
+	}
+	if _, err := c.MCP.OriginList(); err != nil {
+		errs = append(errs, fmt.Errorf("%sMCP__ALLOWED_ORIGINS: %w", Prefix, err))
 	}
 	if c.Database.MaxConns < MinMaxConns {
 		errs = append(errs, fmt.Errorf("%sDATABASE__MAX_CONNS: must be %d or more", Prefix, MinMaxConns))

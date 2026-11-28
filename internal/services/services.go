@@ -30,6 +30,7 @@ import (
 	healthpg "github.com/techorionai/constellation-platform-go/health/postgres"
 	healthvk "github.com/techorionai/constellation-platform-go/health/valkey"
 	"github.com/techorionai/constellation-platform-go/manifest"
+	"github.com/techorionai/constellation-platform-go/mcpserver"
 	"github.com/techorionai/constellation-platform-go/migrate"
 	migratepg "github.com/techorionai/constellation-platform-go/migrate/postgres"
 	"github.com/techorionai/constellation-platform-go/outbox"
@@ -49,6 +50,7 @@ import (
 	apperrors "github.com/techorionai/constellation-helpdesk/internal/common/errors"
 	"github.com/techorionai/constellation-helpdesk/internal/config"
 	httpapi "github.com/techorionai/constellation-helpdesk/internal/handlers/http"
+	mcphandler "github.com/techorionai/constellation-helpdesk/internal/handlers/mcp"
 	"github.com/techorionai/constellation-helpdesk/migrations"
 )
 
@@ -56,9 +58,16 @@ import (
 // and the name of the service in the telemetry.
 const appName = "helpdesk"
 
+// Paths of the MCP endpoint and of its protected resource metadata (RFC 9728).
+const (
+	MCPPath      = "/mcp"
+	MetadataPath = "/.well-known/oauth-protected-resource/mcp"
+)
+
 type options struct {
-	log   *slog.Logger
-	clock func() time.Time
+	log     *slog.Logger
+	clock   func() time.Time
+	version string
 }
 
 // Option changes the composition. The options are for tests. Production code
@@ -71,8 +80,11 @@ func WithLogger(l *slog.Logger) Option { return func(o *options) { o.log = l } }
 // WithClock sets the clock of the commands.
 func WithClock(now func() time.Time) Option { return func(o *options) { o.clock = now } }
 
+// WithVersion sets the version that the MCP server shows to a client.
+func WithVersion(v string) Option { return func(o *options) { o.version = v } }
+
 func newOptions(opts []Option) options {
-	o := options{log: slog.Default()}
+	o := options{log: slog.Default(), version: "dev"}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -190,6 +202,10 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	if err != nil {
 		return nil, fmt.Errorf("%sHTTP__TRUSTED_PROXIES: %w", config.Prefix, err)
 	}
+	origins, err := cfg.MCP.OriginList()
+	if err != nil {
+		return nil, fmt.Errorf("%sMCP__ALLOWED_ORIGINS: %w", config.Prefix, err)
+	}
 
 	// 2. Connect to PostgreSQL and Valkey. Start the admin server. /livez is
 	// 200. /readyz is 503.
@@ -305,22 +321,26 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	}
 	a.verify.Start(context.WithoutCancel(ctx))
 	observe := []decorators.Option{decorators.WithLogger(log), decorators.WithErrorLevel(errorLevel)}
+	createCustomerUC := decorators.ApplyTracing(decorators.ApplyLogging(createCustomer, "CreateCustomer", observe...), "CreateCustomer")
+	updateCustomerUC := decorators.ApplyTracing(decorators.ApplyLogging(updateCustomer, "UpdateCustomer", observe...), "UpdateCustomer")
+	getCustomerUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewGetCustomer(repo), "GetCustomer", observe...), "GetCustomer")
+	lookupCustomerUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewLookupCustomer(repo), "LookupCustomer", observe...), "LookupCustomer")
+	listCustomersUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewListCustomers(repo), "ListCustomers", observe...), "ListCustomers")
+	createTicketUC := decorators.ApplyTracing(decorators.ApplyLogging(createTicket, "CreateTicket", observe...), "CreateTicket")
+	updateTicketUC := decorators.ApplyTracing(decorators.ApplyLogging(updateTicket, "UpdateTicket", observe...), "UpdateTicket")
+	getTicketUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewGetTicket(ticketRepo), "GetTicket", observe...), "GetTicket")
+	listTicketsUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewListTickets(ticketRepo), "ListTickets", observe...), "ListTickets")
+	verifier := auth.ByFormat(a.verify, apiVerifier)
 	api := httpapi.New(httpapi.Deps{
-		CreateCustomer: decorators.ApplyTracing(decorators.ApplyLogging(createCustomer, "CreateCustomer", observe...), "CreateCustomer"),
-		UpdateCustomer: decorators.ApplyTracing(decorators.ApplyLogging(updateCustomer, "UpdateCustomer", observe...), "UpdateCustomer"),
-		GetCustomer: decorators.ApplyTracing(decorators.ApplyLogging(
-			queries.NewGetCustomer(repo), "GetCustomer", observe...), "GetCustomer"),
-		LookupCustomer: decorators.ApplyTracing(decorators.ApplyLogging(
-			queries.NewLookupCustomer(repo), "LookupCustomer", observe...), "LookupCustomer"),
-		ListCustomers: decorators.ApplyTracing(decorators.ApplyLogging(
-			queries.NewListCustomers(repo), "ListCustomers", observe...), "ListCustomers"),
-		CreateTicket: decorators.ApplyTracing(decorators.ApplyLogging(createTicket, "CreateTicket", observe...), "CreateTicket"),
-		UpdateTicket: decorators.ApplyTracing(decorators.ApplyLogging(updateTicket, "UpdateTicket", observe...), "UpdateTicket"),
-		GetTicket: decorators.ApplyTracing(decorators.ApplyLogging(
-			queries.NewGetTicket(ticketRepo), "GetTicket", observe...), "GetTicket"),
-		ListTickets: decorators.ApplyTracing(decorators.ApplyLogging(
-			queries.NewListTickets(ticketRepo), "ListTickets", observe...), "ListTickets"),
-		Verifier: auth.ByFormat(a.verify, apiVerifier),
+		CreateCustomer: createCustomerUC, UpdateCustomer: updateCustomerUC, GetCustomer: getCustomerUC,
+		LookupCustomer: lookupCustomerUC, ListCustomers: listCustomersUC,
+		CreateTicket: createTicketUC, UpdateTicket: updateTicketUC, GetTicket: getTicketUC, ListTickets: listTicketsUC,
+		Verifier: verifier,
 		Scopes:   scopes,
 		Log:      log,
 		AuditDenied: func(ctx context.Context, p auth.Principal, action, targetType, targetID string) {
@@ -336,8 +356,36 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 			})
 		},
 	})
+	onRefused, onInvalid := mcphandler.Hooks(refusals.Write)
+	mcpSrv, err := mcpserver.New(mcpserver.Config{
+		App: appName, Name: appName, Version: o.version, Verifier: verifier,
+		ResourceURL:          cfg.PublicBaseURL + MCPPath,
+		AuthorizationServers: []string{cfg.Auth.Issuer},
+		AllowedOrigins:       origins,
+		OnRefused:            onRefused,
+		OnInvalid:            onInvalid,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("make the MCP server: %w", err)
+	}
+	if err := mcphandler.Register(mcpSrv, mcphandler.Deps{
+		CreateCustomer: createCustomerUC, UpdateCustomer: updateCustomerUC, GetCustomer: getCustomerUC,
+		LookupCustomer: lookupCustomerUC, ListCustomers: listCustomersUC,
+		CreateTicket: createTicketUC, UpdateTicket: updateTicketUC, GetTicket: getTicketUC, ListTickets: listTicketsUC,
+	}); err != nil {
+		return nil, fmt.Errorf("add the MCP tools: %w", err)
+	}
+	if err := mcpSrv.AddLinkTemplates(mcphandler.LinkTemplates(cfg.PublicBaseURL)); err != nil {
+		return nil, fmt.Errorf("add the link templates: %w", err)
+	}
+	// The /mcp route is outside the scope table of the REST server. The mcpserver
+	// package checks the scopes of each tool.
+	mux := http.NewServeMux()
+	mux.Handle(MCPPath, mcpSrv.Handler())
+	mux.Handle(MetadataPath, mcpSrv.MetadataHandler())
+	mux.Handle("/", api.Handler())
 	handler := otelhttp.NewHandler(
-		requestid.Middleware()(clientinfo.Middleware(clientinfo.Config{TrustedProxies: proxies})(api.Handler())), appName)
+		requestid.Middleware()(clientinfo.Middleware(clientinfo.Config{TrustedProxies: proxies})(mux)), appName)
 	if a.pubL, err = (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.HTTP.Addr); err != nil {
 		return nil, fmt.Errorf("listen on the public address: %w", err)
 	}
