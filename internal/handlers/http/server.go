@@ -30,6 +30,10 @@ import (
 // a ticket with a description, and it has less than this size.
 const MaxBodyBytes = 256 << 10
 
+// CodeInvalidRequest is the code of the 400 Problem of a request that the server
+// cannot read.
+const CodeInvalidRequest = "invalid_request"
+
 // Cache headers of each response (contract decision D6 of the helpdesk contract).
 const (
 	cacheControl = "no-store"
@@ -128,6 +132,11 @@ type Deps struct {
 	// target ID is empty when the route has no target or the ID is not valid. A
 	// nil value writes no entry.
 	AuditDenied func(ctx context.Context, p auth.Principal, action, targetType, targetID string)
+	// AuditInvalid writes the audit entry of a change with a request that the
+	// server cannot read, for example a body that is not valid JSON or is too
+	// large. It has the same route data as AuditDenied. A nil value writes no
+	// entry.
+	AuditInvalid func(ctx context.Context, p auth.Principal, action, targetType, targetID, code string)
 }
 
 // New makes the server.
@@ -246,8 +255,16 @@ func notImplemented() error {
 	return apperrors.NewProblem(http.StatusNotImplemented, "not_implemented", "The operation is not implemented in this version.")
 }
 
+// requestError writes the 400 Problem of a request that the server cannot
+// read. On a route that changes data, it also writes an audit entry with the
+// result invalid, because the request is a refused write.
 func (s *Server) requestError(w http.ResponseWriter, r *http.Request, _ error) {
-	s.writeProblem(w, r, http.StatusBadRequest, "invalid_request", "Invalid request", "The request is not valid.")
+	if route, ok := auditRoutes[r.Pattern]; ok && s.d.AuditInvalid != nil {
+		if p, ok := auth.PrincipalFromContext(r.Context()); ok {
+			s.d.AuditInvalid(r.Context(), p, route.action, route.targetType, targetID(route, r), CodeInvalidRequest)
+		}
+	}
+	s.writeProblem(w, r, http.StatusBadRequest, CodeInvalidRequest, "Invalid request", "The request is not valid.")
 }
 
 func (s *Server) responseError(w http.ResponseWriter, r *http.Request, err error) {

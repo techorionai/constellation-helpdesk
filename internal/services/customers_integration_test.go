@@ -240,9 +240,10 @@ func TestI15_Errors(t *testing.T) {
 		t.Fatalf("create with bad JSON: status = %d, body = %s", resp.Status, resp.Body)
 	}
 
-	// The success entry of the first create, then 4 invalid entries: the update
-	// of the unknown ID, the bad email, the empty body, and the empty phone.
-	entries := testserver.Audit(t, audits.WaitEvents(5))
+	// The success entry of the first create, then 5 invalid entries: the update
+	// of the unknown ID, the bad email, the empty body, the empty phone, and the
+	// bad JSON.
+	entries := testserver.Audit(t, audits.WaitEvents(6))
 	want := []struct {
 		action, result, code, target string
 	}{
@@ -251,6 +252,7 @@ func TestI15_Errors(t *testing.T) {
 		{actionCreate, "invalid", "validation_failed", ""},
 		{actionUpdate, "invalid", "empty_update", c.ID},
 		{actionUpdate, "invalid", "validation_failed", c.ID},
+		{actionCreate, "invalid", "invalid_request", ""},
 	}
 	for i, w := range want {
 		e := entries[i].Entry
@@ -266,9 +268,9 @@ func TestI15_Errors(t *testing.T) {
 			t.Errorf("entry %d has the value of the request: %s", i, entries[i].Data)
 		}
 	}
-	// The bad JSON body is not a change attempt, so it writes no entry.
-	if got := audits.Settle(settle); len(got) != 5 {
-		t.Fatalf("audit entries = %d, want 5", len(got))
+	// A body that is not valid JSON on a write route writes an invalid entry.
+	if got := audits.Settle(settle); len(got) != 6 {
+		t.Fatalf("audit entries = %d, want 6", len(got))
 	}
 }
 

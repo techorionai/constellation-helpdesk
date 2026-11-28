@@ -310,6 +310,12 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 				Code: commands.CodeForbidden, Summary: "Request denied",
 			})
 		},
+		AuditInvalid: func(ctx context.Context, p auth.Principal, action, targetType, targetID, code string) {
+			refusals.Write(ctx, p, commands.Refused{
+				Action: action, Result: audit.Invalid, TargetType: targetType, TargetID: targetID,
+				Code: code, Summary: "Request not valid",
+			})
+		},
 	})
 	handler := otelhttp.NewHandler(
 		requestid.Middleware()(clientinfo.Middleware(clientinfo.Config{TrustedProxies: proxies})(api.Handler())), appName)

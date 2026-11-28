@@ -118,6 +118,7 @@ type harness struct {
 	srv     http.Handler
 	mu      sync.Mutex
 	denied  []string
+	invalid []string
 	created int
 }
 
@@ -155,6 +156,11 @@ func newHarness(t *testing.T, p auth.Principal) *harness {
 			h.denied = append(h.denied, action+"|"+targetType+"|"+targetID)
 			h.mu.Unlock()
 		},
+	}
+	deps.AuditInvalid = func(_ context.Context, _ auth.Principal, action, targetType, targetID, code string) {
+		h.mu.Lock()
+		h.invalid = append(h.invalid, action+"|"+targetType+"|"+targetID+"|"+code)
+		h.mu.Unlock()
 	}
 	h.srv = httpapi.New(deps).Handler()
 	return h
@@ -276,4 +282,29 @@ func mustTable(t *testing.T) httpapi.ScopeTable {
 		t.Fatal(err)
 	}
 	return table
+}
+
+// A request that the server cannot read writes an invalid entry on a write
+// route, and no entry on a read route.
+func TestInvalidRequestAudit(t *testing.T) {
+	p := auth.Principal{ID: "a", Type: auth.PrincipalService, Scopes: []string{"helpdesk:customer:read", "helpdesk:customer:write"}}
+	h := newHarness(t, p)
+	big := `{"name":"` + strings.Repeat("a", httpapi.MaxBodyBytes) + `"}`
+	cases := []struct{ method, path, body, want string }{
+		{http.MethodPost, "/v1/customers", `{not json`, "helpdesk:customer:create||" + "|invalid_request"},
+		{http.MethodPost, "/v1/customers", big, "helpdesk:customer:create||" + "|invalid_request"},
+		{http.MethodPatch, "/v1/customers/" + id, `{not json`, "helpdesk:customer:update|customer|" + id + "|invalid_request"},
+	}
+	for i, tc := range cases {
+		if rec := h.do(tc.method, tc.path, tc.body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s %s: status = %d, want 400", tc.method, tc.path, rec.Code)
+		}
+		if len(h.invalid) != i+1 || h.invalid[i] != tc.want {
+			t.Fatalf("invalid = %v, want the last to be %q", h.invalid, tc.want)
+		}
+	}
+	n := len(h.invalid)
+	if rec := h.do(http.MethodGet, "/v1/customers/not-a-uuid", ""); rec.Code != http.StatusBadRequest || len(h.invalid) != n {
+		t.Fatalf("read route: status = %d, invalid = %v", rec.Code, h.invalid)
+	}
 }
