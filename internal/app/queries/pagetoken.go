@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/techorionai/constellation-helpdesk/internal/ports/customers"
+	"github.com/techorionai/constellation-helpdesk/internal/ports/tickets"
 )
 
 // Operations that a page token can belong to. They are the operation IDs of the
@@ -26,19 +27,35 @@ var errPageToken = errors.New("the page token is not valid")
 
 // pageTokenBody is the content of a page token: the operation, the filters of
 // the operation, and the position after the last item. A customer list has no
-// filter.
+// filter, and a filter that the request does not use is not in the token.
 type pageTokenBody struct {
-	Op      string `json:"op"`
-	Created string `json:"c"`
-	ID      string `json:"i"`
+	Op       string `json:"op"`
+	Created  string `json:"c"`
+	ID       string `json:"i"`
+	Status   string `json:"s,omitempty"`
+	Priority string `json:"p,omitempty"`
+	Customer string `json:"u,omitempty"`
 }
 
-// EncodePageToken makes an opaque token. The token ends with a short check
-// value, so that a changed token is easy to find. The value is no protection
-// against a caller that makes a token of its own: such a token only moves the
-// position in the list that the caller can read.
+// EncodePageToken makes an opaque token for the list of customers. The token
+// ends with a short check value, so that a changed token is easy to find. The
+// value is no protection against a caller that makes a token of its own: such a
+// token only moves the position in the list that the caller can read.
 func EncodePageToken(op string, c customers.Cursor) string {
-	body, err := json.Marshal(pageTokenBody{Op: op, Created: c.CreatedAt.UTC().Format(time.RFC3339Nano), ID: c.ID})
+	return encodeToken(pageTokenBody{Op: op, Created: c.CreatedAt.UTC().Format(time.RFC3339Nano), ID: c.ID})
+}
+
+// encodeTicketPageToken makes the token for the list of tickets. The token has
+// the filters of the request.
+func encodeTicketPageToken(f tickets.Filter, c tickets.Cursor) string {
+	return encodeToken(pageTokenBody{
+		Op: OpTicketsList, Created: c.CreatedAt.UTC().Format(time.RFC3339Nano), ID: c.ID,
+		Status: string(f.Status), Priority: string(f.Priority), Customer: f.CustomerID,
+	})
+}
+
+func encodeToken(b pageTokenBody) string {
+	body, err := json.Marshal(b)
 	if err != nil {
 		// The body has strings only.
 		panic(err)
@@ -47,22 +64,12 @@ func EncodePageToken(op string, c customers.Cursor) string {
 	return base64.RawURLEncoding.EncodeToString(append(body, sum[:checkBytes]...))
 }
 
-// decodePageToken reads a token of the operation. It returns an error for a
-// token that is not valid, that has another operation, or that was changed.
+// decodePageToken reads a token of the list of customers. It returns an error
+// for a token that is not valid, that has another operation, or that was
+// changed.
 func decodePageToken(op, token string) (customers.Cursor, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || len(raw) <= checkBytes {
-		return customers.Cursor{}, errPageToken
-	}
-	body, check := raw[:len(raw)-checkBytes], raw[len(raw)-checkBytes:]
-	sum := sha256.Sum256(body)
-	if subtle.ConstantTimeCompare(sum[:checkBytes], check) != 1 {
-		return customers.Cursor{}, errPageToken
-	}
-	var b pageTokenBody
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&b); err != nil || b.Op != op {
+	b, err := decodeToken(op, token)
+	if err != nil || b.Status != "" || b.Priority != "" || b.Customer != "" {
 		return customers.Cursor{}, errPageToken
 	}
 	created, err := time.Parse(time.RFC3339Nano, b.Created)
@@ -70,6 +77,40 @@ func decodePageToken(op, token string) (customers.Cursor, error) {
 		return customers.Cursor{}, errPageToken
 	}
 	return customers.Cursor{CreatedAt: created, ID: b.ID}, nil
+}
+
+// decodeTicketPageToken reads a token of the list of tickets. It returns an
+// error for a token that is not valid, that has another operation, that has
+// other filters than f, or that was changed.
+func decodeTicketPageToken(f tickets.Filter, token string) (tickets.Cursor, error) {
+	b, err := decodeToken(OpTicketsList, token)
+	if err != nil || b.Status != string(f.Status) || b.Priority != string(f.Priority) || b.Customer != f.CustomerID {
+		return tickets.Cursor{}, errPageToken
+	}
+	created, err := time.Parse(time.RFC3339Nano, b.Created)
+	if err != nil || !validUUID(b.ID) {
+		return tickets.Cursor{}, errPageToken
+	}
+	return tickets.Cursor{CreatedAt: created, ID: b.ID}, nil
+}
+
+func decodeToken(op, token string) (pageTokenBody, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(raw) <= checkBytes {
+		return pageTokenBody{}, errPageToken
+	}
+	body, check := raw[:len(raw)-checkBytes], raw[len(raw)-checkBytes:]
+	sum := sha256.Sum256(body)
+	if subtle.ConstantTimeCompare(sum[:checkBytes], check) != 1 {
+		return pageTokenBody{}, errPageToken
+	}
+	var b pageTokenBody
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil || b.Op != op {
+		return pageTokenBody{}, errPageToken
+	}
+	return b, nil
 }
 
 // validUUID tells whether s is a UUID in lower case text form.
