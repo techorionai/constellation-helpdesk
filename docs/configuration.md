@@ -23,7 +23,8 @@ The service reads its settings from environment variables with the prefix `HELPD
 | `HELPDESK_AUTH__ALLOW_INSECURE_HTTP` | `false` | | Allows `http` for the issuer. Use it only for local compose and tests. |
 | `HELPDESK_AUTH__INTROSPECT__ISSUER` | the value of `HELPDESK_AUTH__ISSUER` | `https`, or `http` with the insecure variable | Issuer for the introspection verifier of personal API tokens. |
 | `HELPDESK_AUTH__INTROSPECT__URL` | `<issuer>/oauth/introspect` | | Introspection endpoint. In Compose it is the internal URL, for example `http://identity:8080/oauth/introspect`. |
-| `HELPDESK_AUTH__INTROSPECT__CACHE_TTL` | `30s` | `1s` to `60s` | Longest time that an active result stays in the cache. A revoked token works for at most this time. |
+| `HELPDESK_AUTH__INTROSPECT__CACHE_TTL` | `30s` | `1s` to `60s` | Longest time that an active result stays in the cache. A revoked token works for at most this time only when the revocation listener cannot read the identity stream. With the listener, a revoked token stops within seconds. |
+| `HELPDESK_AUTH__INTROSPECT__REVOCATION__POLL_INTERVAL` | `1s` | `200ms` to `10s` | Time between two reads of the stream `events.stream:identity` by the revocation listener. The listener removes a revoked API token from the cache. |
 | `HELPDESK_AUTH__INTROSPECT__INACTIVE_TTL`, `..._CACHE_SIZE`, `..._INACTIVE_CACHE_SIZE`, `..._MAX_CONCURRENT`, `..._MAX_CALLS_PER_SECOND`, `..._HTTP_TIMEOUT`, `..._ALLOW_INSECURE_HTTP` | `5s`, `10000`, `1000`, `16`, `20`, `5s`, `false` | Same as `auth/introspect.Config` of platform-go | Introspection settings. The calls of all instances must stay below the limits `introspect_client` and `introspect_ip` of identity. |
 | `HELPDESK_CLIENT__*` | required | `auth/clientcred.Config` of platform-go | The service client `helpdesk` of identity: `ID`, `KEY_ID`, `PRIVATE_KEY` (or `PRIVATE_KEY_FILE`), `ISSUER`, `TOKEN_URL`. The service uses it to publish its manifest, to register its event types, and to call introspection. |
 | `HELPDESK_IDENTITY__URL` | required | `clients/identity.Config` of platform-go | Internal URL of identity. Also `HELPDESK_IDENTITY__ALLOW_INSECURE_HTTP`. |
@@ -46,6 +47,8 @@ The Valkey user of the helpdesk service needs the key pattern `~helpdesk:*`, the
 (~events.stream:* +xreadgroup +xack +xautoclaim +xpending +xinfo|groups +xinfo|stream +xinfo|consumers +xgroup|create +xgroup|createconsumer +xgroup|delconsumer +xrange)
 (~audit.stream:helpdesk +xadd +xtrim)
 ```
+
+The revocation listener reads `events.stream:identity` with `XRANGE` and `XINFO STREAM`. The second selector gives both commands on this stream, because its key pattern is `events.stream:*`. If the user has no read right on this stream, the listener logs a warning and tries again. Then `CACHE_TTL` stays the upper limit for a revoked API token.
 
 The `constellation-deploy` install gives these selectors. Give them before you start the image. The service cannot read any audit stream. The service sends no command to an audit index.
 

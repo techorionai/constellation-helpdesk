@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 
@@ -54,6 +55,9 @@ func target(def toolDef, arguments json.RawMessage) (targetType, targetID string
 	if json.Unmarshal(arguments, &args) != nil {
 		return def.TargetType, ""
 	}
+	if hasDuplicateKey(arguments, def.IDProp) {
+		return def.TargetType, ""
+	}
 	var raw string
 	if json.Unmarshal(args[def.IDProp], &raw) != nil || len(raw) != 36 {
 		return def.TargetType, ""
@@ -63,4 +67,34 @@ func target(def toolDef, arguments json.RawMessage) (targetType, targetID string
 		return def.TargetType, ""
 	}
 	return def.TargetType, id.String()
+}
+
+// hasDuplicateKey reports whether the top-level object has the key more than
+// once. json.Unmarshal keeps the last value, so the ID of the entry could differ
+// from the ID that the caller selected. A body that is not valid gives false.
+//
+// The check covers only key. The other keys need no check here: mcpserver
+// (platform-go v0.16.0) refuses a duplicate key and an unknown key of any name
+// before the handler runs, so the audit entry of a refused call has no other
+// duplicate key to resolve.
+func hasDuplicateKey(body json.RawMessage, key string) bool {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	count := 0
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if k, ok := tok.(string); ok && k == key {
+			count++
+		}
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return false
+		}
+	}
+	return count > 1
 }

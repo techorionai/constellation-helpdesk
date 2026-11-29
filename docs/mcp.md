@@ -48,7 +48,7 @@ The names of the properties are the names of the contract. The schemas of a tool
 | ---- | ------ |
 | Token missing, not valid, or for another audience | HTTP 401 with `resource_metadata`. |
 | Scope missing | HTTP 403 with the code `insufficient_scope` and the list `missingScopes`. |
-| Argument not valid for the schema | Tool result with `isError` true and the code `invalid_arguments`. Each bad value has a field error. The `field` is a JSON Pointer, for example `/status`. An argument that the schema does not name is also not valid. |
+| Argument not valid for the schema | Tool result with `isError` true and the code `invalid_arguments`. Each bad value has a field error. The `field` is a JSON Pointer, for example `/status`. An argument that the schema does not name is also not valid. An unknown key has the field code `unknown_field`. A key that occurs more than one time has the field code `duplicate_field`. The check is case-sensitive, so `Status` does not fill `status`. A value that is nested deeper than 64 levels has the field code `too_deep`. The tests of the codes `too_deep` and of the size limit are in `constellation-platform-go` v0.16.0. The schemas of the helpdesk tools are flat and closed, so a client cannot reach this depth. |
 | Domain refusal | Tool result with `isError` true and the code of the contract: `customer_email_taken`, `customer_not_found`, `ticket_not_found`, `customer_unknown`, `empty_update`, `validation_failed`, `invalid_page_token`, `invalid_parameter`, or `unavailable`. A `validation_failed` result has the field errors of the contract. The message of an `unavailable` result gives the wait time in seconds. |
 | Email of `lookup_customer` that is not a plain address | `invalid_arguments` with one field error at `/email`. |
 

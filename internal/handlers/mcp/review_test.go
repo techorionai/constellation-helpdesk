@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/techorionai/constellation-platform-go/auth"
 	"github.com/techorionai/constellation-platform-go/mcpserver"
 
 	"github.com/techorionai/constellation-helpdesk/api/openapi"
@@ -113,5 +115,27 @@ func TestSchemaRefusesFoldedKeys(t *testing.T) {
 		if err := resolved.Validate(map[string]any{"ticketId": id, key: "done"}); err == nil {
 			t.Errorf("the key %q is accepted", key)
 		}
+	}
+}
+
+type noVerifier struct{}
+
+func (noVerifier) Verify(context.Context, string) (auth.Principal, error) {
+	return auth.Principal{}, auth.ErrInvalidToken
+}
+
+// U1: Register on a server from mcpserver.New gives no error for the 9 tools.
+// The AddTool check of the library accepts the closed schemas of the service.
+func TestU1_RegisterPassesAddToolCheck(t *testing.T) {
+	s, err := mcpserver.New(mcpserver.Config{
+		App: "helpdesk", Name: "helpdesk", Version: "test", Verifier: noVerifier{},
+		ResourceURL:          "https://helpdesk.example.com/mcp",
+		AuthorizationServers: []string{"https://id.example.com"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Register(s, Deps{}); err != nil {
+		t.Fatalf("Register: %v", err)
 	}
 }

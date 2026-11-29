@@ -53,7 +53,7 @@ The MCP server writes refused entries for the write tools only, with the same ac
 | Result | Case | Target |
 | ------ | ---- | ------ |
 | `denied` | The token lacks the scope of a write tool (HTTP 403). | For `update_customer` and `update_ticket`, the ID in the argument `customerId` or `ticketId`, if it is a valid UUID in text form. Else the entry has no target ID. No target ID for a create tool. |
-| `invalid` | An argument is not valid for the schema (`invalid_arguments`), or a domain refusal of the command. | The same rule. |
+| `invalid` | An argument is not valid for the schema (`invalid_arguments`, also an unknown key or a duplicate key), or a domain refusal of the command. | The same rule. A call with a duplicate ID key has no target ID, because the ID that the caller selected is not clear. |
 
 The hooks do not write the arguments to the entry or to a log. A value that is not a valid ID never goes into the audit trail. The details of an `invalid_arguments` entry have the code `invalid_arguments`. A read tool writes no audit entry, also `lookup_customer`, and also when the scope is missing.
 

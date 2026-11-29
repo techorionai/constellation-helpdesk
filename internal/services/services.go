@@ -250,9 +250,10 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	}
 	migrated.Store(true)
 
-	// 4. Start the two relays and the retention runner. They read the outbox
-	// tables, thus they start after the migrations.
-	eventsRelay, auditRelay, err := a.startBackground(ctx)
+	// 4. Start the two relays, the retention runner, and the revocation
+	// listener. The relays read the outbox tables, thus they start after the
+	// migrations.
+	eventsRelay, auditRelay, err := a.startBackground(ctx, apiVerifier)
 	if err != nil {
 		return nil, err
 	}
@@ -505,10 +506,10 @@ func RunMigrations(ctx context.Context, db *clientpg.Client) error {
 	return nil
 }
 
-// startBackground starts the event relay, the audit relay, and the retention
-// runner in goroutines. It returns the relays, so that a commit can tell them
-// about a new row.
-func (a *App) startBackground(ctx context.Context) (eventsRelay, auditRelay *outbox.Relay, err error) {
+// startBackground starts the event relay, the audit relay, the retention
+// runner, and the revocation listener in goroutines. It returns the relays, so
+// that a commit can tell them about a new row.
+func (a *App) startBackground(ctx context.Context, apiVerifier *introspect.Verifier) (eventsRelay, auditRelay *outbox.Relay, err error) {
 	eventsRelay, err = outbox.NewRelay(outboxpg.NewStore(a.db.Pool), streamsvk.NewPublisher(a.kv.Raw, appName),
 		outbox.RelayOptions{Name: "events", Logger: a.log})
 	if err != nil {
@@ -551,9 +552,18 @@ func (a *App) startBackground(ctx context.Context) (eventsRelay, auditRelay *out
 	if err != nil {
 		return nil, nil, fmt.Errorf("make the retention runner: %w", err)
 	}
+	revocation, err := introspect.NewRevocationListener(apiVerifier, a.kv.Raw, a.cfg.Auth.Introspect.Revocation,
+		introspect.WithRevocationLogger(a.log))
+	if err != nil {
+		return nil, nil, fmt.Errorf("make the revocation listener: %w", err)
+	}
 	bgCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	a.stopBackground = stop
-	a.backgroundWG.Add(3)
+	a.backgroundWG.Add(4)
+	go func() {
+		defer a.backgroundWG.Done()
+		_ = revocation.Run(bgCtx)
+	}()
 	go func() {
 		defer a.backgroundWG.Done()
 		_ = eventsRelay.Run(bgCtx)

@@ -48,19 +48,19 @@ The route `/mcp` and the route `/.well-known/oauth-protected-resource/mcp` are o
 
 ## Tokens
 
-The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` selects the verifier. A token with the prefix `cpat_` goes to introspection at the identity service (the cache time is 60 seconds or less). Each other token goes to the JWT verifier. Both verifiers require the audience `helpdesk`. The code sets this audience. The operator cannot change it.
+The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` selects the verifier. A token with the prefix `cpat_` goes to introspection at the identity service (the revocation listener removes a revoked token from the cache within seconds, and the cache time of 60 seconds or less is the upper limit only). Each other token goes to the JWT verifier. Both verifiers require the audience `helpdesk`. The code sets this audience. The operator cannot change it.
 
 ## Startup order
 
 1. Load the config. Set up telemetry with the service name `helpdesk`. Build the scope table from the embedded OpenAPI file. Load the manifest and the event type file. A wrong file stops the start.
 2. Connect PostgreSQL and Valkey. Start the admin server. `/readyz` is 503.
 3. Run the migrations with the advisory lock. The order is the outbox set (table `platform_outbox`), the audit outbox set (table `platform_audit_outbox`), and then the own set.
-4. Start the event relay, the audit relay, and the retention runner in goroutines.
+4. Start the event relay, the audit relay, the retention runner, and the revocation listener in goroutines. The listener reads `events.stream:identity` and removes the cached result of a revoked API token. The readiness does not depend on the listener. If the listener cannot read the stream, it logs a warning and tries again.
 5. Publish the manifest to identity, and register the event types with the events service, in the background. The two checks are part of `/readyz`.
 6. Make the writers, the commands, and the queries with their decorators (logging and tracing). Make the MCP server with its tools and the link templates. Start the public server with the REST routes and the MCP routes. Mark the service as started.
-7. At shutdown: drain the admin server, stop the public server, stop the publishers, the relays, and the retention runner, stop the verifier, close the clients, and stop the admin server last.
+7. At shutdown: drain the admin server, stop the public server, stop the publishers, the relays, the retention runner, and the revocation listener, stop the verifier, close the clients, and stop the admin server last.
 
-The service does not wait for identity or for the events service. It stays not ready, and it tries again with a backoff.
+The service does not wait for identity or for the events service. It stays not ready, and it tries again with a backoff. A registry response that is larger than the size limit is different. The manifest publisher and the event type publisher stop with an error and do not try again. `/readyz` stays 503 until the operator restarts the service. The tests of the helpdesk do not send an oversized registry response. The tests of the size limit are in `constellation-platform-go` v0.16.0.
 
 ## Data model
 
