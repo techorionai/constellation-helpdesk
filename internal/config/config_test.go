@@ -37,6 +37,8 @@ func TestU6_Config(t *testing.T) {
 		{"HELPDESK_DATABASE__MAX_CONNS", "7"},
 		{"HELPDESK_AUTH__INTROSPECT__CACHE_TTL", "120s"},
 		{"HELPDESK_AUTH__INTROSPECT__CACHE_TTL", "500ms"},
+		{"HELPDESK_AUTH__INTROSPECT__REVOCATION__POLL_INTERVAL", "100ms"},
+		{"HELPDESK_AUTH__INTROSPECT__REVOCATION__POLL_INTERVAL", "11s"},
 		{"HELPDESK_RETENTION__OUTBOX__INTERVAL", "10s"},
 		{"HELPDESK_RETENTION__AUDIT_STREAM__BATCH_SIZE", "0"},
 		{"HELPDESK_HTTP__TRUSTED_PROXIES", "not-a-prefix"},
@@ -210,5 +212,24 @@ func TestU1_MCPConfig(t *testing.T) {
 				t.Fatalf("error = %v, want the variable HELPDESK_MCP__ALLOWED_ORIGINS", err)
 			}
 		})
+	}
+}
+
+// U2: the poll interval of the revocation listener has the default 1 s and the
+// range 200 ms to 10 s.
+func TestU2_RevocationPollInterval(t *testing.T) {
+	setRequired(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Auth.Introspect.Revocation.PollInterval; got != time.Second {
+		t.Fatalf("default = %s, want 1s", got)
+	}
+	for _, ok := range []string{"200ms", "10s"} {
+		t.Setenv("HELPDESK_AUTH__INTROSPECT__REVOCATION__POLL_INTERVAL", ok)
+		if _, err := config.Load(); err != nil {
+			t.Fatalf("%s: %v", ok, err)
+		}
 	}
 }

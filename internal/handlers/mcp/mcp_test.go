@@ -411,6 +411,9 @@ func TestU7_TargetRule(t *testing.T) {
 		{"not an object", update, `[1,2]`, "", "ticket"},
 		{"null", update, `null`, "", "ticket"},
 		{"create", create, fmt.Sprintf(`{"customerId":%q}`, id), "", "ticket"},
+		{"duplicate ID key, other value", update, fmt.Sprintf(`{"ticketId":%q,"ticketId":"0192f2c4-7b1e-7c3a-9d4e-5a6b7c8d9e00"}`, id), "", "ticket"},
+		{"duplicate ID key, same value", update, fmt.Sprintf(`{"ticketId":%q,"ticketId":%q}`, id, id), "", "ticket"},
+		{"duplicate other key", update, fmt.Sprintf(`{"ticketId":%q,"status":"a","status":"b"}`, id), id, "ticket"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

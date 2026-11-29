@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/techorionai/constellation-platform-go/auth/introspect"
 	"github.com/techorionai/constellation-platform-go/clients/events"
 	clientpg "github.com/techorionai/constellation-platform-go/clients/postgres"
 	clientvk "github.com/techorionai/constellation-platform-go/clients/valkey"
@@ -109,6 +110,7 @@ func (e *Env) StartE(t testing.TB, opts ...Option) (*Server, error) {
 			Introspect: config.Introspect{
 				CacheTTL: 30 * time.Second, InactiveTTL: 5 * time.Second, CacheSize: 10000, InactiveCacheSize: 1000,
 				MaxConcurrent: 16, MaxCallsPerSecond: 20, HTTPTimeout: 5 * time.Second, AllowInsecureHTTP: true,
+				Revocation: introspect.RevocationConfig{PollInterval: 200 * time.Millisecond},
 			},
 		},
 		PublicBaseURL: TestPublicBaseURL,
