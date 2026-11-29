@@ -48,6 +48,8 @@ The Valkey user of the helpdesk service needs the key pattern `~helpdesk:*`, the
 (~audit.stream:helpdesk +xadd +xtrim)
 ```
 
+The revocation listener reads `events.stream:identity` with `XRANGE` and `XINFO STREAM`. The second selector gives both commands on this stream, because its key pattern is `events.stream:*`. If the user has no read right on this stream, the listener logs a warning and tries again. Then `CACHE_TTL` stays the upper limit for a revoked API token.
+
 The `constellation-deploy` install gives these selectors. Give them before you start the image. The service cannot read any audit stream. The service sends no command to an audit index.
 
 The audit service reads only the audit streams of the apps in the trusted set `audit.apps`. Only the provisioner writes this set. As the Valkey admin, register the helpdesk service:

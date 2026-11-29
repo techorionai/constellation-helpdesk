@@ -250,8 +250,9 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	}
 	migrated.Store(true)
 
-	// 4. Start the two relays and the retention runner. They read the outbox
-	// tables, thus they start after the migrations.
+	// 4. Start the two relays, the retention runner, and the revocation
+	// listener. The relays read the outbox tables, thus they start after the
+	// migrations.
 	eventsRelay, auditRelay, err := a.startBackground(ctx, apiVerifier)
 	if err != nil {
 		return nil, err
@@ -506,8 +507,8 @@ func RunMigrations(ctx context.Context, db *clientpg.Client) error {
 }
 
 // startBackground starts the event relay, the audit relay, the retention
-// runner, and the revocation listener in goroutines. It returns the relays, so that a commit can tell them
-// about a new row.
+// runner, and the revocation listener in goroutines. It returns the relays, so
+// that a commit can tell them about a new row.
 func (a *App) startBackground(ctx context.Context, apiVerifier *introspect.Verifier) (eventsRelay, auditRelay *outbox.Relay, err error) {
 	eventsRelay, err = outbox.NewRelay(outboxpg.NewStore(a.db.Pool), streamsvk.NewPublisher(a.kv.Raw, appName),
 		outbox.RelayOptions{Name: "events", Logger: a.log})

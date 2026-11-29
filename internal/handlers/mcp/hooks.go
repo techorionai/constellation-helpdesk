@@ -72,6 +72,11 @@ func target(def toolDef, arguments json.RawMessage) (targetType, targetID string
 // hasDuplicateKey reports whether the top-level object has the key more than
 // once. json.Unmarshal keeps the last value, so the ID of the entry could differ
 // from the ID that the caller selected. A body that is not valid gives false.
+//
+// The check covers only key. The other keys need no check here: mcpserver
+// (platform-go v0.16.0) refuses a duplicate key and an unknown key of any name
+// before the handler runs, so the audit entry of a refused call has no other
+// duplicate key to resolve.
 func hasDuplicateKey(body json.RawMessage, key string) bool {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {

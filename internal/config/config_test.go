@@ -226,10 +226,26 @@ func TestU2_RevocationPollInterval(t *testing.T) {
 	if got := cfg.Auth.Introspect.Revocation.PollInterval; got != time.Second {
 		t.Fatalf("default = %s, want 1s", got)
 	}
+	const name = "HELPDESK_AUTH__INTROSPECT__REVOCATION__POLL_INTERVAL"
 	for _, ok := range []string{"200ms", "10s"} {
-		t.Setenv("HELPDESK_AUTH__INTROSPECT__REVOCATION__POLL_INTERVAL", ok)
-		if _, err := config.Load(); err != nil {
+		t.Setenv(name, ok)
+		cfg, err := config.Load()
+		if err != nil {
 			t.Fatalf("%s: %v", ok, err)
+		}
+		want, _ := time.ParseDuration(ok)
+		if got := cfg.Auth.Introspect.Revocation.PollInterval; got != want {
+			t.Fatalf("%s: poll interval = %s, want %s", ok, got, want)
+		}
+	}
+	for _, bad := range []string{"100ms", "11s"} {
+		t.Setenv(name, bad)
+		_, err := config.Load()
+		if err == nil || !strings.Contains(err.Error(), name+": must be from 200ms to 10s") {
+			t.Fatalf("%s: error = %v, want the variable name and the range", bad, err)
+		}
+		if n := strings.Count(err.Error(), "POLL_INTERVAL"); n != 1 {
+			t.Fatalf("%s: the error repeats the variable name (%d times): %v", bad, n, err)
 		}
 	}
 }

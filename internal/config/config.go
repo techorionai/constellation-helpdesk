@@ -316,7 +316,9 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("%sAUTH__INTROSPECT__CACHE_TTL: must be from %s to %s", Prefix, MinIntrospectCacheTTL, MaxIntrospectCacheTTL))
 	}
 	if err := c.Auth.Introspect.Revocation.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("%sAUTH__INTROSPECT__REVOCATION__POLL_INTERVAL: %w", Prefix, err))
+		// The library error names only the end of the variable, so the text here
+		// gives the full name and the range, and does not repeat the library text.
+		errs = append(errs, fmt.Errorf("%sAUTH__INTROSPECT__REVOCATION__POLL_INTERVAL: must be from 200ms to 10s", Prefix))
 	}
 	for _, j := range []struct {
 		name string

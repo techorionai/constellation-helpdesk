@@ -94,6 +94,10 @@ func TestRevocation_I1_FieldCodes(t *testing.T) {
 	if unk.Code != "invalid_arguments" || !hasField(unk, "/Status", "unknown_field") {
 		t.Fatalf("unknown key: %+v", unk)
 	}
+	got = auditsOf(t, audits, actionTicketUpdate, 2)
+	if e := got[len(got)-1].Entry; e.Result != "invalid" || e.Target == nil || e.Target.ID != tk.ID {
+		t.Fatalf("unknown key entry: %+v", e)
+	}
 	for _, e := range []toolErr{dup, unk} {
 		for _, f := range e.Fields {
 			if f.Code == "additional_property" {
@@ -108,20 +112,10 @@ func TestRevocation_I1_FieldCodes(t *testing.T) {
 	}
 }
 
-// I2: a revoke event on the identity stream stops an API token in seconds,
-// before the cache time. The log has no token value and no token ID.
-func TestRevocation_I2_RevokeEvent(t *testing.T) {
-	logger, capture := testserver.NewLogCapture()
-	srv := started(t, testserver.WithLogger(logger))
-	value, id := env.APIToken(t, "helpdesk:support_agent")
-
-	if r := srv.Do(t, http.MethodGet, "/v1/customers", value, nil); r.Status != http.StatusOK {
-		t.Fatalf("first read: status = %d, body = %s", r.Status, r.Body)
-	}
-	// The result is in the cache now. A second read must be 200 from the cache.
-	if r := srv.Do(t, http.MethodGet, "/v1/customers", value, nil); r.Status != http.StatusOK {
-		t.Fatalf("cached read: status = %d", r.Status)
-	}
+// revokeEvent writes an identity.api_token.revoked entry for the token ID to
+// events.stream:identity as the Valkey admin, like the identity service does.
+func revokeEvent(t *testing.T, id string) {
+	t.Helper()
 	event, _ := json.Marshal(map[string]any{
 		"specversion": "1.0", "id": "rev-" + id, "source": "/identity", "type": "identity.api_token.revoked",
 		"time": time.Now().UTC().Format(time.RFC3339), "datacontenttype": "application/json",
@@ -132,31 +126,79 @@ func TestRevocation_I2_RevokeEvent(t *testing.T) {
 		FieldValue("event", string(event)).Build()).Error(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// revokeAndWait reads with the token twice (the second read comes from the
+// cache), writes the revoke event, and waits up to 3 s for the status 401. It
+// returns the time until the 401, or fails the test.
+func revokeAndWait(t *testing.T, srv *testserver.Server, value, id string) time.Duration {
+	t.Helper()
+	if r := srv.Do(t, http.MethodGet, "/v1/customers", value, nil); r.Status != http.StatusOK {
+		t.Fatalf("first read: status = %d, body = %s", r.Status, r.Body)
+	}
+	if r := srv.Do(t, http.MethodGet, "/v1/customers", value, nil); r.Status != http.StatusOK {
+		t.Fatalf("cached read: status = %d", r.Status)
+	}
+	revokeEvent(t, id)
 	start := time.Now()
 	status := 0
 	for time.Since(start) < 3*time.Second {
 		if status = srv.Do(t, http.MethodGet, "/v1/customers", value, nil).Status; status == http.StatusUnauthorized {
-			break
+			return time.Since(start)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if status != http.StatusUnauthorized {
-		t.Fatalf("status = %d after %s, want 401 before the cache time", status, time.Since(start))
+	t.Fatalf("status = %d after %s, want 401 before the cache time", status, time.Since(start))
+	return 0
+}
+
+// A value that is nested deeper than the limit of mcpserver gives the field code
+// too_deep and no handler call (docs/mcp.md).
+func TestRevocation_TooDeep(t *testing.T) {
+	srv := started(t)
+	agent := agentToken(t)
+	deep := strings.Repeat("[", 80) + strings.Repeat("]", 80)
+	e := mcpRawBody(t, srv, agent, "list_customers", fmt.Sprintf(`{"x":%s}`, deep))
+	if e.Code != "invalid_arguments" {
+		t.Fatalf("code = %q: %+v", e.Code, e)
 	}
+	found := false
+	for _, f := range e.Fields {
+		found = found || f.Code == "too_deep"
+	}
+	if !found {
+		t.Fatalf("no field code too_deep: %+v", e)
+	}
+}
+
+// I2: a revoke event on the identity stream stops an API token in seconds,
+// before the cache time. The log has no token value and no token ID.
+//
+// The test writes the event by hand. It does not revoke the token in identity,
+// because the identity image revokes a token only for a user session, and the
+// test environment has no user login. So the test checks the path from the
+// stream to the deny set of the verifier, not the revoke call of identity.
+func TestRevocation_I2_RevokeEvent(t *testing.T) {
+	logger, capture := testserver.NewLogCapture()
+	srv := started(t, testserver.WithLogger(logger))
+	value, id := env.APIToken(t, "helpdesk:support_agent")
+	revokeAndWait(t, srv, value, id)
 	text := capture.Text()
 	if strings.Contains(text, value) || strings.Contains(text, id) {
 		t.Fatalf("the log has the token value or the token ID")
 	}
 }
 
-// I3: the service with the listener and the helpdesk ACL of Valkey has no
-// NOPERM error, and it is ready.
+// I3: the service with the listener and the helpdesk ACL of Valkey is ready, and
+// the listener reads the identity stream: a revoke event stops a token. The log
+// has no NOPERM error. The default test user has the helpdesk ACL.
 func TestRevocation_I3_ACL(t *testing.T) {
 	logger, capture := testserver.NewLogCapture()
 	srv := started(t, testserver.WithLogger(logger))
-	time.Sleep(2 * time.Second) // Some polls of the listener.
-	if text := capture.Text(); strings.Contains(text, "NOPERM") {
-		t.Fatalf("the log has a NOPERM error: %s", text)
+	value, id := env.APIToken(t, "helpdesk:support_agent")
+	revokeAndWait(t, srv, value, id)
+	if text := capture.Text(); strings.Contains(text, "NOPERM") || strings.Contains(text, "cannot read the identity stream") {
+		t.Fatalf("the log has a read error of the listener: %s", text)
 	}
 	if got := srv.Ready(); got != http.StatusOK {
 		t.Fatalf("/readyz = %d", got)
@@ -169,10 +211,20 @@ func TestRevocation_I4_ListenerCannotRead(t *testing.T) {
 	logger, capture := testserver.NewLogCapture()
 	admin := env.ValkeyAdmin(t)
 	user, password := "helpdesk_noread_"+fmt.Sprint(time.Now().UnixNano()), fmt.Sprint("pw", time.Now().UnixNano())
-	sel := testserver.ACLSelectors() // own stream, read selector, audit producer.
 	args := []string{"SETUSER", user, "on", ">" + password, "~helpdesk:*"}
 	args = append(args, strings.Fields(containers.ACLRule)...)
-	args = append(args, sel[0], sel[2])
+	// Give each selector of the helpdesk ACL except the read selector, which
+	// has XRANGE and XINFO STREAM on events.stream:*.
+	granted := 0
+	for _, sel := range testserver.ACLSelectors() {
+		if !strings.Contains(sel, "+xrange") {
+			args = append(args, sel)
+			granted++
+		}
+	}
+	if granted != 2 { // The own stream and the audit producer.
+		t.Fatalf("selectors without the read selector = %d, want 2", granted)
+	}
 	if err := admin.Do(context.Background(), admin.B().Arbitrary("ACL").Args(args...).Build()).Error(); err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -499,6 +500,10 @@ func (e *Env) NewValkeyACLUser(t testing.TB) (string, string) {
 // example helpdesk:support_agent. The scope of the token is the set of the
 // permissions of the roles in the current manifests, so the helper waits for the
 // publish of the manifests. It returns the token value and the token ID.
+//
+// The helper writes to the tables of the identity image 0.9.1: users,
+// user_roles, role_permissions, and api_tokens. It can break with a new identity
+// schema. Check the column names again when the image version changes.
 func (e *Env) APIToken(t testing.TB, userRoles ...string) (value, id string) {
 	t.Helper()
 	ctx := context.Background()
@@ -506,16 +511,23 @@ func (e *Env) APIToken(t testing.TB, userRoles ...string) (value, id string) {
 	if err != nil {
 		t.Fatalf("testserver: PostgreSQL URL: %v", err)
 	}
-	pool, err := pgxpool.New(ctx, strings.Replace(base, "/postgres?", "/identity?", 1))
+	identityURL := strings.Replace(base, "/postgres?", "/identity?", 1)
+	if identityURL == base {
+		t.Fatalf("testserver: the PostgreSQL URL has no /postgres? database part")
+	}
+	pool, err := pgxpool.New(ctx, identityURL)
 	if err != nil {
 		t.Fatalf("testserver: open the identity database: %v", err)
 	}
 	t.Cleanup(pool.Close)
 
+	// Wait until each role has at least one permission, so that the scope is
+	// complete for a user with more than one role.
 	var scope []string
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		scope = scope[:0]
+		complete := true
 		for _, r := range userRoles {
 			app, role, ok := strings.Cut(r, ":")
 			if !ok {
@@ -525,21 +537,29 @@ func (e *Env) APIToken(t testing.TB, userRoles ...string) (value, id string) {
 			if err != nil {
 				t.Fatalf("testserver: read the permissions of %s: %v", r, err)
 			}
+			n := 0
 			for rows.Next() {
 				var p string
 				if err := rows.Scan(&p); err != nil {
 					t.Fatalf("testserver: scan: %v", err)
 				}
-				scope = append(scope, p)
+				if !slices.Contains(scope, p) {
+					scope = append(scope, p)
+				}
+				n++
 			}
 			rows.Close()
+			if err := rows.Err(); err != nil {
+				t.Fatalf("testserver: read the permissions of %s: %v", r, err)
+			}
+			complete = complete && n > 0
 		}
-		if len(scope) > 0 || time.Now().After(deadline) {
+		if complete || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if len(scope) == 0 {
+	if len(scope) == 0 || len(userRoles) == 0 {
 		t.Fatalf("testserver: the roles %v have no permissions in the identity database", userRoles)
 	}
 
