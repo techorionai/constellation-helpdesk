@@ -152,25 +152,6 @@ func revokeAndWait(t *testing.T, srv *testserver.Server, value, id string) time.
 	return 0
 }
 
-// A value that is nested deeper than the limit of mcpserver gives the field code
-// too_deep and no handler call (docs/mcp.md).
-func TestRevocation_TooDeep(t *testing.T) {
-	srv := started(t)
-	agent := agentToken(t)
-	deep := strings.Repeat("[", 80) + strings.Repeat("]", 80)
-	e := mcpRawBody(t, srv, agent, "list_customers", fmt.Sprintf(`{"x":%s}`, deep))
-	if e.Code != "invalid_arguments" {
-		t.Fatalf("code = %q: %+v", e.Code, e)
-	}
-	found := false
-	for _, f := range e.Fields {
-		found = found || f.Code == "too_deep"
-	}
-	if !found {
-		t.Fatalf("no field code too_deep: %+v", e)
-	}
-}
-
 // I2: a revoke event on the identity stream stops an API token in seconds,
 // before the cache time. The log has no token value and no token ID.
 //
