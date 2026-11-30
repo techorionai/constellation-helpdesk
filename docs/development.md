@@ -57,7 +57,7 @@ The identity container has the issuer `http://localhost:<port>` with a fixed hos
 
 Identity gives a token only for the scopes of the roles of the client. A client with no role cannot get a token with a scope of the helpdesk. A test that needs a token with fewer scopes asks for a subset of the scopes of a role.
 
-The helpdesk service runs in the test process, except in the image test. By default it connects to Valkey with an ACL user that has the key pattern `~helpdesk:*`, the two stream selectors, and the audit producer selector, as in production. The test environment registers the app in `audit.apps`.
+The helpdesk service runs in the test process, except in the image test. By default it connects to Valkey with an ACL user that has the key pattern `~helpdesk:*`, the producer selector, the identity read selector, and the audit producer selector, as in production. The test environment registers the app in `audit.apps`.
 
 A test that needs a database that is not available uses the TCP proxy of the package. The test stops the proxy and starts it again.
 

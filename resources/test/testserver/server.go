@@ -46,8 +46,8 @@ func WithClock(now func() time.Time) Option { return func(s *settings) { s.clock
 
 // WithDefaultValkeyUser makes the service connect with the default user of
 // Valkey, which has all rights. Without this option, the service connects with
-// an ACL user that has the key pattern ~helpdesk:*, the two stream selectors,
-// and the audit producer selector of platform-go, as in production.
+// an ACL user that has the key pattern ~helpdesk:*, the producer selector, the
+// identity read selector, and the audit producer selector of platform-go, as in production.
 func WithDefaultValkeyUser() Option { return func(s *settings) { s.noACL = true } }
 
 // WithConfigure changes the config before the service starts.
