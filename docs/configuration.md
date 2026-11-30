@@ -40,15 +40,15 @@ The service stops at start with a message that names the variable when a rule fa
 
 ## The Valkey user
 
-The Valkey user of the helpdesk service needs the key pattern `~helpdesk:*`, the two stream selectors from `ACLSelectors("helpdesk")`, and the audit producer selector from `AuditProducerSelectors("helpdesk")` of `platform-go`:
+The Valkey user of the helpdesk service needs the key pattern `~helpdesk:*`, the selectors from `ACLSelectors("helpdesk", ReadStreams("identity"))`, and the audit producer selector from `AuditProducerSelectors("helpdesk")` of `platform-go`:
 
 ```txt
 (~events.stream:helpdesk +xadd +xtrim)
-(~events.stream:* +xreadgroup +xack +xautoclaim +xpending +xinfo|groups +xinfo|stream +xinfo|consumers +xgroup|create +xgroup|createconsumer +xgroup|delconsumer +xrange)
+(%R~events.stream:identity +xrange +xinfo|stream)
 (~audit.stream:helpdesk +xadd +xtrim)
 ```
 
-The revocation listener reads `events.stream:identity` with `XRANGE` and `XINFO STREAM`. The second selector gives both commands on this stream, because its key pattern is `events.stream:*`. If the user has no read right on this stream, the listener logs a warning and tries again. Then `CACHE_TTL` stays the upper limit for a revoked API token.
+The revocation listener reads `events.stream:identity` with `XRANGE` and `XINFO STREAM`. The reader selector gives read access to this stream only. The service has no consumer group commands. If the user has no read right on this stream, the listener logs a warning and tries again. Then `CACHE_TTL` stays the upper limit for a revoked API token.
 
 The `constellation-deploy` install gives these selectors. Give them before you start the image. The service cannot read any audit stream. The service sends no command to an audit index.
 

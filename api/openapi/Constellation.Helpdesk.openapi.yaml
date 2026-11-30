@@ -1739,6 +1739,7 @@ components:
             - $ref: '#/components/schemas/EventResourceId'
           description: ID of the customer.
       description: Data of the event `helpdesk.customer.created`. It has no personal data.
+      additionalProperties: false
     CustomerCreatedEvent:
       type: object
       required:
@@ -1780,6 +1781,7 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+          pattern: ^customers/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
           description: ID of the resource, for example the ticket ID.
         datacontenttype:
           type: string
@@ -1882,6 +1884,7 @@ components:
           uniqueItems: true
           description: Names of the fields that changed.
       description: Data of the event `helpdesk.customer.updated`. It names the changed fields. It does not give their values.
+      additionalProperties: false
     CustomerUpdatedEvent:
       type: object
       required:
@@ -1923,6 +1926,7 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+          pattern: ^customers/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
           description: ID of the resource, for example the ticket ID.
         datacontenttype:
           type: string
@@ -2463,6 +2467,7 @@ components:
             - $ref: '#/components/schemas/EventResourceId'
           description: ID of the customer of the ticket.
       description: Data of the event `helpdesk.ticket.created`. It has no free text and no personal data.
+      additionalProperties: false
     TicketCreatedEvent:
       type: object
       required:
@@ -2504,6 +2509,7 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+          pattern: ^tickets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
           description: ID of the resource, for example the ticket ID.
         datacontenttype:
           type: string
@@ -2597,6 +2603,7 @@ components:
             - $ref: '#/components/schemas/TicketStatus'
           description: Status after the change.
       description: Data of the event `helpdesk.ticket.status_changed`.
+      additionalProperties: false
     TicketStatusChangedEvent:
       type: object
       required:
@@ -2638,6 +2645,7 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+          pattern: ^tickets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
           description: ID of the resource, for example the ticket ID.
         datacontenttype:
           type: string
@@ -2722,6 +2730,7 @@ components:
           uniqueItems: true
           description: Names of the fields that changed.
       description: Data of the event `helpdesk.ticket.updated`. It names the changed fields. It does not give their values.
+      additionalProperties: false
     TicketUpdatedEvent:
       type: object
       required:
@@ -2763,6 +2772,7 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+          pattern: ^tickets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
           description: ID of the resource, for example the ticket ID.
         datacontenttype:
           type: string

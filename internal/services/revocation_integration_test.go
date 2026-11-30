@@ -195,7 +195,7 @@ func TestRevocation_I4_ListenerCannotRead(t *testing.T) {
 	args := []string{"SETUSER", user, "on", ">" + password, "~helpdesk:*"}
 	args = append(args, strings.Fields(containers.ACLRule)...)
 	// Give each selector of the helpdesk ACL except the read selector, which
-	// has XRANGE and XINFO STREAM on events.stream:*.
+	// has XRANGE and XINFO STREAM on events.stream:identity.
 	granted := 0
 	for _, sel := range testserver.ACLSelectors() {
 		if !strings.Contains(sel, "+xrange") {
@@ -203,7 +203,7 @@ func TestRevocation_I4_ListenerCannotRead(t *testing.T) {
 			granted++
 		}
 	}
-	if granted != 2 { // The own stream and the audit producer.
+	if granted != 2 { // The producer and the audit producer.
 		t.Fatalf("selectors without the read selector = %d, want 2", granted)
 	}
 	if err := admin.Do(context.Background(), admin.B().Arbitrary("ACL").Args(args...).Build()).Error(); err != nil {
