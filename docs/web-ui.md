@@ -2,7 +2,50 @@
 
 The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.2.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
-This version has the base: the app shell, the login, and a read-only ticket list. The ticket detail, the forms, and the customer pages come in a later version.
+The UI has a page for each operation of the current API: the ticket list, the ticket page, the new ticket form, the customer list, the customer page, and the new customer form.
+
+## Pages
+
+Each page needs a login. Each action of a page calls one REST operation. Each operation has an MCP tool with the same command (VISION sections 4 and 11.1).
+
+| Route | Page | Operations | MCP tool of each operation |
+| ----- | ---- | ---------- | -------------------------- |
+| `/tickets` | Ticket list with filters | `Tickets_list` | `ToolListTickets` |
+| `/tickets/new` | New ticket form | `Tickets_create`, `Customers_list`, `Customers_lookup` | `ToolCreateTicket`, `ToolListCustomers`, `ToolLookupCustomer` |
+| `/tickets/:ticketId` | Ticket page with the change form | `Tickets_get`, `Tickets_update`, `Customers_get` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer` |
+| `/customers` | Customer list and lookup by email | `Customers_list`, `Customers_lookup` | `ToolListCustomers`, `ToolLookupCustomer` |
+| `/customers/new` | New customer form | `Customers_create` | `ToolCreateCustomer` |
+| `/customers/:customerId` | Customer page with the change form and the tickets of the customer | `Customers_get`, `Customers_update`, `Tickets_list` with `customerId` | `ToolGetCustomer`, `ToolUpdateCustomer`, `ToolListTickets` |
+
+The ticket page and the customer page are at the paths of the link templates. See `docs/mcp.md`.
+
+- A route parameter that is not a UUID shows the "Page not found" page and sends no request. The UI also ignores a `customerId` query value that is not a UUID.
+- The ticket list keeps the filters `status`, `priority`, and `customerId` and the page token in the query string. A link and the back button keep them. A change of a filter clears the page token.
+- A change form sends only the changed fields. If no field changed, the save button is off. An update cannot remove the description or the phone number, so the form needs the field if the value exists.
+- A change of the status to `closed` asks for a confirmation.
+- The new ticket form finds a customer by exact email, or by a list of the first page of customers.
+- The forms check the length limits of `docs/api.md` before a request. The server stays the source of truth.
+
+### Problem map
+
+The function `problemToForm` maps a Problem of the API to the form.
+
+| Problem `code` | Result in the UI |
+| -------------- | ---------------- |
+| `validation_failed` | Each `errors[].field` pointer (for example `/subject`) goes to the error of that field. A pointer with no field shows as a general text. |
+| `customer_email_taken` | Error on the email field: "Another customer has this email address." |
+| `customer_unknown` | Error on the customer field: "This customer does not exist." |
+| `empty_update` | The UI sends no empty update. If it comes, the form shows the Problem. |
+| `insufficient_scope` | "Your role does not permit this action." |
+| `invalid_request` of `Customers_lookup` | Error on the email field of the lookup: "Enter a valid email address." |
+| `ticket_not_found`, `customer_not_found` on a page load | The "Page not found" page. |
+| Other codes | The Problem with its title. |
+
+The UI shows no value of the request in an error, the same as the API. A lookup with no customer shows "No customer has this email address."
+
+### Write actions and scopes
+
+The UI shows the write actions to each user. The kit does not give the granted scope to the app, and the API checks each scope (VISION section 6.7). A 403 shows "Your role does not permit this action."
 
 ## Folders
 
@@ -91,7 +134,7 @@ The user goes to the hosted login of identity with a full-page redirect, and com
 
 The UI requests the 4 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, and `helpdesk:customer:write`. Identity gives the intersection with the permissions of the user. A `viewer` gets the 2 read permissions. A user with no helpdesk role gets `invalid_scope`, and the kit shows the error.
 
-The API checks the scopes on each request. The UI does not read the claims of the access token. Thus a user with read permissions can see a write action in a later version. When the user uses it, the API gives 403 and the UI shows "Your role does not permit this action."
+The API checks the scopes on each request. The UI does not read the claims of the access token. Thus a user with read permissions can see each write action. When the user uses it, the API gives 403 and the UI shows "Your role does not permit this action."
 
 ## Local development
 

@@ -63,7 +63,7 @@ The resource `constellation://helpdesk/link-templates` gives the link templates.
 | `ticket` | `{base_url}/tickets/{id}` |
 | `customer` | `{base_url}/customers/{id}` |
 
-The UI pages at these URLs do not exist yet. They come with the UI of the helpdesk.
+The URLs open the ticket page and the customer page of the web UI. See `docs/web-ui.md`. A user who is not logged in goes to the login first and then comes to the page.
 
 ## Allowed origins
 

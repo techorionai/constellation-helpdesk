@@ -3,7 +3,8 @@ package mcp
 import "github.com/techorionai/constellation-platform-go/mcpserver"
 
 // LinkTemplates returns the link templates of the service. The base URL is the
-// public base URL of the config. The UI pages at these URLs come later.
+// public base URL of the config. The ticket page and the customer page of the
+// web UI are at these URLs.
 func LinkTemplates(baseURL string) mcpserver.LinkTemplateSet {
 	return mcpserver.LinkTemplateSet{
 		App:     AppKey,
