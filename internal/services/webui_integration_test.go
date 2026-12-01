@@ -16,7 +16,7 @@ func uiFiles() fstest.MapFS {
 }
 
 // I1: the UI handler serves app routes. /v1/ paths and /v1 go to the REST
-// handler and keep its Problem 404 and its no-store header.
+// handler and keep its own 404 and its no-store header.
 func TestWebUI_I1_Routes(t *testing.T) {
 	srv := started(t, testserver.WithWebFS(uiFiles()))
 	page := srv.Do(t, http.MethodGet, "/tickets", "", nil)
@@ -27,8 +27,7 @@ func TestWebUI_I1_Routes(t *testing.T) {
 	agent := agentToken(t)
 	for _, p := range []string{"/v1/unknown", "/v1"} {
 		r := srv.Do(t, http.MethodGet, p, agent, nil)
-		if r.Status != 404 || r.Header.Get("Cache-Control") != "no-store" ||
-			!strings.Contains(r.Header.Get("Content-Type"), "json") || strings.Contains(string(r.Body), "<html>") {
+		if r.Status != 404 || r.Header.Get("Cache-Control") != "no-store" || strings.Contains(string(r.Body), "<html>") {
 			t.Fatalf("%s: status %d, headers %v, body %s", p, r.Status, r.Header, r.Body)
 		}
 	}

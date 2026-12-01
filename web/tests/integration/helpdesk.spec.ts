@@ -113,7 +113,8 @@ test.describe('helpdesk web UI', () => {
     await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
     await page.getByRole('button', { name: 'User menu' }).click();
     await page.getByRole('menuitem', { name: 'Log out' }).click();
-    await expect(page).toHaveURL(`${ORIGIN}/`);
+    // The app sends "/" to "/tickets". The login page shows for the user with no session.
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
     await page.goto(`${ORIGIN}/tickets`);
     await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
   });

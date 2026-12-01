@@ -35,7 +35,14 @@ export function AppRoutes({ api }: { api: Api }) {
           </RequireAuth>
         }
       />
-      <Route path="*" element={<NotFound />} />
+      <Route
+        path="*"
+        element={
+          <RequireAuth>
+            <NotFound />
+          </RequireAuth>
+        }
+      />
     </Routes>
   );
 }
