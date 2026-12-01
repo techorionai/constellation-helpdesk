@@ -4,6 +4,7 @@
 // 2. Start PostgreSQL, Valkey, identity, events, and the helpdesk image.
 // 3. Make the users with the admin API of identity. Each user accepts the invite in a browser.
 // 4. Make test data with the helpdesk API and a client credentials token.
+//    The data has 51 bulk tickets, so that the ticket list has a second page.
 // 5. Run the Playwright tests against the helpdesk origin.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -36,6 +37,7 @@ async function api(base, token, method, path, body) {
 
 /** Make the users, assign the roles, and accept the invites in a real browser. */
 async function makeUsers(stack) {
+  const ids = {};
   const token = await clientToken(stack.issuer, stack.clients['ui-test'], 'identity', [
     'identity:user:write',
     'identity:role:assign',
@@ -47,6 +49,7 @@ async function makeUsers(stack) {
         email: user.email,
         name: user.name,
       });
+      ids[user.key] = created.user.id;
       if (user.role) {
         await api(stack.issuer, token, 'PUT', `/v1/users/${created.user.id}/roles/${user.role}`);
       }
@@ -61,6 +64,7 @@ async function makeUsers(stack) {
   } finally {
     await browser.close();
   }
+  return ids;
 }
 
 /** Make a customer and tickets with the token of the service client agent-svc. */
@@ -75,6 +79,13 @@ async function makeData(stack) {
     name: 'Carla Customer',
     email: 'carla@example.com',
   });
+  // The 51 bulk tickets go in first. The next tickets are newer and show on the first page.
+  for (let n = 1; n <= 51; n++) {
+    await api(stack.origin, token, 'POST', '/v1/tickets', {
+      subject: `Bulk ticket ${String(n).padStart(2, '0')}`,
+      customerId: customer.id,
+    });
+  }
   const subjects = ['Printer is broken', 'Cannot log in to the portal', 'Invoice question'];
   const tickets = [];
   for (const subject of subjects) {
@@ -85,7 +96,14 @@ async function makeData(stack) {
       }),
     );
   }
-  return { customer, tickets };
+  // The status of the last ticket is pending. The filter test needs a ticket with another status.
+  await api(stack.origin, token, 'PATCH', `/v1/tickets/${tickets[2].id}`, { status: 'pending' });
+  // A ticket that the change test changes.
+  const changeTicket = await api(stack.origin, token, 'POST', '/v1/tickets', {
+    subject: 'Change me',
+    customerId: customer.id,
+  });
+  return { customer, tickets, changeTicket, token };
 }
 
 let stack;
@@ -96,7 +114,7 @@ try {
   console.log('== start the containers');
   stack = await startStack(image);
   console.log('== make the users');
-  await makeUsers(stack);
+  const userIds = await makeUsers(stack);
   console.log('== make the test data');
   const data = await makeData(stack);
   console.log('== run the browser tests');
@@ -115,6 +133,14 @@ try {
         HELPDESK_TICKETS: JSON.stringify(
           data.tickets.map((t) => ({ id: t.id, subject: t.subject })),
         ),
+        HELPDESK_EXTRA: JSON.stringify({
+          customer: { id: data.customer.id, name: data.customer.name, email: data.customer.email },
+          changeTicket: { id: data.changeTicket.id, subject: data.changeTicket.subject },
+          // The token of agent-svc. The tests use it to check the API. It lives a short time.
+          serviceToken: data.token,
+          userIds,
+          valkey: stack.valkey,
+        }),
       },
     },
   );
