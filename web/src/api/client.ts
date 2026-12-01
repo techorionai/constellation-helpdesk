@@ -22,3 +22,27 @@ export function toProblem(error: unknown, response: Response): Problem {
     code: 'request_failed',
   };
 }
+
+/** The Problem for a request that did not get a response. */
+export const FAILED_PROBLEM: Problem = {
+  type: 'about:blank',
+  title: 'Request failed',
+  status: 0,
+  code: 'request_failed',
+};
+
+/** The result of one API call: the data, or a Problem. */
+export type Result<T> = { ok: true; data: T } | { ok: false; problem: Problem };
+
+/** Wait for an openapi-fetch call and make a Result. A network error gives FAILED_PROBLEM. */
+export async function settle<T>(
+  call: Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<Result<T>> {
+  try {
+    const { data, error, response } = await call;
+    if (data !== undefined && response.ok) return { ok: true, data };
+    return { ok: false, problem: toProblem(error, response) };
+  } catch {
+    return { ok: false, problem: FAILED_PROBLEM };
+  }
+}
