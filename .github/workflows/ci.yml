@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   go:
-    uses: techorionai/constellation-ci/.github/workflows/go.yml@v0.3.0
+    uses: techorionai/constellation-ci/.github/workflows/go.yml@v0.4.0
     with:
       # The generated server code must be current. git status also shows a
       # new file that the generator made and the author did not commit.
@@ -16,4 +16,10 @@ jobs:
       # needs a pull. With the race detector the run is longer than the default
       # test timeout of 10 minutes.
       integration-command: go test -race -tags=integration -timeout 40m ./...
+      integration-timeout-minutes: 45
+  frontend:
+    uses: techorionai/constellation-ci/.github/workflows/frontend.yml@v0.4.0
+    with:
+      working-directory: web
+      integration-command: npx playwright install --with-deps chromium && npm run test:integration
       integration-timeout-minutes: 45

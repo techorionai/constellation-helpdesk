@@ -11,6 +11,22 @@
 
 The option `-race` needs a C compiler. A machine with no compiler runs the tests without it. The CI runs them with `-race`.
 
+The commands of the web UI are in `web/`. They need Node.js 22 or later (CI uses 26).
+
+| Task | Command |
+| ---- | ------- |
+| Install | `npm ci` |
+| Lint (types, ESLint, Prettier, and the check of `schema.d.ts`) | `npm run lint` |
+| Unit tests | `npm test` |
+| Build into `web/dist` | `npm run build` |
+| Generate the API types | `npm run generate:api` |
+| Dev server | `npm run dev` |
+| Browser integration test | `npm run test:integration` |
+
+A Go build with the tag `webui` embeds `web/dist`. Run `npm run build` first. The Go lint, unit tests, and integration tests run with no tag and need no Node.js. See `web-ui.md`.
+
+The browser integration test builds the image from the `Dockerfile` with the `docker` command, starts PostgreSQL, Valkey, identity, events, and the helpdesk image, and runs Playwright with Chromium. Run `npx playwright install chromium` one time before it. It needs Docker.
+
 The integration tests need Docker. They start PostgreSQL, Valkey, the identity image, and the events image. The first run pulls the images. Each integration test file has the build tag `integration`.
 
 ## Code generation
@@ -31,7 +47,7 @@ Do not change the copies by hand. A change goes into `constellation-contracts` f
 
 ## Dockerfile
 
-The build stage uses `golang:1.27.4-alpine`. The final stage uses `gcr.io/distroless/static-debian12:nonroot`. Both images are pinned by digest. The entry point is `/helpdesk`. The container exposes the ports 8080 and 9090. The image workflow builds the image on each pull request and pushes it on a version tag.
+The UI stage (`ui`) uses `node:26-alpine`. It runs `npm ci` and `npm run build` in `web/`. The build stage uses `golang:1.27.4-alpine`, copies the UI build, and builds with `-tags webui`. The final stage uses `gcr.io/distroless/static-debian12:nonroot`. Both images are pinned by digest. The entry point is `/helpdesk`. The container exposes the ports 8080 and 9090. The image workflow builds the image on each pull request and pushes it on a version tag.
 
 ## The fixtures of the tests
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -51,7 +52,9 @@ import (
 	"github.com/techorionai/constellation-helpdesk/internal/config"
 	httpapi "github.com/techorionai/constellation-helpdesk/internal/handlers/http"
 	mcphandler "github.com/techorionai/constellation-helpdesk/internal/handlers/mcp"
+	webui "github.com/techorionai/constellation-helpdesk/internal/handlers/web"
 	"github.com/techorionai/constellation-helpdesk/migrations"
+	"github.com/techorionai/constellation-helpdesk/web"
 )
 
 // appName is the app key of the service. It is the stream name, the audit app,
@@ -68,6 +71,8 @@ type options struct {
 	log     *slog.Logger
 	clock   func() time.Time
 	version string
+	webFS   fs.FS
+	webSet  bool
 }
 
 // Option changes the composition. The options are for tests. Production code
@@ -82,6 +87,17 @@ func WithClock(now func() time.Time) Option { return func(o *options) { o.clock 
 
 // WithVersion sets the version that the MCP server shows to a client.
 func WithVersion(v string) Option { return func(o *options) { o.version = v } }
+
+// WithWebFS sets the files of the web UI. Without this option, the service uses
+// the UI that is in the binary (nil if the build has no tag webui).
+func WithWebFS(f fs.FS) Option { return func(o *options) { o.webFS, o.webSet = f, true } }
+
+// logNoWebUI writes the start log of a binary with no web UI.
+func logNoWebUI(log *slog.Logger, files fs.FS) {
+	if files == nil {
+		log.Warn("the binary has no web UI")
+	}
+}
 
 func newOptions(opts []Option) options {
 	o := options{log: slog.Default(), version: "dev"}
@@ -384,7 +400,19 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	mux := http.NewServeMux()
 	mux.Handle(MCPPath, mcpSrv.Handler())
 	mux.Handle(MetadataPath, mcpSrv.MetadataHandler())
-	mux.Handle("/", api.Handler())
+	webFiles := o.webFS
+	if !o.webSet {
+		webFiles = web.FS()
+	}
+	logNoWebUI(o.log, webFiles)
+	ui, err := webui.New(webFiles, cfg.Auth.Issuer, cfg.UI.ClientID)
+	if err != nil {
+		return nil, fmt.Errorf("make the web UI handler: %w", err)
+	}
+	// The REST handler owns /v1/ and /v1. Each other path goes to the UI.
+	mux.Handle("/v1/", api.Handler())
+	mux.Handle("/v1", api.Handler())
+	mux.Handle("/", ui)
 	handler := otelhttp.NewHandler(
 		requestid.Middleware()(clientinfo.Middleware(clientinfo.Config{TrustedProxies: proxies})(mux)), appName)
 	if a.pubL, err = (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.HTTP.Addr); err != nil {
