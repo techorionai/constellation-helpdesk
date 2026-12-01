@@ -106,7 +106,7 @@ export function CustomerListPage({ api }: { api: Api }) {
           void find();
         }}
         noValidate
-        aria-label="Find a customer by email"
+        aria-label="Customer email lookup"
       >
         <Group align="flex-start" mb="md">
           <TextInput
