@@ -1,82 +1,68 @@
-import { useEffect, useState } from 'react';
-import { Badge, Button, Group, Table, Text } from '@mantine/core';
-import {
-  EmptyState,
-  LoadingState,
-  PageHeader,
-  ProblemAlert,
-  type Problem,
-} from '@techorionai/constellation-ui-kit';
-import { toProblem, type Api } from '../api/client';
+import { Anchor, Badge, Button, Group, Select, Table } from '@mantine/core';
+import { Link, useSearchParams } from 'react-router';
+import { EmptyState, LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
+import { settle, type Api } from '../api/client';
+import { useApi } from '../api/useApi';
 import type { components } from '../api/schema';
+import { LoadError, formatTime } from '../components/messages';
+import { isUuid } from '../forms/validate';
 
-type Ticket = components['schemas']['Ticket'];
+type Status = components['schemas']['TicketStatus'];
+type Priority = components['schemas']['TicketPriority'];
+
+export const STATUSES: Status[] = ['open', 'pending', 'resolved', 'closed'];
+export const PRIORITIES: Priority[] = ['low', 'normal', 'high', 'urgent'];
 
 const PAGE_SIZE = 50;
-const FORBIDDEN_TEXT = 'Your role does not permit this action.';
 
-type State =
-  | { kind: 'loading' }
-  | { kind: 'error'; problem: Problem }
-  | { kind: 'ready'; items: Ticket[]; next?: string };
-
-function formatTime(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-const FAILED: Problem = {
-  type: 'about:blank',
-  title: 'Request failed',
-  status: 0,
-  code: 'request_failed',
-};
-
-/** The ticket list. It is read only. */
+/** The ticket list. The filters and the page token are in the query string of the URL. */
 export function TicketListPage({ api }: { api: Api }) {
-  // The token of the page on screen. `undefined` is the first page.
-  const [token, setToken] = useState<string | undefined>(undefined);
-  // The state also keeps the token that it belongs to. A new token shows "loading" at once.
-  const [loaded, setLoaded] = useState<{ token: string | undefined; state: State } | null>(null);
+  const [params, setParams] = useSearchParams();
+  const rawStatus = params.get('status');
+  const rawPriority = params.get('priority');
+  const rawCustomer = params.get('customerId');
+  const status = STATUSES.find((s) => s === rawStatus);
+  const priority = PRIORITIES.find((p) => p === rawPriority);
+  const customerId = isUuid(rawCustomer) ? rawCustomer : undefined;
+  const token = params.get('pageToken') ?? undefined;
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .GET('/v1/tickets', {
-        params: { query: { pageSize: PAGE_SIZE, ...(token ? { pageToken: token } : {}) } },
-      })
-      .then(
-        ({ data, error, response }) => {
-          if (cancelled) return;
-          const state: State = data
-            ? { kind: 'ready', items: data.items, next: data.nextPageToken }
-            : { kind: 'error', problem: toProblem(error, response) };
-          setLoaded({ token, state });
-        },
-        () => {
-          if (!cancelled) setLoaded({ token, state: { kind: 'error', problem: FAILED } });
-        },
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [api, token]);
+  const { state } = useApi(
+    JSON.stringify(['tickets', status, priority, customerId, token]),
+    (signal) =>
+      settle(
+        api.GET('/v1/tickets', {
+          params: {
+            query: {
+              pageSize: PAGE_SIZE,
+              ...(status ? { status } : {}),
+              ...(priority ? { priority } : {}),
+              ...(customerId ? { customerId } : {}),
+              ...(token ? { pageToken: token } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
+  );
 
-  const state: State = loaded && loaded.token === token ? loaded.state : { kind: 'loading' };
+  /** Change a filter or the page token. A change of a filter clears the page token. */
+  function update(name: string, value: string | null) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    if (name !== 'pageToken') next.delete('pageToken');
+    setParams(next);
+  }
 
   let body;
-  if (state.kind === 'loading') {
+  if (state.kind === 'loading' || state.kind === 'idle') {
     body = <LoadingState text="Loading tickets" />;
   } else if (state.kind === 'error') {
-    body =
-      state.problem.status === 403 && state.problem.code === 'insufficient_scope' ? (
-        <Text role="alert">{FORBIDDEN_TEXT}</Text>
-      ) : (
-        <ProblemAlert problem={state.problem} />
-      );
-  } else if (state.items.length === 0 && token === undefined) {
-    body = <EmptyState title="No tickets" text="No ticket exists yet." />;
+    body = <LoadError problem={state.problem} />;
+  } else if (state.data.items.length === 0 && token === undefined) {
+    body = <EmptyState title="No tickets" text="No ticket matches." />;
   } else {
+    const { items, nextPageToken } = state.data;
     body = (
       <>
         <Table.ScrollContainer minWidth={600}>
@@ -91,10 +77,14 @@ export function TicketListPage({ api }: { api: Api }) {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {state.items.map((ticket) => (
+              {items.map((ticket) => (
                 <Table.Tr key={ticket.id}>
                   <Table.Td>{ticket.number}</Table.Td>
-                  <Table.Td>{ticket.subject}</Table.Td>
+                  <Table.Td>
+                    <Anchor component={Link} to={`/tickets/${ticket.id}`}>
+                      {ticket.subject}
+                    </Anchor>
+                  </Table.Td>
                   <Table.Td>
                     <Badge variant="light">{ticket.status}</Badge>
                   </Table.Td>
@@ -107,11 +97,13 @@ export function TicketListPage({ api }: { api: Api }) {
         </Table.ScrollContainer>
         <Group mt="md">
           {token !== undefined ? (
-            <Button variant="default" onClick={() => setToken(undefined)}>
+            <Button variant="default" onClick={() => update('pageToken', null)}>
               First page
             </Button>
           ) : null}
-          {state.next ? <Button onClick={() => setToken(state.next)}>Next page</Button> : null}
+          {nextPageToken ? (
+            <Button onClick={() => update('pageToken', nextPageToken)}>Next page</Button>
+          ) : null}
         </Group>
       </>
     );
@@ -119,7 +111,40 @@ export function TicketListPage({ api }: { api: Api }) {
 
   return (
     <>
-      <PageHeader title="Tickets" />
+      <PageHeader
+        title="Tickets"
+        actions={
+          <Button
+            component={Link}
+            to={customerId ? `/tickets/new?customerId=${customerId}` : '/tickets/new'}
+          >
+            New ticket
+          </Button>
+        }
+      />
+      <Group mb="md" align="flex-end">
+        <Select
+          label="Status"
+          placeholder="All"
+          data={STATUSES}
+          value={status ?? null}
+          onChange={(value) => update('status', value)}
+          clearable
+        />
+        <Select
+          label="Priority"
+          placeholder="All"
+          data={PRIORITIES}
+          value={priority ?? null}
+          onChange={(value) => update('priority', value)}
+          clearable
+        />
+        {customerId ? (
+          <Button variant="default" onClick={() => update('customerId', null)}>
+            Clear customer filter
+          </Button>
+        ) : null}
+      </Group>
       {body}
     </>
   );

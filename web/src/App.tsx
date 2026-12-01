@@ -14,7 +14,12 @@ import {
 import { createApi, type Api } from './api/client';
 import { SCOPES, type AppConfig } from './config';
 import { NotFound } from './pages/NotFound';
+import { CustomerListPage } from './pages/CustomerListPage';
+import { CustomerPage } from './pages/CustomerPage';
+import { NewCustomerPage } from './pages/NewCustomerPage';
+import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketListPage } from './pages/TicketListPage';
+import { TicketPage } from './pages/TicketPage';
 
 const NAV_ITEMS = [
   { label: 'Tickets', path: '/tickets' },
@@ -32,6 +37,46 @@ export function AppRoutes({ api }: { api: Api }) {
         element={
           <RequireAuth>
             <TicketListPage api={api} />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/tickets/new"
+        element={
+          <RequireAuth>
+            <NewTicketPage api={api} />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/tickets/:ticketId"
+        element={
+          <RequireAuth>
+            <TicketPage api={api} />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/customers"
+        element={
+          <RequireAuth>
+            <CustomerListPage api={api} />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/customers/new"
+        element={
+          <RequireAuth>
+            <NewCustomerPage api={api} />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/customers/:customerId"
+        element={
+          <RequireAuth>
+            <CustomerPage api={api} />
           </RequireAuth>
         }
       />
