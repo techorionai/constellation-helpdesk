@@ -7,8 +7,10 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"net/http"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +99,23 @@ func TestI10_Image(t *testing.T) {
 	}
 	if code != 0 {
 		t.Fatalf("healthcheck exit code = %d, want 0", code)
+	}
+
+	// I4: the image has the web UI. GET / gives HTML with the module script and
+	// the CSP header.
+	host, err := app.Host(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := app.MappedPort(ctx, "8080/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := testserver.DoURL(t, http.MethodGet, "http://"+host+":"+port.Port()+"/", "", nil)
+	if page.Status != http.StatusOK || !strings.Contains(page.Header.Get("Content-Type"), "text/html") ||
+		!regexp.MustCompile(`<script type="module"[^>]* src="/assets/`).Match(page.Body) ||
+		!strings.Contains(page.Header.Get("Content-Security-Policy"), "script-src 'self'") {
+		t.Fatalf("GET /: status %d, headers %v, body %.500s", page.Status, page.Header, page.Body)
 	}
 
 	// The healthcheck command in a container with no server exits with 1.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -30,6 +31,8 @@ type settings struct {
 	configure []func(*config.Config)
 	clock     func() time.Time
 	noACL     bool
+	webFS     fs.FS
+	webSet    bool
 }
 
 // Option changes a test server.
@@ -49,6 +52,9 @@ func WithClock(now func() time.Time) Option { return func(s *settings) { s.clock
 // an ACL user that has the key pattern ~helpdesk:*, the producer selector, the
 // identity read selector, and the audit producer selector of platform-go, as in production.
 func WithDefaultValkeyUser() Option { return func(s *settings) { s.noACL = true } }
+
+// WithWebFS gives the web UI files to the service, for example an fstest.MapFS.
+func WithWebFS(f fs.FS) Option { return func(s *settings) { s.webFS, s.webSet = f, true } }
 
 // WithConfigure changes the config before the service starts.
 func WithConfigure(f func(*config.Config)) Option {
@@ -142,6 +148,9 @@ func (e *Env) StartE(t testing.TB, opts ...Option) (*Server, error) {
 	svcOpts := []services.Option{services.WithLogger(logger)}
 	if s.clock != nil {
 		svcOpts = append(svcOpts, services.WithClock(s.clock))
+	}
+	if s.webSet {
+		svcOpts = append(svcOpts, services.WithWebFS(s.webFS))
 	}
 	app, err := services.Start(context.Background(), cfg, svcOpts...)
 	if err != nil {
