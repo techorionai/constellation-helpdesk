@@ -43,6 +43,18 @@ describe('TicketPage', () => {
     expect(link).toHaveAttribute('href', `/customers/${CUSTOMER_ID}`);
   });
 
+  it('shows a text in the customer label when the customer request fails', async () => {
+    const { api } = fakeApi((r) =>
+      r.url.pathname.startsWith('/v1/customers/')
+        ? problemResponse(500, 'internal')
+        : jsonResponse(ticketOf(1)),
+    );
+    renderRoute(<TicketPage api={api} />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`);
+    expect(
+      await screen.findByRole('link', { name: 'Customer (the customer data did not load)' }),
+    ).toBeInTheDocument();
+  });
+
   // U7
   it('U7 sends only the changed priority', async () => {
     const requests = setup();

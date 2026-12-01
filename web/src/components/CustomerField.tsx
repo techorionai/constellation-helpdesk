@@ -67,6 +67,7 @@ export function CustomerField({ api, value, onChange, error }: Props) {
         value={value === '' ? null : value}
         onChange={(next) => onChange(next ?? '')}
         error={error}
+        description="The list shows the first 200 customers. To find another customer, use the email field below."
         searchable
       />
       <Group align="flex-start" gap="xs">

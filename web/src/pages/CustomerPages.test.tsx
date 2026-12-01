@@ -144,6 +144,16 @@ describe('CustomerPage', () => {
     expect(list?.url.searchParams.get('customerId')).toBe(CUSTOMER_ID);
   });
 
+  it('shows a note when the ticket list has a next page', async () => {
+    const { api } = fakeApi((r) =>
+      r.url.pathname === '/v1/tickets'
+        ? jsonResponse({ items: [ticketOf(1)], nextPageToken: 'tok' })
+        : jsonResponse(customerOf()),
+    );
+    renderRoute(<CustomerPage api={api} />, '/customers/:customerId', `/customers/${CUSTOMER_ID}`);
+    expect(await screen.findByText(/shows the first 50 tickets/)).toBeInTheDocument();
+  });
+
   // U19
   it('U19 shows the error of customer_email_taken on the email field', async () => {
     setup(() => problemResponse(409, 'customer_email_taken'));

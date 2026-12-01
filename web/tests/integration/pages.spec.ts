@@ -74,13 +74,17 @@ test.describe('ticket pages and customer pages', () => {
             (e) =>
               e.data.action === 'helpdesk:ticket:update' &&
               e.data.result === 'success' &&
+              e.data.target?.id === ticket.id &&
               e.actor === EXTRA.userIds.agent,
           ).length,
         { timeout: 30_000 },
       )
       .toBeGreaterThan(0);
     const entries = readAuditStream().filter(
-      (e) => e.data.action === 'helpdesk:ticket:update' && e.actor === EXTRA.userIds.agent,
+      (e) =>
+        e.data.action === 'helpdesk:ticket:update' &&
+        e.data.target?.id === ticket.id &&
+        e.actor === EXTRA.userIds.agent,
     );
     expect(entries[0]!.data.details?.channel).toBeUndefined();
     // I10

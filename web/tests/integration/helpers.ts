@@ -69,7 +69,12 @@ export async function apiCall(method: string, path: string, body?: unknown) {
 
 interface AuditEvent {
   actor: string;
-  data: { action: string; result: string; details?: Record<string, unknown> };
+  data: {
+    action: string;
+    result: string;
+    target?: { type: string; id: string };
+    details?: Record<string, unknown>;
+  };
 }
 
 /** Read the audit stream of the helpdesk with the valkey-cli in the Valkey container. */

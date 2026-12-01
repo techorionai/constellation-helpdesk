@@ -61,7 +61,9 @@ function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {
   const customerLabel =
     customer.state.kind === 'ready'
       ? `${customer.state.data.name} (${customer.state.data.email})`
-      : 'Customer';
+      : customer.state.kind === 'error'
+        ? 'Customer (the customer data did not load)'
+        : 'Customer';
   return (
     <>
       <PageHeader title={`Ticket ${data.number}`} description={data.subject} />

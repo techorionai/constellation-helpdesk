@@ -80,6 +80,17 @@ function CustomerView({ api, customerId }: { api: Api; customerId: string }) {
         </Table>
       </Table.ScrollContainer>
     );
+    if (tickets.state.data.nextPageToken) {
+      ticketBody = (
+        <>
+          {ticketBody}
+          <Text role="status" mt="xs">
+            This list shows the first 50 tickets. Use the link "All tickets of this customer" to see
+            all tickets.
+          </Text>
+        </>
+      );
+    }
   }
 
   return (
