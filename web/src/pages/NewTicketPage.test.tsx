@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {
+  CUSTOMER_ID,
+  TICKET_ID,
+  axeCheck,
+  customerOf,
+  fakeApi,
+  jsonResponse,
+  problemResponse,
+  renderRoute,
+  ticketOf,
+  type Recorded,
+} from '../test/render';
+import { NewTicketPage } from './NewTicketPage';
+
+function setup(path = '/tickets/new', post?: (r: Recorded) => Response) {
+  const { api, requests } = fakeApi((r) => {
+    if (r.url.pathname === '/v1/customers:lookup') {
+      return (r.body as { email: string }).email === 'carla@example.com'
+        ? jsonResponse(customerOf())
+        : problemResponse(404, 'customer_not_found');
+    }
+    if (r.url.pathname === '/v1/customers') return jsonResponse({ items: [customerOf()] });
+    if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
+    return post ? post(r) : jsonResponse(ticketOf(1, { id: TICKET_ID }), 201);
+  });
+  renderRoute(<NewTicketPage api={api} />, '/tickets/new', path);
+  return requests;
+}
+
+const posts = (requests: Recorded[]) =>
+  requests.filter((r) => r.method === 'POST' && r.url.pathname === '/v1/tickets');
+
+async function chooseCustomer() {
+  await userEvent.click(screen.getByRole('combobox', { name: 'Customer' }));
+  await userEvent.click(
+    await screen.findByRole('option', { name: 'Carla Customer (carla@example.com)', hidden: true }),
+  );
+}
+
+describe('NewTicketPage', () => {
+  // U12
+  it('U12 gives a field error and no request for an empty subject', async () => {
+    const requests = setup();
+    await chooseCustomer();
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();
+    expect(posts(requests)).toHaveLength(0);
+  });
+
+  // U13
+  it('U13 sends the form and goes to the new ticket', async () => {
+    const requests = setup();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'Printer is broken');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), 'No paper');
+    await chooseCustomer();
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    await screen.findByText('Other page');
+    expect(posts(requests)).toHaveLength(1);
+    expect(posts(requests)[0]?.body).toEqual({
+      subject: 'Printer is broken',
+      description: 'No paper',
+      priority: 'normal',
+      customerId: CUSTOMER_ID,
+    });
+    expect(screen.getByTestId('where')).toHaveTextContent(`/tickets/${TICKET_ID}`);
+  });
+
+  // U14
+  it('U14 shows the error of customer_unknown on the customer field', async () => {
+    setup('/tickets/new', () => problemResponse(422, 'customer_unknown'));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'A subject');
+    await chooseCustomer();
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByText('This customer does not exist.')).toBeInTheDocument();
+  });
+
+  // U15
+  it('U15 sets the customer from the query string', async () => {
+    setup(`/tickets/new?customerId=${CUSTOMER_ID}`);
+    expect(
+      await screen.findByDisplayValue('Carla Customer (carla@example.com)'),
+    ).toBeInTheDocument();
+  });
+
+  // U16
+  it('U16 finds a customer by exact email, and shows the text for a 404', async () => {
+    setup();
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Find a customer by email' }),
+      'nobody@example.com',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    expect(await screen.findByText('No customer has this email address.')).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Find a customer by email' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Find a customer by email' }),
+      'carla@example.com',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    expect(
+      await screen.findByText('Found: Carla Customer (carla@example.com)'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue(
+      'Carla Customer (carla@example.com)',
+    );
+  });
+
+  // U24
+  it('U24 accepts a subject of 200 characters and refuses 201 characters', async () => {
+    const requests = setup();
+    await chooseCustomer();
+    const subject = screen.getByRole('textbox', { name: 'Subject' });
+    await userEvent.click(subject);
+    await userEvent.paste('a'.repeat(201));
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(
+      await screen.findByText('The subject has a maximum of 200 characters.'),
+    ).toBeInTheDocument();
+    expect(posts(requests)).toHaveLength(0);
+    await userEvent.clear(subject);
+    await userEvent.click(subject);
+    await userEvent.paste('a'.repeat(200));
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    await screen.findByText('Other page');
+    expect(posts(requests)).toHaveLength(1);
+  });
+
+  // U25
+  it('U25 sends no lookup for a value that is not a plain email address', async () => {
+    const requests = setup();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Find a customer by email' }), 'bad');
+    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(requests.some((r) => r.url.pathname === '/v1/customers:lookup')).toBe(false);
+  });
+
+  // U28
+  it('U28 leaves the customer field empty for a customerId that is not a UUID', async () => {
+    const requests = setup('/tickets/new?customerId=not-a-uuid');
+    await screen.findByRole('combobox', { name: 'Customer' });
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue('');
+    expect(requests.every((r) => !r.url.href.includes('not-a-uuid'))).toBe(true);
+  });
+
+  // U21
+  it('U21 shows the role text for a 403 on create', async () => {
+    setup('/tickets/new', () => problemResponse(403, 'insufficient_scope'));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'A subject');
+    await chooseCustomer();
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
+  });
+
+  // U22
+  it('U22 has no axe violation, also with field errors', async () => {
+    setup();
+    await screen.findByRole('combobox', { name: 'Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+});

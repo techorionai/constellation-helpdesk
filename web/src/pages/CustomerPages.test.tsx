@@ -1,0 +1,258 @@
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {
+  CUSTOMER_ID,
+  axeCheck,
+  customerOf,
+  fakeApi,
+  jsonResponse,
+  problemResponse,
+  renderRoute,
+  ticketOf,
+  type Recorded,
+} from '../test/render';
+import { CustomerListPage } from './CustomerListPage';
+import { CustomerPage } from './CustomerPage';
+import { NewCustomerPage } from './NewCustomerPage';
+
+const OTHER_ID = '0190f0e0-0000-7000-8000-0000000000bb';
+
+describe('CustomerListPage', () => {
+  function setup(lookup?: (r: Recorded) => Response) {
+    const { api, requests } = fakeApi((r) => {
+      if (r.url.pathname === '/v1/customers:lookup') {
+        return lookup ? lookup(r) : problemResponse(404, 'customer_not_found');
+      }
+      return r.url.searchParams.get('pageToken')
+        ? jsonResponse({ items: [customerOf({ id: OTHER_ID, name: 'Third Customer' })] })
+        : jsonResponse({
+            items: [customerOf(), customerOf({ id: OTHER_ID, name: 'Second Customer' })],
+            nextPageToken: 'tok-2',
+          });
+    });
+    renderRoute(<CustomerListPage api={api} />, '/customers', '/customers');
+    return requests;
+  }
+
+  // U17
+  it('U17 shows the rows with links and sends the page token', async () => {
+    const requests = setup();
+    expect(await screen.findByRole('link', { name: 'Carla Customer' })).toHaveAttribute(
+      'href',
+      `/customers/${CUSTOMER_ID}`,
+    );
+    expect(screen.getByRole('link', { name: 'Second Customer' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('Third Customer')).toBeInTheDocument();
+    expect(requests.at(-1)?.url.searchParams.get('pageToken')).toBe('tok-2');
+  });
+
+  // I9 in a unit test: a found customer opens its page
+  it('opens the customer page for a found customer', async () => {
+    setup(() => jsonResponse(customerOf()));
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Find a customer by email' }),
+      'carla@example.com',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    await screen.findByText('Other page');
+    expect(screen.getByTestId('where')).toHaveTextContent(`/customers/${CUSTOMER_ID}`);
+  });
+
+  // U25
+  it('U25 sends no lookup for a bad value and shows the text for a 400 invalid_request', async () => {
+    const requests = setup((r) =>
+      (r.body as { email: string }).email === 'a@b.co'
+        ? problemResponse(400, 'invalid_request')
+        : problemResponse(404, 'customer_not_found'),
+    );
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    const field = screen.getByRole('textbox', { name: 'Find a customer by email' });
+    await userEvent.type(field, 'bad value');
+    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(requests.some((r) => r.url.pathname === '/v1/customers:lookup')).toBe(false);
+    await userEvent.clear(field);
+    await userEvent.type(field, 'a@b.co');
+    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(requests.some((r) => r.url.pathname === '/v1/customers:lookup')).toBe(true);
+  });
+
+  it('shows the text for an email that no customer has', async () => {
+    setup();
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Find a customer by email' }),
+      'nobody@example.com',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    expect(await screen.findByText('No customer has this email address.')).toBeInTheDocument();
+  });
+
+  // U21
+  it('U21 shows the role text for a 403', async () => {
+    const { api } = fakeApi(() => problemResponse(403, 'insufficient_scope'));
+    renderRoute(<CustomerListPage api={api} />, '/customers', '/customers');
+    expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
+  });
+
+  // U22
+  it('U22 has no axe violation', async () => {
+    setup();
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+});
+
+describe('CustomerPage', () => {
+  function setup(patch?: (r: Recorded) => Response, path = `/customers/${CUSTOMER_ID}`) {
+    const { api, requests } = fakeApi((r) => {
+      if (r.method === 'PATCH') {
+        return patch ? patch(r) : jsonResponse({ ...customerOf(), ...(r.body as object) });
+      }
+      if (r.url.pathname === '/v1/tickets') {
+        return jsonResponse({ items: [ticketOf(1), ticketOf(2)] });
+      }
+      return jsonResponse(customerOf());
+    });
+    renderRoute(<CustomerPage api={api} />, '/customers/:customerId', path);
+    return requests;
+  }
+
+  // U18
+  it('U18 shows the customer, 2 tickets, and the links', async () => {
+    const requests = setup();
+    expect(await screen.findByRole('heading', { name: 'Carla Customer' })).toBeInTheDocument();
+    expect(screen.getByText('Email: carla@example.com')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Subject 1' })).toHaveAttribute(
+      'href',
+      `/tickets/${ticketOf(1).id}`,
+    );
+    expect(screen.getByRole('link', { name: 'Subject 2' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New ticket' })).toHaveAttribute(
+      'href',
+      `/tickets/new?customerId=${CUSTOMER_ID}`,
+    );
+    expect(screen.getByRole('link', { name: 'All tickets of this customer' })).toHaveAttribute(
+      'href',
+      `/tickets?customerId=${CUSTOMER_ID}`,
+    );
+    const list = requests.find((r) => r.url.pathname === '/v1/tickets');
+    expect(list?.url.searchParams.get('customerId')).toBe(CUSTOMER_ID);
+  });
+
+  // U19
+  it('U19 shows the error of customer_email_taken on the email field', async () => {
+    setup(() => problemResponse(409, 'customer_email_taken'));
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    const email = screen.getByRole('textbox', { name: 'Email' });
+    await userEvent.clear(email);
+    await userEvent.type(email, 'taken@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Another customer has this email address.')).toBeInTheDocument();
+  });
+
+  it('sends only the changed field', async () => {
+    const requests = setup();
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Carla Changed');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('heading', { name: 'Carla Changed' });
+    const patches = requests.filter((r) => r.method === 'PATCH');
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.body).toEqual({ name: 'Carla Changed' });
+  });
+
+  // U11
+  it('U11 shows the not found page for a route parameter that is not a UUID, with no request', async () => {
+    const requests = setup(undefined, '/customers/not-a-uuid');
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('shows the not found page for a 404 customer_not_found', async () => {
+    const { api } = fakeApi(() => problemResponse(404, 'customer_not_found'));
+    renderRoute(<CustomerPage api={api} />, '/customers/:customerId', `/customers/${CUSTOMER_ID}`);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+
+  // U21
+  it('U21 shows the role text for a 403 on save', async () => {
+    setup(() => problemResponse(403, 'insufficient_scope'));
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
+  });
+
+  // U22
+  it('U22 has no axe violation, also with field errors', async () => {
+    setup();
+    await screen.findByRole('link', { name: 'Subject 1' });
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+});
+
+describe('NewCustomerPage', () => {
+  function setup(post?: (r: Recorded) => Response) {
+    const { api, requests } = fakeApi((r) =>
+      post ? post(r) : jsonResponse(customerOf({ id: OTHER_ID }), 201),
+    );
+    renderRoute(<NewCustomerPage api={api} />, '/customers/new', '/customers/new');
+    return requests;
+  }
+
+  // U20
+  it('U20 sends the form and goes to the new customer', async () => {
+    const requests = setup();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Carla Customer');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Email' }), 'carla@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Create customer' }));
+    await screen.findByText('Other page');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.body).toEqual({ name: 'Carla Customer', email: 'carla@example.com' });
+    expect(screen.getByTestId('where')).toHaveTextContent(`/customers/${OTHER_ID}`);
+  });
+
+  it('gives field errors and no request for a bad form', async () => {
+    const requests = setup();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Email' }), 'bad');
+    await userEvent.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
+    expect(screen.getByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('shows the error of customer_email_taken on the email field', async () => {
+    setup(() => problemResponse(409, 'customer_email_taken'));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Carla');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Email' }), 'carla@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await screen.findByText('Another customer has this email address.')).toBeInTheDocument();
+  });
+
+  // U21
+  it('U21 shows the role text for a 403', async () => {
+    setup(() => problemResponse(403, 'insufficient_scope'));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Carla');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Email' }), 'carla@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
+  });
+
+  // U22
+  it('U22 has no axe violation, also with field errors', async () => {
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+});
