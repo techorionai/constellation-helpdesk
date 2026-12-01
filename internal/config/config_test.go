@@ -249,3 +249,30 @@ func TestU2_RevocationPollInterval(t *testing.T) {
 		}
 	}
 }
+
+// U13: the client ID of the UI has a default.
+func TestU13_UIClientIDDefault(t *testing.T) {
+	setRequired(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UI.ClientID != "helpdesk-ui" {
+		t.Fatalf("client ID = %q", cfg.UI.ClientID)
+	}
+	t.Setenv("HELPDESK_UI__CLIENT_ID", "other")
+	cfg, err = config.Load()
+	if err != nil || cfg.UI.ClientID != "other" {
+		t.Fatalf("client ID = %q, error = %v", cfg.UI.ClientID, err)
+	}
+}
+
+// U14: an issuer that is not an http or https URL fails the load.
+func TestU14_IssuerScheme(t *testing.T) {
+	setRequired(t)
+	t.Setenv("HELPDESK_AUTH__ISSUER", "ftp://id.example.com")
+	_, err := config.Load()
+	if err == nil || !strings.Contains(err.Error(), "HELPDESK_AUTH__ISSUER") {
+		t.Fatalf("error = %v", err)
+	}
+}

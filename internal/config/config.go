@@ -263,6 +263,28 @@ func (a Auth) IntrospectConfig() introspect.Config {
 	}
 }
 
+// DefaultUIClientID is the default ID of the public client of the web UI.
+const DefaultUIClientID = "helpdesk-ui"
+
+// UI is the config of the web UI.
+type UI struct {
+	// ClientID is the ID of the public client of the UI in identity.
+	ClientID string `env:"CLIENT_ID" envDefault:"helpdesk-ui"`
+}
+
+// CheckIssuerURL checks that the issuer is an absolute http or https URL. The
+// CSP and /config.json use it.
+func CheckIssuerURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("not a URL: %w", err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("must be an absolute http or https URL")
+	}
+	return nil
+}
+
 // Config is the configuration of the service.
 type Config struct {
 	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"INFO"`
@@ -275,6 +297,7 @@ type Config struct {
 	Database      clientpg.Config   `envPrefix:"DATABASE__"`
 	Valkey        clientvk.Config   `envPrefix:"VALKEY__"`
 	Auth          Auth              `envPrefix:"AUTH__"`
+	UI            UI                `envPrefix:"UI__"`
 	Client        clientcred.Config `envPrefix:"CLIENT__"`
 	Identity      identity.Config   `envPrefix:"IDENTITY__"`
 	Events        events.Config     `envPrefix:"EVENTS__"`
@@ -302,6 +325,9 @@ func (c Config) Validate() error {
 	}
 	if err := CheckPublicBaseURL(c.PublicBaseURL); err != nil {
 		errs = append(errs, fmt.Errorf("%sPUBLIC_BASE_URL: %w", Prefix, err))
+	}
+	if err := CheckIssuerURL(c.Auth.Issuer); err != nil {
+		errs = append(errs, fmt.Errorf("%sAUTH__ISSUER: %w", Prefix, err))
 	}
 	if _, err := c.MCP.OriginList(); err != nil {
 		errs = append(errs, fmt.Errorf("%sMCP__ALLOWED_ORIGINS: %w", Prefix, err))
