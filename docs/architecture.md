@@ -18,6 +18,8 @@ The code follows the hexagonal architecture guide of the planner repository.
 | `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, and `ListTickets`, and the page token. |
 | `internal/handlers/http/` | The HTTP handlers, the scope table, and the error map. |
 | `internal/handlers/http/gen/` | The generated server code. |
+| `internal/handlers/web/` | The handler that serves the web UI: the files, the fallback to `index.html`, `/config.json`, and the security headers. It does not call the application layer. |
+| `web/` | The single-page app (npm project) and the embed of its build with the build tag `webui`. See `web-ui.md`. |
 | `internal/handlers/mcp/` | The MCP tools, the schemas of the tools from the OpenAPI file, the error map, the hooks for refused calls, and the link templates. |
 | `internal/services/` | The composition root: startup, shutdown, readiness. |
 | `internal/config/` | The configuration. |
@@ -40,6 +42,8 @@ The depguard rules of `.golangci.yml` check the layers. The lint test in `resour
 | `GET /v1/tickets/{ticketId}` | `Tickets_get` | `helpdesk:ticket:read` |
 | `PATCH /v1/tickets/{ticketId}` | `Tickets_update` | `helpdesk:ticket:write` |
 
+The public listener has these other routes: `/mcp` and `/.well-known/oauth-protected-resource/mcp` (MCP), and `/` (the web UI). The REST handler owns `/v1/` and `/v1`. A path under `/.well-known/` that has no handler gives a 404 of the UI handler, not HTML. See `web-ui.md`.
+
 The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed).
 
 ## The MCP route
@@ -57,7 +61,7 @@ The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` s
 3. Run the migrations with the advisory lock. The order is the outbox set (table `platform_outbox`), the audit outbox set (table `platform_audit_outbox`), and then the own set.
 4. Start the event relay, the audit relay, the retention runner, and the revocation listener in goroutines. The listener reads `events.stream:identity` and removes the cached result of a revoked API token. The readiness does not depend on the listener. If the listener cannot read the stream, it logs a warning and tries again.
 5. Publish the manifest to identity, and register the event types with the events service, in the background. The two checks are part of `/readyz`.
-6. Make the writers, the commands, and the queries with their decorators (logging and tracing). Make the MCP server with its tools and the link templates. Start the public server with the REST routes and the MCP routes. Mark the service as started.
+6. Make the writers, the commands, and the queries with their decorators (logging and tracing). Make the MCP server with its tools and the link templates. Make the web UI handler. If the binary has no UI, write the log record `the binary has no web UI`. Start the public server with the REST routes, the MCP routes, and the UI route. Mark the service as started.
 7. At shutdown: drain the admin server, stop the public server, stop the publishers, the relays, the retention runner, and the revocation listener, stop the verifier, close the clients, and stop the admin server last.
 
 The service does not wait for identity or for the events service. It stays not ready, and it tries again with a backoff. A registry response that is larger than the size limit is different. The manifest publisher and the event type publisher stop with an error and do not try again. `/readyz` stays 503 until the operator restarts the service. The tests of the helpdesk do not send an oversized registry response. The tests of the size limit are in `constellation-platform-go` v0.16.0.
@@ -97,7 +101,9 @@ The database pool has 8 or more connections. The migrations take 2 connections. 
 
 ## Response headers
 
-Each response has `Cache-Control: no-store` and `Pragma: no-cache`. A middleware sets them before the token check, so all responses have them: the success responses and all Problem responses.
+Each response of the REST handler has `Cache-Control: no-store` and `Pragma: no-cache`. A middleware sets them before the token check, so all REST responses have them: the success responses and all Problem responses.
+
+The UI handler sets its own headers: the cache headers of each file kind, the CSP, `X-Content-Type-Options`, `Referrer-Policy`, and `Cross-Origin-Opener-Policy`. See `web-ui.md`.
 
 ## The cursor of a list
 

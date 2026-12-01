@@ -17,7 +17,8 @@ The service reads its settings from environment variables with the prefix `HELPD
 | `HELPDESK_DATABASE__URL`, `HELPDESK_DATABASE__NAME` | required | platform-go `clients/postgres` rules | PostgreSQL. Also `HELPDESK_DATABASE__URL_FILE`. |
 | `HELPDESK_DATABASE__MAX_CONNS` | `10` | `8` or more | Size of the pool. The migrations take 2 connections. Each retention tick takes 2. The two relays, the API, and the checks need others. |
 | `HELPDESK_VALKEY__ADDRESS`, `HELPDESK_VALKEY__KEY_PREFIX` | required | platform-go `clients/valkey` rules | Valkey. Use the key prefix `helpdesk`. The service uses Valkey for the readiness check, for the event stream, and for the audit stream. |
-| `HELPDESK_AUTH__ISSUER` | required | `https`, or `http` with `HELPDESK_AUTH__ALLOW_INSECURE_HTTP` | Issuer of the identity service. It is the `iss` claim that the verifier requires. |
+| `HELPDESK_AUTH__ISSUER` | required | An absolute `http` or `https` URL. `https`, or `http` with `HELPDESK_AUTH__ALLOW_INSECURE_HTTP`, for the verifier | Issuer of the identity service. It is the `iss` claim that the verifier requires. It is also the issuer in `/config.json` and the origin in `connect-src` of the CSP of the web UI. |
+| `HELPDESK_UI__CLIENT_ID` | `helpdesk-ui` | | ID of the public client of the web UI in identity. It goes into `/config.json`. See `web-ui.md`. |
 | `HELPDESK_AUTH__JWKS_URL` | `<issuer>/.well-known/jwks.json` | | URL of the key set of identity. |
 | `HELPDESK_AUTH__REFRESH_INTERVAL`, `HELPDESK_AUTH__MIN_REFETCH_INTERVAL`, `HELPDESK_AUTH__LEEWAY`, `HELPDESK_AUTH__HTTP_TIMEOUT` | `10m`, `30s`, `30s`, `5s` | Same as `auth/jwt.Config` of platform-go | Verifier settings. |
 | `HELPDESK_AUTH__ALLOW_INSECURE_HTTP` | `false` | | Allows `http` for the issuer. Use it only for local compose and tests. |

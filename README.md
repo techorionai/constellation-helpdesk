@@ -2,6 +2,8 @@
 
 The helpdesk service of the Constellation platform. It keeps customers and tickets. It publishes its permission manifest to the identity service, and it registers its event types with the events service at start. It writes an event for each change through the outbox, and an audit entry for each change and for each refused change through the audit outbox.
 
+The service also serves a web UI. See [Web UI](docs/web-ui.md).
+
 This version has the customer operations: create, change, get, list, and lookup by email address. It has the ticket operations: create, change, get, and list.
 
 ## Docs
@@ -12,6 +14,7 @@ This version has the customer operations: create, change, get, list, and lookup 
 - [MCP server](docs/mcp.md)
 - [Events and audit](docs/events-and-audit.md)
 - [Retention](docs/retention.md)
+- [Web UI](docs/web-ui.md)
 - [Development](docs/development.md)
 
 ## Quick start
