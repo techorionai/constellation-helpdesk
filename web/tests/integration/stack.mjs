@@ -282,6 +282,8 @@ export async function startStack(helpdeskImage) {
       issuer,
       origin: `http://127.0.0.1:${helpdeskPort}`,
       clients: byId,
+      // The browser tests read the audit stream with the valkey-cli of this container.
+      valkey: { containerId: valkey.getId(), password: VK_PASSWORD },
       logs: async () => {
         const stream = await helpdesk.logs();
         let text = '';

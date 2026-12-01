@@ -25,7 +25,7 @@ The commands of the web UI are in `web/`. They need Node.js 22 or later (CI uses
 
 A Go build with the tag `webui` embeds `web/dist`. Run `npm run build` first. The Go lint, unit tests, and integration tests run with no tag and need no Node.js. See `web-ui.md`.
 
-The browser integration test builds the image from the `Dockerfile` with the `docker` command, starts PostgreSQL, Valkey, identity, events, and the helpdesk image, and runs Playwright with Chromium. Run `npx playwright install chromium` one time before it. It needs Docker.
+The browser integration test builds the image from the `Dockerfile` with the `docker` command, starts PostgreSQL, Valkey, identity, events, and the helpdesk image, and runs Playwright with Chromium. Run `npx playwright install chromium` one time before it. It needs Docker. The test data has 51 bulk tickets, so that the ticket list has a second page. One test reads `audit.stream:helpdesk` with `docker exec` and the `valkey-cli` of the Valkey container.
 
 The integration tests need Docker. They start PostgreSQL, Valkey, the identity image, and the events image. The first run pulls the images. Each integration test file has the build tag `integration`.
 

@@ -1,47 +1,10 @@
 // Browser tests with the real helpdesk image, identity, and events in containers.
 // The runner (run.mjs) starts the containers and makes the users and the data.
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-
-const ORIGIN = process.env.HELPDESK_ORIGIN ?? '';
-const ISSUER = process.env.HELPDESK_ISSUER ?? '';
-const PASSWORD = process.env.HELPDESK_PASSWORD ?? '';
-const USERS = JSON.parse(process.env.HELPDESK_USERS ?? '{}') as Record<string, string>;
-const TICKETS = JSON.parse(process.env.HELPDESK_TICKETS ?? '[]') as {
-  id: string;
-  subject: string;
-}[];
+import { expect, test } from '@playwright/test';
+import { ORIGIN, TICKETS, USERS, fillLogin, login, watch } from './helpers';
 
 test.setTimeout(90_000);
-
-/** Collect the console errors and the CSP violations of a page. */
-function watch(page: Page) {
-  const problems: string[] = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console: ${message.text()}`);
-  });
-  page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
-  void page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (event) => {
-      console.error(`CSP violation: ${event.violatedDirective} ${event.blockedURI}`);
-    });
-  });
-  return problems;
-}
-
-async function fillLogin(page: Page, email: string) {
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
-}
-
-/** Open a path of the app and log in through the hosted login of identity. */
-async function login(page: Page, email: string, path = '/tickets') {
-  await page.goto(`${ORIGIN}${path}`);
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`^${ISSUER}/login`));
-  await fillLogin(page, email);
-}
 
 test.describe('helpdesk web UI', () => {
   // I5
@@ -127,7 +90,9 @@ test.describe('helpdesk web UI', () => {
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await fillLogin(page, USERS.agent!);
     await expect(page).toHaveURL(`${ORIGIN}/tickets/${TICKETS[0]!.id}`);
-    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    // The ticket page of #12 replaces the not found page of #11.
+    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
+    await expect(page.getByText(TICKETS[0]!.subject).first()).toBeVisible();
   });
 
   // I13

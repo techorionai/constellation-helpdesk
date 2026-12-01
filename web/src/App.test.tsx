@@ -45,9 +45,23 @@ describe('AppRoutes', () => {
     expect(screen.getByText('Callback')).toBeInTheDocument();
   });
 
+  // U11
+  it('U11 shows the not found page for ids that are not UUIDs', async () => {
+    const first = renderAt('/tickets/not-a-uuid');
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    first.unmount();
+    renderAt('/customers/not-a-uuid');
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+
+  it('opens the pages of the routes', async () => {
+    renderAt('/tickets/new');
+    expect(await screen.findByRole('heading', { name: 'New ticket' })).toBeInTheDocument();
+  });
+
   // U22
   it('U22 the not found page has no axe violation', async () => {
-    const { container } = renderAt('/customers');
+    const { container } = renderAt('/nowhere');
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
