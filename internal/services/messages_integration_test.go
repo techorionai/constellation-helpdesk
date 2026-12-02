@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/techorionai/constellation-helpdesk/internal/adapters/postgres"
+	"github.com/techorionai/constellation-helpdesk/internal/domain"
+	"github.com/techorionai/constellation-helpdesk/internal/ports/messages"
 	"github.com/techorionai/constellation-helpdesk/migrations"
 	"github.com/techorionai/constellation-helpdesk/resources/test/testserver"
 )
@@ -142,6 +144,30 @@ func TestReplies_I3_ListPages(t *testing.T) {
 	listMessages(t, f.srv, f.token, f.ticket.ID, "").JSON(t, &page)
 	if len(page.Items) != 20 || page.NextPageToken == "" {
 		t.Fatalf("default page: %d items", len(page.Items))
+	}
+}
+
+// A late worker cannot write over a final delivery state (R3 of the PR review).
+func TestReplies_UpdateDeliveryKeepsFinalState(t *testing.T) {
+	srv := started(t, offline)
+	f := fixtureOn(t, srv)
+	pool := srv.Pool(t)
+	id := uuid.NewString()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO ticket_messages (id, ticket_id, kind, author_id, body, delivery_status, email_request, message_id_header, created_at, updated_at)
+		VALUES ($1, $2, 'agent_reply', 'a', 'x', 'sent', '{"to":"a@b.test","subject":"S"}', '<h@x.test>', now(), now())`,
+		id, f.ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+	next := time.Now().Add(time.Minute).UTC()
+	err := postgres.NewMessages(pool).UpdateDelivery(context.Background(), id, messages.Update{
+		Status: domain.DeliveryPending, Attempts: 1, NextAttemptAt: &next, UpdatedAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, srv, `SELECT count(*) FROM ticket_messages WHERE id = '`+id+`' AND delivery_status = 'sent' AND message_id_header = '<h@x.test>'`); n != 1 {
+		t.Fatalf("the sent row changed, matching rows = %d", n)
 	}
 }
 

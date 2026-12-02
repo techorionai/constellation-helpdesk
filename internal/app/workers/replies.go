@@ -218,7 +218,10 @@ func (w *RepliesWorker) check(ctx context.Context, m domain.TicketMessage) {
 	}
 	if m.EmailMessageID == nil {
 		// The row has no ID of the email message. Send it again. The email
-		// service returns the first message for the same key.
+		// service returns the first message for the same key. MAX_AGE limits
+		// the loop.
+		w.d.Log.WarnContext(ctx, "an accepted reply has no email message ID, so the worker sends it again",
+			"reply_id", m.ID)
 		w.finish(ctx, m, domain.Decision{Status: domain.DeliveryPending, Retry: true}, nil, now)
 		return
 	}

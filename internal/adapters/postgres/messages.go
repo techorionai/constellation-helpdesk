@@ -309,7 +309,7 @@ func (r *Messages) UpdateDelivery(ctx context.Context, id string, u messages.Upd
 		UPDATE ticket_messages
 		SET delivery_status = $2, failure_code = $3, email_message_id = $4, message_id_header = $5,
 			accepted_at = $6, attempts = $7, next_attempt_at = $8, updated_at = $9
-		WHERE id = $1`,
+		WHERE id = $1 AND delivery_status IN ('pending', 'accepted')`,
 		id, string(u.Status), failureArg(u.FailureCode), u.EmailMessageID, u.MessageIDHeader, u.AcceptedAt,
 		u.Attempts, u.NextAttemptAt, u.UpdatedAt)
 	return wrapMessage("update the delivery state", err)

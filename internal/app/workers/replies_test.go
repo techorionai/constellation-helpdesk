@@ -356,6 +356,25 @@ func TestU17_SameBodyAtEachAttempt(t *testing.T) {
 	}
 }
 
+// An accepted reply with no email message ID is sent again as pending. The
+// worker writes a warn log record and makes no call to the email service.
+func TestCheckWithoutEmailMessageID(t *testing.T) {
+	f := newFixture(t)
+	m := accepted(now, 0)
+	m.EmailMessageID = nil
+	f.worker.Process(context.Background(), m)
+	u := f.lastUpdate(t)
+	if u.Status != domain.DeliveryPending || u.NextAttemptAt == nil {
+		t.Fatalf("update = %+v", u)
+	}
+	if !strings.Contains(f.log.String(), "level=WARN") || !strings.Contains(f.log.String(), replyID) {
+		t.Fatalf("no warn log record: %s", f.log.String())
+	}
+	if len(f.mail.Sends()) != 0 {
+		t.Fatalf("sends = %+v", f.mail.Sends())
+	}
+}
+
 // A stop of the worker during a call gives the reply back.
 func TestProcessReleasesOnStop(t *testing.T) {
 	f := newFixture(t)

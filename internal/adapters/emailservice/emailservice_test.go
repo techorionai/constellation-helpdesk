@@ -155,7 +155,7 @@ func TestErrorClasses(t *testing.T) {
 		{"401", 401, problem("unauthorized"), nil, domain.MailDenied, 0},
 		{"403", 403, problem("forbidden"), nil, domain.MailDenied, 0},
 		{"404", 404, problem("message_not_found"), nil, domain.MailNotFound, 0},
-		{"409 in progress", 409, problem("idempotency_request_in_progress"), map[string]string{"Retry-After": "2"}, domain.MailRetry, 2 * time.Second},
+		{"409 in progress", 409, problem("idempotency_request_in_progress"), map[string]string{"Retry-After": "2"}, domain.MailRetry, 0},
 		{"409", 409, problem("conflict"), nil, domain.MailRetry, 0},
 		{"429", 429, problem("too_many_requests"), map[string]string{"Retry-After": "30"}, domain.MailRetry, 30 * time.Second},
 		{"503", 503, problem("unavailable"), map[string]string{"Retry-After": "900"}, domain.MailRetry, 900 * time.Second},

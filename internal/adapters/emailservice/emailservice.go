@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/techorionai/constellation-platform-go/auth"
 	"github.com/techorionai/constellation-platform-go/clients/email"
@@ -121,6 +122,10 @@ func fail(err error) error {
 	var ee *email.Error
 	if errors.As(err, &ee) {
 		f.Detail = fmt.Sprintf("status %d code %q", ee.Status, ee.Code)
+		// Plan D5: only a 429 or a 503 gives a wait time.
+		if ee.Status != http.StatusTooManyRequests && ee.Status != http.StatusServiceUnavailable {
+			return f
+		}
 	} else {
 		f.Detail = "the request failed before a response"
 	}
