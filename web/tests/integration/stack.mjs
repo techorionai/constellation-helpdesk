@@ -1,4 +1,5 @@
-// Starts PostgreSQL, Valkey, identity, events, and the helpdesk image with testcontainers.
+// Starts PostgreSQL, Valkey, identity, events, the email service, Mailpit, and the helpdesk image
+// with testcontainers.
 // The pattern follows tests/integration/identity.mjs of constellation-ui-kit.
 // See docs/development.md.
 import { execFile } from 'node:child_process';
@@ -18,11 +19,15 @@ const VK_PASSWORD = 'vkpass';
 export const UI_CLIENT_ID = 'helpdesk-ui';
 export const REDIRECT_URI = 'http://127.0.0.1/auth/callback';
 export const POST_LOGOUT_URI = 'http://127.0.0.1/';
+/** The sender address of the helpdesk in the tests. The email service needs a sender rule for it. */
+export const HELPDESK_FROM = 'support@example.test';
 
 /** Read the image tags from the Go test environment, so that both tests use the same versions. */
 export function imageTags() {
-  const source = readFileSync(`${repoRoot}/resources/test/testserver/env.go`, 'utf8');
-  const tag = (name) => {
+  const read = (file) => readFileSync(`${repoRoot}/resources/test/testserver/${file}`, 'utf8');
+  const sources = { 'env.go': read('env.go'), 'mail.go': read('mail.go') };
+  const tag = (name, file = 'env.go') => {
+    const source = sources[file];
     const match = new RegExp(`${name}\\s*=\\s*"([^"]+)"`).exec(source);
     if (!match) throw new Error(`env.go has no ${name}`);
     return match[1];
@@ -32,6 +37,8 @@ export function imageTags() {
     valkey: tag('ValkeyImage'),
     identity: tag('IdentityImage'),
     events: tag('EventsImage'),
+    email: tag('EmailImage', 'mail.go'),
+    mailpit: tag('MailpitImage', 'mail.go'),
   };
 }
 
@@ -160,7 +167,14 @@ export async function startStack(helpdeskImage) {
   try {
     const clients = [
       { ...makeClientKey('events'), app: 'events', roles: [] },
-      { ...makeClientKey('helpdesk'), app: 'helpdesk', roles: ['events:producer'] },
+      { ...makeClientKey('email'), app: 'email', roles: ['events:producer'] },
+      { ...makeClientKey('admin-svc'), app: 'admin', roles: ['email:admin'] },
+      // The role email:sender lets the helpdesk send replies through the email service.
+      {
+        ...makeClientKey('helpdesk'),
+        app: 'helpdesk',
+        roles: ['events:producer', 'email:sender'],
+      },
       { ...makeClientKey('ui-test'), app: 'uitest', roles: ['identity:admin'] },
       { ...makeClientKey('agent-svc'), app: 'agent', roles: ['helpdesk:support_agent'] },
     ];
@@ -179,6 +193,8 @@ export async function startStack(helpdeskImage) {
       'CREATE DATABASE identity OWNER identity',
       "CREATE ROLE events LOGIN PASSWORD 'evpass'",
       'CREATE DATABASE events OWNER events',
+      "CREATE ROLE email LOGIN PASSWORD 'empass'",
+      'CREATE DATABASE email OWNER email',
       "CREATE ROLE helpdesk LOGIN PASSWORD 'hdpass'",
       'CREATE DATABASE helpdesk OWNER helpdesk',
     ]) {
@@ -257,6 +273,45 @@ export async function startStack(helpdeskImage) {
       .start();
     started.push(events);
 
+    const mailpit = await new GenericContainer(tags.mailpit)
+      .withNetwork(network)
+      .withNetworkAliases('mailpit')
+      .withExposedPorts(1025, 8025)
+      .withWaitStrategy(Wait.forHttp('/livez', 8025).forStatusCode(200))
+      .withStartupTimeout(180_000)
+      .start();
+    started.push(mailpit);
+
+    const email = await new GenericContainer(tags.email)
+      .withNetwork(network)
+      .withNetworkAliases('email')
+      .withEnvironment({
+        ...clientEnv('EMAIL', byId.email),
+        EMAIL_DATABASE__URL: 'postgres://email:empass@pg:5432/email?sslmode=disable',
+        EMAIL_DATABASE__NAME: 'email',
+        EMAIL_DATABASE__MAX_CONNS: '14',
+        EMAIL_VALKEY__KEY_PREFIX: 'email',
+        EMAIL_EVENTS__URL: 'http://events:8080',
+        EMAIL_EVENTS__ALLOW_INSECURE_HTTP: 'true',
+        EMAIL_AUTH__INTROSPECT__ISSUER: issuer,
+        EMAIL_AUTH__INTROSPECT__URL: 'http://identity:8080/oauth/introspect',
+        EMAIL_AUTH__INTROSPECT__ALLOW_INSECURE_HTTP: 'true',
+        EMAIL_PROVIDER: 'smtp',
+        EMAIL_SMTP__HOST: 'mailpit',
+        EMAIL_SMTP__PORT: '1025',
+        EMAIL_SMTP__TLS: 'none',
+        EMAIL_SMTP__ALLOW_INSECURE: 'true',
+        EMAIL_SECRETS__MASTER_KEY: Buffer.from('0123456789abcdef0123456789abcdef').toString(
+          'base64',
+        ),
+        EMAIL_SECRETS__MASTER_KEY_ID: 'test',
+      })
+      .withExposedPorts(8080, 9090)
+      .withWaitStrategy(Wait.forHttp('/readyz', 9090).forStatusCode(200))
+      .withStartupTimeout(180_000)
+      .start();
+    started.push(email);
+
     const helpdeskPort = await freePort();
     const helpdesk = await new GenericContainer(helpdeskImage)
       .withNetwork(network)
@@ -270,11 +325,9 @@ export async function startStack(helpdeskImage) {
         HELPDESK_AUTH__INTROSPECT__ALLOW_INSECURE_HTTP: 'true',
         HELPDESK_EVENTS__URL: 'http://events:8080',
         HELPDESK_EVENTS__ALLOW_INSECURE_HTTP: 'true',
-        // The browser test sends no reply. The service needs the address of the
-        // email service and the sender to start.
         HELPDESK_EMAIL__URL: 'http://email:8080',
         HELPDESK_EMAIL__ALLOW_INSECURE_HTTP: 'true',
-        HELPDESK_EMAIL__FROM: 'support@example.test',
+        HELPDESK_EMAIL__FROM: HELPDESK_FROM,
         HELPDESK_PUBLIC_BASE_URL: `http://localhost:${helpdeskPort}`,
       })
       .withExposedPorts({ container: 8080, host: helpdeskPort }, 9090)
@@ -289,6 +342,9 @@ export async function startStack(helpdeskImage) {
       clients: byId,
       // The browser tests read the audit stream with the valkey-cli of this container.
       valkey: { containerId: valkey.getId(), password: VK_PASSWORD },
+      // The browser tests read Mailpit and call the admin API of the email service from the host.
+      mailpitUrl: `http://127.0.0.1:${mailpit.getMappedPort(8025)}`,
+      emailUrl: `http://127.0.0.1:${email.getMappedPort(8080)}`,
       logs: async () => {
         const stream = await helpdesk.logs();
         let text = '';

@@ -57,6 +57,14 @@ export function checkPhone(value: string, required: boolean): string | undefined
   return undefined;
 }
 
+/** The reply text has 1 to 65536 characters. Line breaks and tabs are valid. */
+export function checkReply(value: string): string | undefined {
+  if (value.trim() === '') return 'Enter a reply.';
+  if (length(value) > 65536) return 'The reply has a maximum of 65536 characters.';
+  if (CONTROL_EXCEPT_BREAKS.test(value)) return 'The reply has a character that is not allowed.';
+  return undefined;
+}
+
 /** Remove the undefined values of an error record. */
 export function compact(errors: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {};

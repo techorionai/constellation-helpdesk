@@ -13,10 +13,18 @@ import {
 import { Link, useParams } from 'react-router';
 import { ConfirmAction, LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
 import { settle, type Api } from '../api/client';
-import { isNotFound, problemToForm, type FormErrors } from '../api/problemToForm';
+import {
+  TICKET_CLOSED_TEXT,
+  isNotFound,
+  problemToForm,
+  type FormErrors,
+} from '../api/problemToForm';
 import { useApi } from '../api/useApi';
 import type { components } from '../api/schema';
+import { ChannelBadge } from '../components/ChannelBadge';
+import { Conversation } from '../components/Conversation';
 import { FormMessage, LoadError, formatTime } from '../components/messages';
+import { ReplyForm } from '../forms/ReplyForm';
 import { checkDescription, checkSubject, compact, isUuid } from '../forms/validate';
 import { NotFound } from './NotFound';
 import { PRIORITIES, STATUSES } from './TicketListPage';
@@ -30,10 +38,11 @@ const FIELDS = ['subject', 'description', 'status', 'priority'];
 export function TicketPage({ api }: { api: Api }) {
   const { ticketId } = useParams();
   if (!isUuid(ticketId)) return <NotFound />;
-  return <TicketView api={api} ticketId={ticketId} />;
+  return <TicketView key={ticketId} api={api} ticketId={ticketId} />;
 }
 
 function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {
+  const [version, setVersion] = useState(0);
   const ticket = useApi(`ticket:${ticketId}`, (signal) =>
     settle(api.GET('/v1/tickets/{ticketId}', { params: { path: { ticketId } }, signal })),
   );
@@ -73,6 +82,9 @@ function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {
         </Text>
         <Text>Priority: {data.priority}</Text>
         <Text>
+          Channel: <ChannelBadge channel={data.channel} />
+        </Text>
+        <Text>
           Customer:{' '}
           <Anchor component={Link} to={`/customers/${data.customerId}`}>
             {customerLabel}
@@ -83,6 +95,14 @@ function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {
         <Text>Changed: {formatTime(data.updatedAt)}</Text>
       </Stack>
       <TicketForm key={data.updatedAt} api={api} ticket={data} onSaved={ticket.setData} />
+      <Stack mt="xl" gap="lg">
+        <Conversation api={api} ticketId={data.id} version={version} />
+        {data.status === 'closed' ? (
+          <Text>{TICKET_CLOSED_TEXT}</Text>
+        ) : (
+          <ReplyForm api={api} ticketId={data.id} onSent={() => setVersion((n) => n + 1)} />
+        )}
+      </Stack>
     </>
   );
 }

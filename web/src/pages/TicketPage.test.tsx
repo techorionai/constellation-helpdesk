@@ -24,6 +24,7 @@ function setup(
     if (r.method === 'PATCH') {
       return patch ? patch(r) : jsonResponse({ ...ticket, ...(r.body as object) });
     }
+    if (r.url.pathname.endsWith('/messages')) return jsonResponse({ items: [] });
     if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
     return jsonResponse(ticket);
   });
@@ -45,9 +46,11 @@ describe('TicketPage', () => {
 
   it('shows a text in the customer label when the customer request fails', async () => {
     const { api } = fakeApi((r) =>
-      r.url.pathname.startsWith('/v1/customers/')
-        ? problemResponse(500, 'internal')
-        : jsonResponse(ticketOf(1)),
+      r.url.pathname.endsWith('/messages')
+        ? jsonResponse({ items: [] })
+        : r.url.pathname.startsWith('/v1/customers/')
+          ? problemResponse(500, 'internal')
+          : jsonResponse(ticketOf(1)),
     );
     renderRoute(<TicketPage api={api} />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`);
     expect(

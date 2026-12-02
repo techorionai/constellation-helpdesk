@@ -3,6 +3,8 @@ import type { Problem } from '@techorionai/constellation-ui-kit';
 export const FORBIDDEN_TEXT = 'Your role does not permit this action.';
 export const EMAIL_TAKEN_TEXT = 'Another customer has this email address.';
 export const CUSTOMER_UNKNOWN_TEXT = 'This customer does not exist.';
+export const TICKET_CLOSED_TEXT = 'This ticket is closed.';
+export const REPLY_IN_PROGRESS_TEXT = 'The reply is in progress. Try again.';
 export const LOOKUP_EMAIL_TEXT = 'Enter a valid email address.';
 
 /** The errors of a form. `fields` has the text for each field. */
@@ -44,6 +46,16 @@ export function problemToForm(problem: Problem, options: ProblemToFormOptions): 
       return result;
     case 'customer_unknown':
       result.fields['customerId'] = CUSTOMER_UNKNOWN_TEXT;
+      return result;
+    case 'ticket_closed':
+      result.text = TICKET_CLOSED_TEXT;
+      return result;
+    case 'idempotency_request_in_progress':
+      result.text = REPLY_IN_PROGRESS_TEXT;
+      return result;
+    case 'idempotency_key_reused':
+      // The form makes a new key. It shows the Problem with its title.
+      result.problem = problem;
       return result;
     case 'insufficient_scope':
       result.text = FORBIDDEN_TEXT;

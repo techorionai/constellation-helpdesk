@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // Browser integration runner. See docs/development.md.
 // 1. Build the helpdesk image from the Dockerfile with the docker CLI.
-// 2. Start PostgreSQL, Valkey, identity, events, and the helpdesk image.
+// 2. Start PostgreSQL, Valkey, identity, events, the email service, Mailpit, and the helpdesk image.
 // 3. Make the users with the admin API of identity. Each user accepts the invite in a browser.
 // 4. Make test data with the helpdesk API and a client credentials token.
 //    The data has 51 bulk tickets, so that the ticket list has a second page.
 // 5. Run the Playwright tests against the helpdesk origin.
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { buildHelpdeskImage, clientToken, startStack } from './stack.mjs';
+import { HELPDESK_FROM, buildHelpdeskImage, clientToken, startStack } from './stack.mjs';
 
 const webDir = fileURLToPath(new URL('../..', import.meta.url));
 const PASSWORD = 'correct horse battery staple';
@@ -67,6 +68,18 @@ async function makeUsers(stack) {
   return ids;
 }
 
+/** Make the sender rule of the app helpdesk for the sender address (plan 010, D8). */
+async function makeSenderRule(stack) {
+  const token = await clientToken(stack.issuer, stack.clients['admin-svc'], 'email', [
+    'email:sender:write',
+  ]);
+  await api(stack.emailUrl, token, 'POST', '/v1/sender-rules', {
+    app: 'helpdesk',
+    kind: 'address',
+    value: HELPDESK_FROM,
+  });
+}
+
 /** Make a customer and tickets with the token of the service client agent-svc. */
 async function makeData(stack) {
   const token = await clientToken(stack.issuer, stack.clients['agent-svc'], 'helpdesk', [
@@ -74,6 +87,7 @@ async function makeData(stack) {
     'helpdesk:customer:write',
     'helpdesk:ticket:read',
     'helpdesk:ticket:write',
+    'helpdesk:ticket:reply',
   ]);
   const customer = await api(stack.origin, token, 'POST', '/v1/customers', {
     name: 'Carla Customer',
@@ -103,7 +117,18 @@ async function makeData(stack) {
     subject: 'Change me',
     customerId: customer.id,
   });
-  return { customer, tickets, changeTicket, token };
+  // One ticket for each reply test. A reply test sends an email, so each test has its own ticket.
+  const replyTickets = {};
+  for (const name of ['reply', 'viewer', 'closed', 'fail', 'axe']) {
+    replyTickets[name] = await api(stack.origin, token, 'POST', '/v1/tickets', {
+      subject: `Reply test ${name} ${randomUUID().slice(0, 8)}`,
+      customerId: customer.id,
+    });
+  }
+  await api(stack.origin, token, 'PATCH', `/v1/tickets/${replyTickets.closed.id}`, {
+    status: 'closed',
+  });
+  return { customer, tickets, changeTicket, replyTickets, token };
 }
 
 let stack;
@@ -115,6 +140,8 @@ try {
   stack = await startStack(image);
   console.log('== make the users');
   const userIds = await makeUsers(stack);
+  console.log('== make the sender rule');
+  await makeSenderRule(stack);
   console.log('== make the test data');
   const data = await makeData(stack);
   console.log('== run the browser tests');
@@ -140,6 +167,21 @@ try {
           serviceToken: data.token,
           userIds,
           valkey: stack.valkey,
+          replyTickets: Object.fromEntries(
+            Object.entries(data.replyTickets).map(([name, t]) => [
+              name,
+              { id: t.id, number: t.number, subject: t.subject },
+            ]),
+          ),
+          mailpitUrl: stack.mailpitUrl,
+          emailUrl: stack.emailUrl,
+          issuer: stack.issuer,
+          helpdeskFrom: HELPDESK_FROM,
+          adminClient: {
+            id: stack.clients['admin-svc'].id,
+            keyId: stack.clients['admin-svc'].keyId,
+            pem: stack.clients['admin-svc'].pem,
+          },
         }),
       },
     },

@@ -1,5 +1,6 @@
 // Shared parts of the browser tests. The runner (run.mjs) gives the values in the environment.
 import { execFileSync } from 'node:child_process';
+import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 
 export const ORIGIN = process.env.HELPDESK_ORIGIN ?? '';
@@ -16,6 +17,12 @@ export const EXTRA = JSON.parse(process.env.HELPDESK_EXTRA ?? '{}') as {
   serviceToken: string;
   userIds: Record<string, string>;
   valkey: { containerId: string; password: string };
+  replyTickets: Record<string, { id: string; number: number; subject: string }>;
+  mailpitUrl: string;
+  emailUrl: string;
+  issuer: string;
+  helpdeskFrom: string;
+  adminClient: { id: string; keyId: string; pem: string };
 };
 
 export const FORBIDDEN_TEXT = 'Your role does not permit this action.';
@@ -100,4 +107,109 @@ export function readAuditStream(): AuditEvent[] {
     .split('\n')
     .filter((line) => line.startsWith('{'))
     .map((line) => JSON.parse(line) as AuditEvent);
+}
+
+/** A token of the admin client of the email service. It signs a client assertion (RFC 7523). */
+async function adminToken(scopes: string[]): Promise<string> {
+  const client = EXTRA.adminClient;
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const head = b64({ alg: 'ES256', typ: 'JWT', kid: client.keyId });
+  const claims = b64({
+    iss: client.id,
+    sub: client.id,
+    aud: EXTRA.issuer,
+    iat: now,
+    exp: now + 120,
+    jti: randomUUID(),
+  });
+  const signature = sign('sha256', Buffer.from(`${head}.${claims}`), {
+    key: createPrivateKey(client.pem),
+    dsaEncoding: 'ieee-p1363',
+  });
+  const response = await fetch(`${EXTRA.issuer}/oauth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'client_credentials',
+      client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_assertion: `${head}.${claims}.${signature.toString('base64url')}`,
+      audience: 'email',
+      scope: scopes.join(' '),
+    }),
+  });
+  const body = (await response.json()) as { access_token?: string };
+  if (!response.ok || !body.access_token) throw new Error(`admin token: ${JSON.stringify(body)}`);
+  return body.access_token;
+}
+
+async function emailAdmin(method: string, path: string, scopes: string[], body?: unknown) {
+  const response = await fetch(`${EXTRA.emailUrl}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${await adminToken(scopes)}`,
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+  };
+}
+
+/** Delete the sender rule of the app helpdesk for the sender address (plan 010, D8). */
+export async function deleteSenderRule() {
+  const list = await emailAdmin('GET', '/v1/sender-rules?app=helpdesk&pageSize=100', [
+    'email:sender:read',
+  ]);
+  const items = (list.body.items ?? []) as { id: string; value: string }[];
+  for (const rule of items.filter((r) => r.value === EXTRA.helpdeskFrom)) {
+    const result = await emailAdmin('DELETE', `/v1/sender-rules/${rule.id}`, [
+      'email:sender:write',
+    ]);
+    if (result.status !== 204) throw new Error(`delete sender rule: status ${result.status}`);
+  }
+}
+
+/** Make the sender rule again. A rule that exists (409) is fine. */
+export async function ensureSenderRule() {
+  const result = await emailAdmin('POST', '/v1/sender-rules', ['email:sender:write'], {
+    app: 'helpdesk',
+    kind: 'address',
+    value: EXTRA.helpdeskFrom,
+  });
+  if (result.status !== 201 && result.status !== 409) {
+    throw new Error(`make sender rule: status ${result.status}`);
+  }
+}
+
+/** True if the email service has a sender rule for the sender address. */
+export async function hasSenderRule(): Promise<boolean> {
+  const list = await emailAdmin('GET', '/v1/sender-rules?app=helpdesk&pageSize=100', [
+    'email:sender:read',
+  ]);
+  const items = (list.body.items ?? []) as { value: string }[];
+  return items.some((r) => r.value === EXTRA.helpdeskFrom);
+}
+
+/** The emails in Mailpit with this subject. Each item has the first recipient and the text. */
+export async function mailsWithSubject(subject: string): Promise<{ to: string[]; text: string }[]> {
+  const response = await fetch(`${EXTRA.mailpitUrl}/api/v1/messages?limit=500`);
+  const list = (await response.json()) as {
+    messages: { ID: string; Subject: string; To: { Address: string }[] }[];
+  };
+  const out: { to: string[]; text: string }[] = [];
+  for (const message of list.messages.filter((m) => m.Subject === subject)) {
+    const detail = await fetch(`${EXTRA.mailpitUrl}/api/v1/message/${message.ID}`);
+    const body = (await detail.json()) as { Text: string };
+    out.push({ to: message.To.map((a) => a.Address), text: body.Text });
+  }
+  return out;
+}
+
+/** The subject that the helpdesk puts on a reply of a ticket. */
+export function replySubject(ticket: { subject: string; number: number }): string {
+  return `Re: ${ticket.subject} [#${ticket.number}]`;
 }
