@@ -4,6 +4,7 @@ import { EmptyState, LoadingState, PageHeader } from '@techorionai/constellation
 import { settle, type Api } from '../api/client';
 import { useApi } from '../api/useApi';
 import type { components } from '../api/schema';
+import { ChannelBadge } from '../components/ChannelBadge';
 import { LoadError, formatTime } from '../components/messages';
 import { isUuid } from '../forms/validate';
 
@@ -73,6 +74,7 @@ export function TicketListPage({ api }: { api: Api }) {
                 <Table.Th>Subject</Table.Th>
                 <Table.Th>Status</Table.Th>
                 <Table.Th>Priority</Table.Th>
+                <Table.Th>Channel</Table.Th>
                 <Table.Th>Created</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -89,6 +91,9 @@ export function TicketListPage({ api }: { api: Api }) {
                     <Badge variant="light">{ticket.status}</Badge>
                   </Table.Td>
                   <Table.Td>{ticket.priority}</Table.Td>
+                  <Table.Td>
+                    <ChannelBadge channel={ticket.channel} />
+                  </Table.Td>
                   <Table.Td>{formatTime(ticket.createdAt)}</Table.Td>
                 </Table.Tr>
               ))}

@@ -77,6 +77,7 @@ export function ticketOf(n: number, extra: Record<string, unknown> = {}) {
     status: 'open',
     priority: 'high',
     customerId: CUSTOMER_ID,
+    channel: 'api',
     createdAt: '2026-11-01T10:00:00Z',
     updatedAt: '2026-11-01T10:00:00Z',
     ...extra,
