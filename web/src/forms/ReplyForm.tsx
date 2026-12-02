@@ -75,6 +75,7 @@ export function ReplyForm({
           }}
           error={(shown ? clientErrors['text'] : undefined) ?? errors?.fields['text']}
           rows={5}
+          disabled={sending}
         />
         <FormMessage errors={errors} />
         <Group>

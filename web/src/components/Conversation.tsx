@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Group, Stack, Title } from '@mantine/core';
 import { EmptyState, LoadingState } from '@techorionai/constellation-ui-kit';
 import { settle, type Api } from '../api/client';
+import type { components } from '../api/schema';
 import { useApi } from '../api/useApi';
 import { LoadError } from './messages';
 import { MessageItem, type TicketMessage } from './MessageItem';
@@ -41,19 +42,52 @@ export function Conversation({
   const [extra, setExtra] = useState<Extra | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<ReactNode>(null);
+  // The last first page of this ticket. It stays on screen while a reload runs.
+  const [last, setLast] = useState<{
+    ticketId: string;
+    key: string;
+    page: components['schemas']['TicketMessagePage'];
+  } | null>(null);
+  const moreAbort = useRef<AbortController | null>(null);
+
+  if (first.state.kind === 'ready' && (last === null || last.key !== key)) {
+    setLast({ ticketId, key, page: first.state.data });
+  }
+
+  // A new key or an unmount aborts a "Load more" request that runs.
+  useEffect(
+    () => () => {
+      moreAbort.current?.abort();
+      moreAbort.current = null;
+      setLoadingMore(false);
+    },
+    [key],
+  );
 
   const heading = (
     <Group justify="space-between" mb="xs">
       <Title order={2} size="h3">
         Conversation
       </Title>
-      <Button variant="default" size="xs" onClick={() => setRefresh((n) => n + 1)}>
+      <Button
+        variant="default"
+        size="xs"
+        loading={first.state.kind === 'loading'}
+        onClick={() => setRefresh((n) => n + 1)}
+      >
         Refresh
       </Button>
     </Group>
   );
 
-  if (first.state.kind === 'loading' || first.state.kind === 'idle') {
+  const stale =
+    (first.state.kind === 'loading' || first.state.kind === 'idle') &&
+    last !== null &&
+    last.ticketId === ticketId
+      ? last
+      : null;
+
+  if (stale === null && (first.state.kind === 'loading' || first.state.kind === 'idle')) {
     return (
       <section aria-label="Conversation">
         {heading}
@@ -70,24 +104,31 @@ export function Conversation({
     );
   }
 
-  const page = first.state.data;
-  const own = extra !== null && extra.forKey === key ? extra : null;
+  const page = stale ? stale.page : first.state.kind === 'ready' ? first.state.data : null;
+  if (page === null) return null;
+  const pageKey = stale ? stale.key : key;
+  const own = extra !== null && extra.forKey === pageKey ? extra : null;
   const items = [...page.items, ...(own?.items ?? [])];
   const next = own ? own.next : page.nextPageToken;
 
   async function loadMore() {
     if (!next) return;
+    const controller = new AbortController();
+    moreAbort.current = controller;
     setLoadingMore(true);
     setMoreError(null);
     const result = await settle(
       api.GET('/v1/tickets/{ticketId}/messages', {
         params: { path: { ticketId }, query: { pageSize: PAGE_SIZE, pageToken: next } },
+        signal: controller.signal,
       }),
     );
+    if (controller.signal.aborted) return;
+    moreAbort.current = null;
     setLoadingMore(false);
     if (result.ok) {
       setExtra({
-        forKey: key,
+        forKey: pageKey,
         items: [...(own?.items ?? []), ...result.data.items],
         next: result.data.nextPageToken,
       });

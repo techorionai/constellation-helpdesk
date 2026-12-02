@@ -149,3 +149,39 @@ describe('Conversation', () => {
     expect(requests).toHaveLength(2);
   });
 });
+
+describe('Conversation reload', () => {
+  it('keeps the old messages while a refresh runs', async () => {
+    let calls = 0;
+    const { api } = fakeApi(async () => {
+      calls += 1;
+      if (calls === 1) return jsonResponse({ items: [message(1)] });
+      await new Promise((r) => setTimeout(r, 100));
+      return jsonResponse({ items: [message(1), message(2)] });
+    });
+    renderWithTheme(<Conversation api={api} ticketId={TICKET_ID} version={0} />);
+    expect(await screen.findByText('Text 1')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.getByText('Text 1')).toBeInTheDocument();
+    expect(screen.queryByText('Loading the conversation')).toBeNull();
+    expect(await screen.findByText('Text 2')).toBeInTheDocument();
+  });
+
+  it('ignores the late response of "Load more" after a refresh', async () => {
+    let release: () => void = () => {};
+    const { api } = fakeApi(async (r) => {
+      if (r.url.searchParams.get('pageToken')) {
+        await new Promise<void>((res) => (release = res));
+        return jsonResponse({ items: [message(9)] });
+      }
+      return jsonResponse({ items: [message(1)], nextPageToken: 'next' });
+    });
+    renderWithTheme(<Conversation api={api} ticketId={TICKET_ID} version={0} />);
+    await screen.findByText('Text 1');
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    release();
+    expect(await screen.findByRole('button', { name: 'Load more' })).toBeEnabled();
+    expect(screen.queryByText('Text 9')).toBeNull();
+  });
+});

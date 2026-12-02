@@ -38,7 +38,7 @@ const FIELDS = ['subject', 'description', 'status', 'priority'];
 export function TicketPage({ api }: { api: Api }) {
   const { ticketId } = useParams();
   if (!isUuid(ticketId)) return <NotFound />;
-  return <TicketView api={api} ticketId={ticketId} />;
+  return <TicketView key={ticketId} api={api} ticketId={ticketId} />;
 }
 
 function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Link } from 'react-router';
 import {
   axeCheck,
   customerOf,
@@ -90,6 +91,27 @@ describe('ticket page conversation', () => {
     expect(await screen.findByText('We are on it')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('');
     expect(requests.filter((r) => r.url.pathname.endsWith('/messages'))).toHaveLength(2);
+  });
+
+  it('drops the reply text when the route changes to another ticket', async () => {
+    const OTHER = '0190f0e0-0000-7000-8000-000000000002';
+    const { api } = fakeApi((r) => {
+      if (r.url.pathname.endsWith('/messages')) return jsonResponse({ items: [] });
+      if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
+      return jsonResponse(ticketOf(1));
+    });
+    renderRoute(
+      <>
+        <Link to={`/tickets/${OTHER}`}>Other ticket</Link>
+        <TicketPage api={api} />
+      </>,
+      '/tickets/:ticketId',
+      `/tickets/${TICKET_ID}`,
+    );
+    await userEvent.click(await screen.findByRole('textbox', { name: 'Reply' }));
+    await userEvent.paste('Draft');
+    await userEvent.click(screen.getByRole('link', { name: 'Other ticket' }));
+    expect(await screen.findByRole('textbox', { name: 'Reply' })).toHaveValue('');
   });
 
   // R-U9

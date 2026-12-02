@@ -95,6 +95,19 @@ describe('ReplyForm', () => {
   });
 });
 
+describe('ReplyForm while a send runs', () => {
+  it('disables the text area during the send', async () => {
+    setup(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return accepted();
+    });
+    await typeText('Hello');
+    await userEvent.click(send());
+    await waitFor(() => expect(box()).toBeDisabled());
+    await waitFor(() => expect(box()).toBeEnabled());
+  });
+});
+
 describe('ReplyForm idempotency key', () => {
   /** Record the Idempotency-Key header of each request. */
   function keyed(responses: Array<() => Response | Promise<Response>>) {
@@ -159,6 +172,23 @@ describe('ReplyForm idempotency key', () => {
     await userEvent.click(send());
     await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
     expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  // R-U9
+  it('R-U9 sends the same key on the retry after a 409 idempotency_request_in_progress', async () => {
+    const { fake, keys, onSent } = keyed([
+      () => problemResponse(409, 'idempotency_request_in_progress'),
+      accepted,
+    ]);
+    await render(fake, onSent);
+    await typeText('Hello');
+    await userEvent.click(send());
+    await screen.findByText('The reply is in progress. Try again.');
+    await userEvent.click(send());
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
   });
 
   // R-U16
