@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +34,9 @@ type settings struct {
 	noACL     bool
 	webFS     fs.FS
 	webSet    bool
+	// defaultGroup selects the consumer group helpdesk of production, with the
+	// start ID 0. Without it, each server has a group of its own.
+	defaultGroup bool
 }
 
 // Option changes a test server.
@@ -50,11 +54,30 @@ func WithClock(now func() time.Time) Option { return func(s *settings) { s.clock
 // WithDefaultValkeyUser makes the service connect with the default user of
 // Valkey, which has all rights. Without this option, the service connects with
 // an ACL user that has the key pattern ~helpdesk:*, the producer selector, the
-// identity read selector, and the audit producer selector of platform-go, as in production.
+// identity read selector, the consumer selector of the email stream, and the audit
+// producer selector of platform-go, as in production.
 func WithDefaultValkeyUser() Option { return func(s *settings) { s.noACL = true } }
 
 // WithWebFS gives the web UI files to the service, for example an fstest.MapFS.
 func WithWebFS(f fs.FS) Option { return func(s *settings) { s.webFS, s.webSet = f, true } }
+
+// WithDefaultInboundGroup makes the inbound consumer use the consumer group
+// helpdesk with the start ID 0, as in production. Without this option, each
+// server reads with a group of its own that starts at the end of the stream, so
+// that the servers of other tests do not take its events (all tests share one
+// stream of the email service).
+func WithDefaultInboundGroup() Option { return func(s *settings) { s.defaultGroup = true } }
+
+// WithInbound turns the inbound email path on. The service reads inbound
+// messages from the local server, and it accepts mail for the addresses. The
+// limits and the times are the test values: a read timeout of 5 seconds and a
+// claim idle time of 10 seconds.
+func WithInbound(in *InboundServer, addresses ...string) Option {
+	return WithConfigure(func(c *config.Config) {
+		c.Email.URL = in.URL
+		c.Inbound.Addresses = strings.Join(addresses, ",")
+	})
+}
 
 // WithConfigure changes the config before the service starts.
 func WithConfigure(f func(*config.Config)) Option {
@@ -71,8 +94,11 @@ type Server struct {
 	Config     config.Config
 	DB         DB
 	ValkeyUser string
-	PublicURL  string
-	AdminURL   string
+	// InboundGroup is the consumer group of the inbound path. It is only used
+	// when the config has support addresses.
+	InboundGroup string
+	PublicURL    string
+	AdminURL     string
 
 	stopOnce sync.Once
 	poolOnce sync.Once
@@ -89,6 +115,9 @@ func (e *Env) Start(t testing.TB, opts ...Option) *Server {
 		t.Fatalf("testserver: start the helpdesk service: %v", err)
 	}
 	t.Cleanup(srv.Stop)
+	if srv.Config.Inbound.Enabled() {
+		e.WaitConsumerGroup(t, srv.InboundGroup)
+	}
 	return srv
 }
 
@@ -130,7 +159,11 @@ func (e *Env) StartE(t testing.TB, opts ...Option) (*Server, error) {
 	e.EnsureSenderRule(t, HelpdeskFrom)
 	cfg.Audit.RefusedLimitPerMinute = config.DefaultRefusedLimitPerMinute
 	job := retention.Config{Interval: time.Hour, BatchSize: retention.DefaultBatchSize}
-	cfg.Retention = config.Retention{Outbox: job, EventStream: job, AuditOutbox: job, AuditStream: job}
+	cfg.Retention = config.Retention{Outbox: job, EventStream: job, AuditOutbox: job, AuditStream: job, InboundLog: job}
+	cfg.Inbound = config.Inbound{
+		MaxNewTicketsPerSenderPerHour: 20, MaxNewUnverifiedTicketsPerHour: 200,
+		ReadTimeout: 5 * time.Second, ClaimIdle: 10 * time.Second,
+	}
 	valkeyUser := ""
 	if !s.noACL {
 		var pw string
@@ -157,12 +190,21 @@ func (e *Env) StartE(t testing.TB, opts ...Option) (*Server, error) {
 	if s.webSet {
 		svcOpts = append(svcOpts, services.WithWebFS(s.webFS))
 	}
+	group := ""
+	if !s.defaultGroup {
+		group = e.newInboundGroup()
+		svcOpts = append(svcOpts, services.WithInboundGroup(group, "$"))
+	}
 	app, err := services.Start(context.Background(), cfg, svcOpts...)
 	if err != nil {
 		return nil, err
 	}
+	inboundGroup := group
+	if s.defaultGroup {
+		inboundGroup = "helpdesk"
+	}
 	srv := &Server{
-		App: app, Config: cfg, DB: db, ValkeyUser: valkeyUser,
+		App: app, Config: cfg, DB: db, ValkeyUser: valkeyUser, InboundGroup: inboundGroup,
 		PublicURL: "http://" + app.PublicAddr(), AdminURL: "http://" + app.AdminAddr(),
 	}
 	return srv, nil
