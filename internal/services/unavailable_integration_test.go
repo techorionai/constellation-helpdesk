@@ -27,6 +27,7 @@ func TestI6_DatabaseUnavailable(t *testing.T) {
 	// Wait until the relay commits the publication of the first entries.
 	// If the proxy stops before the commit, the relay publishes the entries
 	// again (at-least-once delivery) and the test sees 2 entries.
+	// db.URL is the direct database URL. It does not go through the proxy.
 	direct, err := pgxpool.New(context.Background(), string(db.URL))
 	if err != nil {
 		t.Fatal(err)
