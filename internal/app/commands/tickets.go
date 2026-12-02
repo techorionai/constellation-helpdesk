@@ -176,7 +176,8 @@ func (h *CreateTicketHandler) Execute(ctx context.Context, cmd CreateTicket) (do
 		return domain.Ticket{}, ticketFailure(ctx, h.d, err)
 	}
 	h.created.Add(context.WithoutCancel(ctx), 1,
-		metric.WithAttributes(attribute.String("priority", string(t.Priority))))
+		metric.WithAttributes(attribute.String("priority", string(t.Priority)),
+			attribute.String("channel", string(domain.ChannelAPI))))
 	return t, nil
 }
 
