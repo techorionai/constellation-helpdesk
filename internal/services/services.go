@@ -28,6 +28,7 @@ import (
 	clientvk "github.com/techorionai/constellation-platform-go/clients/valkey"
 	"github.com/techorionai/constellation-platform-go/decorators"
 	"github.com/techorionai/constellation-platform-go/eventtypes"
+	"github.com/techorionai/constellation-platform-go/executor"
 	"github.com/techorionai/constellation-platform-go/health"
 	healthpg "github.com/techorionai/constellation-platform-go/health/postgres"
 	healthvk "github.com/techorionai/constellation-platform-go/health/valkey"
@@ -53,9 +54,11 @@ import (
 	"github.com/techorionai/constellation-helpdesk/internal/app/workers"
 	apperrors "github.com/techorionai/constellation-helpdesk/internal/common/errors"
 	"github.com/techorionai/constellation-helpdesk/internal/config"
+	"github.com/techorionai/constellation-helpdesk/internal/domain"
 	httpapi "github.com/techorionai/constellation-helpdesk/internal/handlers/http"
 	mcphandler "github.com/techorionai/constellation-helpdesk/internal/handlers/mcp"
 	webui "github.com/techorionai/constellation-helpdesk/internal/handlers/web"
+	inboundworker "github.com/techorionai/constellation-helpdesk/internal/handlers/worker/inbound"
 	"github.com/techorionai/constellation-helpdesk/migrations"
 	"github.com/techorionai/constellation-helpdesk/web"
 )
@@ -76,6 +79,10 @@ type options struct {
 	version string
 	webFS   fs.FS
 	webSet  bool
+	// inboundGroup and inboundStart are the consumer group of the inbound path and
+	// its start ID. The defaults are the group helpdesk and the start ID 0.
+	inboundGroup string
+	inboundStart string
 }
 
 // Option changes the composition. The options are for tests. Production code
@@ -94,6 +101,14 @@ func WithVersion(v string) Option { return func(o *options) { o.version = v } }
 // WithWebFS sets the files of the web UI. Without this option, the service uses
 // the UI that is in the binary (nil if the build has no tag webui).
 func WithWebFS(f fs.FS) Option { return func(o *options) { o.webFS, o.webSet = f, true } }
+
+// WithInboundGroup sets the consumer group of the inbound email path and the
+// start ID of a new group ("0" or "$"). The option is for tests, which share one
+// stream. A group name is helpdesk or helpdesk.<name>. Without this option, the
+// service uses the group helpdesk with the start ID 0.
+func WithInboundGroup(group, startID string) Option {
+	return func(o *options) { o.inboundGroup, o.inboundStart = group, startID }
+}
 
 // logNoWebUI writes the start log of a binary with no web UI.
 func logNoWebUI(log *slog.Logger, files fs.FS) {
@@ -368,6 +383,16 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		return nil, err
 	}
 	a.startReplies(repliesWorker)
+	if cfg.Inbound.Enabled() {
+		inboundDeps := inboundStartDeps{
+			group: o.inboundGroup, startID: o.inboundStart,
+			tokens: tokens, tx: tx, events: eventWriter, customers: repo, tickets: ticketRepo, messages: messageRepo,
+			eventsRelay: eventsRelay, auditRelay: auditRelay, clock: o.clock,
+		}
+		if err := a.startInbound(inboundDeps); err != nil {
+			return nil, err
+		}
+	}
 	a.verify.Start(context.WithoutCancel(ctx))
 	observe := []decorators.Option{decorators.WithLogger(log), decorators.WithErrorLevel(errorLevel)}
 	createCustomerUC := decorators.ApplyTracing(decorators.ApplyLogging(createCustomer, "CreateCustomer", observe...), "CreateCustomer")
@@ -475,6 +500,93 @@ func (a *App) startReplies(w *workers.RepliesWorker) {
 		_ = w.Run(a.bgCtx)
 	}()
 }
+
+// SystemActor is the client ID of the audit writer of the inbound email path. A
+// change that an inbound email makes has no principal.
+const SystemActor = "system"
+
+// EmailStream is the app of the stream that the inbound path reads.
+const EmailStream = "email"
+
+// inboundStartDeps are the parts of the composition that the inbound path
+// uses.
+type inboundStartDeps struct {
+	tokens      auth.TokenSource
+	tx          *txpg.Transactor
+	events      outbox.Writer
+	customers   *postgres.Customers
+	tickets     *postgres.Tickets
+	messages    *postgres.Messages
+	eventsRelay *outbox.Relay
+	auditRelay  *outbox.Relay
+	clock       func() time.Time
+	// group and startID are the consumer group and its start ID. Empty values
+	// mean the group helpdesk and the start ID 0.
+	group, startID string
+}
+
+// startInbound makes the consumer of the stream of the email service and starts
+// it in the background. The consumer group reads the retained events from the
+// start of the stream at the first start. The consumer never drops a message, so
+// an event stays pending while PostgreSQL is not available (plan 033 D2). The
+// consumer stops with the other background jobs.
+func (a *App) startInbound(d inboundStartDeps) error {
+	cfg := a.cfg
+	addresses, err := cfg.Inbound.AddressList()
+	if err != nil {
+		return fmt.Errorf("%sINBOUND__ADDRESSES: %w", config.Prefix, err)
+	}
+	readCfg := cfg.Email.ClientConfig()
+	readCfg.Timeout = cfg.Inbound.ReadTimeout
+	emailInbound, err := email.New(readCfg, d.tokens, []string{emailservice.ScopeInboundRead}, email.WithMaxResponseBytes(inboundMaxResponse))
+	if err != nil {
+		return fmt.Errorf("email client (inbound read): %w", err)
+	}
+	systemAudit, err := audit.New(auditpg.NewInserter(), audit.Config{App: appName, ClientID: SystemActor})
+	if err != nil {
+		return fmt.Errorf("make the system audit writer: %w", err)
+	}
+	cmd, err := commands.NewReceiveInboundEmail(commands.InboundDeps{
+		Reader: emailservice.NewInboundReader(emailInbound), Store: postgres.NewInbound(a.db.Pool),
+		Customers: d.customers, Tickets: d.tickets, Messages: d.messages, Tx: d.tx, Events: d.events, Audit: systemAudit,
+		ClientID: cfg.Client.ID, Policy: domain.InboundPolicy{Addresses: addresses, FromAddress: cfg.Email.From},
+		MaxNewTicketsPerSender: cfg.Inbound.MaxNewTicketsPerSenderPerHour, MaxNewUnverifiedTickets: cfg.Inbound.MaxNewUnverifiedTicketsPerHour,
+		NotifyEvents: d.eventsRelay.Notify, NotifyAudit: d.auditRelay.Notify, Log: a.log, Now: d.clock,
+	})
+	if err != nil {
+		return err
+	}
+	// The logging decorator is not used: a stop of the service gives a canceled
+	// context, and the handler decides what to log (plan 033 D13).
+	handler, err := inboundworker.New(decorators.ApplyTracing(executor.ExecutorWithReturn[commands.ReceiveInboundEmail, string](cmd), "ReceiveInboundEmail"), a.log)
+	if err != nil {
+		return err
+	}
+	groupName, startID := d.group, d.startID
+	if groupName == "" {
+		groupName, startID = appName, "0"
+	}
+	group, err := streamsvk.NewGroup(a.kv.Raw, streamsvk.GroupConfig{App: appName, Stream: EmailStream, Group: groupName, StartID: startID})
+	if err != nil {
+		return fmt.Errorf("make the inbound consumer group: %w", err)
+	}
+	consumer, err := streams.NewConsumer(group, handler.Handle, streams.ConsumerOptions{
+		NeverDrop: true, ClaimIdle: cfg.Inbound.ClaimIdle, Logger: a.log,
+	})
+	if err != nil {
+		return fmt.Errorf("make the inbound consumer: %w", err)
+	}
+	a.backgroundWG.Add(1)
+	go func() {
+		defer a.backgroundWG.Done()
+		_ = consumer.Run(a.bgCtx)
+	}()
+	return nil
+}
+
+// inboundMaxResponse is the response size limit of the client that reads
+// inbound messages. A message can be about 30 MiB (platform-go usage guide).
+const inboundMaxResponse = 64 << 20
 
 func (a *App) serve(srv *http.Server, l net.Listener, name string) {
 	a.serveWG.Add(1)
@@ -610,8 +722,15 @@ func (a *App) startBackground(ctx context.Context, apiVerifier *introspect.Verif
 	if err != nil {
 		return nil, nil, fmt.Errorf("make the retention locker: %w", err)
 	}
+	inboundPurger, err := retentionpg.NewTablePurger(a.db.Pool, retentionpg.TableSpec{
+		Table: "inbound_emails", TimeColumn: "processed_at", KeyColumn: "inbound_message_id",
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("make the inbound log purger: %w", err)
+	}
 	r := a.cfg.Retention
 	runner, err := retention.NewRunner(locker, []retention.Job{
+		{Name: "inbound_log", Config: r.InboundLog, DefaultPeriod: config.DefaultInboundLogPeriod, Purger: inboundPurger},
 		{Name: "outbox", Config: r.Outbox, DefaultPeriod: config.DefaultEventRetentionPeriod, Purger: outboxPurger},
 		{
 			Name: "event_stream", Config: r.EventStream, DefaultPeriod: config.DefaultEventRetentionPeriod,

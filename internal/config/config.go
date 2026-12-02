@@ -77,6 +77,75 @@ const (
 	MaxRepliesBatchSize = 100
 )
 
+// Limits of the inbound email path.
+const (
+	MinInboundSenderLimit     = 1
+	MaxInboundSenderLimit     = 1000
+	MinInboundUnverifiedLimit = 1
+	MaxInboundUnverifiedLimit = 100000
+	MinInboundReadTimeout     = 5 * time.Second
+	MaxInboundReadTimeout     = 5 * time.Minute
+	MinInboundClaimIdle       = 10 * time.Second
+	MaxInboundClaimIdle       = time.Hour
+	// MaxInboundAddresses is the largest number of support addresses.
+	MaxInboundAddresses = 100
+	// MinInboundLogPeriod is the smallest period of the job inbound_log. The
+	// stream of the email service keeps an event for 72 hours, and the log row of
+	// a message must stay while the stream can deliver the event again.
+	MinInboundLogPeriod = 72 * time.Hour
+	// DefaultInboundLogPeriod is the default period of the job inbound_log.
+	DefaultInboundLogPeriod = 7 * 24 * time.Hour
+)
+
+// Inbound is the config of the inbound email path (plan 033). An empty
+// address list turns the path off.
+type Inbound struct {
+	// Addresses is a comma list of the support addresses. The service processes
+	// a message only if an envelope recipient is in the list.
+	Addresses string `env:"ADDRESSES"`
+	// MaxNewTicketsPerSenderPerHour is the largest number of new tickets of one
+	// sender in one hour.
+	MaxNewTicketsPerSenderPerHour int `env:"MAX_NEW_TICKETS_PER_SENDER_PER_HOUR" envDefault:"20"`
+	// MaxNewUnverifiedTicketsPerHour is the largest number of new tickets of
+	// unverified senders in one hour.
+	MaxNewUnverifiedTicketsPerHour int `env:"MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR" envDefault:"200"`
+	// ReadTimeout is the time limit of one read of an inbound message.
+	ReadTimeout time.Duration `env:"READ_TIMEOUT" envDefault:"60s"`
+	// ClaimIdle is the idle time after which a pending event can be claimed by
+	// another consumer. It is 2 times ReadTimeout or more.
+	ClaimIdle time.Duration `env:"CLAIM_IDLE" envDefault:"10m"`
+}
+
+// AddressList parses Addresses. Each address is lower case and has no display
+// name. An empty value gives an empty list.
+func (i Inbound) AddressList() ([]string, error) {
+	raw := strings.TrimSpace(i.Addresses)
+	if raw == "" {
+		return nil, nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if err := checkFromAddress(item); err != nil {
+			return nil, errors.New("each item must be one email address with no name")
+		}
+		key := strings.ToLower(item)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, key)
+	}
+	if len(out) > MaxInboundAddresses {
+		return nil, fmt.Errorf("at most %d addresses", MaxInboundAddresses)
+	}
+	return out, nil
+}
+
+// Enabled tells whether the inbound path is on.
+func (i Inbound) Enabled() bool { return strings.TrimSpace(i.Addresses) != "" }
+
 // Email is the config of the email service client. The URL and the sender
 // address are required.
 type Email struct {
@@ -236,6 +305,9 @@ type Retention struct {
 	EventStream retention.Config `envPrefix:"EVENT_STREAM__"`
 	AuditOutbox retention.Config `envPrefix:"AUDIT_OUTBOX__"`
 	AuditStream retention.Config `envPrefix:"AUDIT_STREAM__"`
+	// InboundLog is the job that deletes the rows of the processed log of the
+	// inbound email path. Its default period is DefaultInboundLogPeriod.
+	InboundLog retention.Config `envPrefix:"INBOUND_LOG__"`
 }
 
 // Audit is the config of the audit entries.
@@ -356,6 +428,7 @@ type Config struct {
 	Events        events.Config     `envPrefix:"EVENTS__"`
 	Email         Email             `envPrefix:"EMAIL__"`
 	Replies       Replies           `envPrefix:"REPLIES__"`
+	Inbound       Inbound           `envPrefix:"INBOUND__"`
 	Audit         Audit             `envPrefix:"AUDIT__"`
 	Retention     Retention         `envPrefix:"RETENTION__"`
 }
@@ -409,13 +482,49 @@ func (c Config) Validate() error {
 		{"EVENT_STREAM", c.Retention.EventStream},
 		{"AUDIT_OUTBOX", c.Retention.AuditOutbox},
 		{"AUDIT_STREAM", c.Retention.AuditStream},
+		{"INBOUND_LOG", c.Retention.InboundLog},
 	} {
 		if err := j.cfg.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("%sRETENTION__%s__*: %w", Prefix, j.name, err))
 		}
 	}
 	errs = append(errs, c.validateEmail()...)
+	errs = append(errs, c.validateInbound()...)
 	return errors.Join(errs...)
+}
+
+// validateInbound checks the config of the inbound email path. Each error names
+// the variable.
+func (c Config) validateInbound() []error {
+	var errs []error
+	in := c.Inbound
+	if _, err := in.AddressList(); err != nil {
+		errs = append(errs, fmt.Errorf("%sINBOUND__ADDRESSES: %w", Prefix, err))
+	}
+	if n := in.MaxNewTicketsPerSenderPerHour; n < MinInboundSenderLimit || n > MaxInboundSenderLimit {
+		errs = append(errs, fmt.Errorf("%sINBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR: must be from %d to %d",
+			Prefix, MinInboundSenderLimit, MaxInboundSenderLimit))
+	}
+	if n := in.MaxNewUnverifiedTicketsPerHour; n < MinInboundUnverifiedLimit || n > MaxInboundUnverifiedLimit {
+		errs = append(errs, fmt.Errorf("%sINBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR: must be from %d to %d",
+			Prefix, MinInboundUnverifiedLimit, MaxInboundUnverifiedLimit))
+	}
+	readOK := in.ReadTimeout >= MinInboundReadTimeout && in.ReadTimeout <= MaxInboundReadTimeout
+	if !readOK {
+		errs = append(errs, fmt.Errorf("%sINBOUND__READ_TIMEOUT: must be from %s to %s",
+			Prefix, MinInboundReadTimeout, MaxInboundReadTimeout))
+	}
+	switch {
+	case in.ClaimIdle < MinInboundClaimIdle || in.ClaimIdle > MaxInboundClaimIdle:
+		errs = append(errs, fmt.Errorf("%sINBOUND__CLAIM_IDLE: must be from %s to %s",
+			Prefix, MinInboundClaimIdle, MaxInboundClaimIdle))
+	case readOK && in.ClaimIdle < 2*in.ReadTimeout:
+		errs = append(errs, fmt.Errorf("%sINBOUND__CLAIM_IDLE: must be 2 times %sINBOUND__READ_TIMEOUT or more", Prefix, Prefix))
+	}
+	if p := c.Retention.InboundLog.Period; p != 0 && p < MinInboundLogPeriod {
+		errs = append(errs, fmt.Errorf("%sRETENTION__INBOUND_LOG__PERIOD: must be %s or more", Prefix, MinInboundLogPeriod))
+	}
+	return errs
 }
 
 // validateEmail checks the config of the email client and of the reply worker.

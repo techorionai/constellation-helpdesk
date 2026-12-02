@@ -330,3 +330,85 @@ func TestU14_IssuerScheme(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// InboundU15: a bad value of the inbound config stops the start with an error
+// that names the variable. A value on the border starts.
+func TestInboundU15_Config(t *testing.T) {
+	bad := []struct{ name, value string }{
+		{"HELPDESK_INBOUND__ADDRESSES", "not an address"},
+		{"HELPDESK_INBOUND__ADDRESSES", "support@example.com,Support <support@example.com>"},
+		{"HELPDESK_INBOUND__ADDRESSES", "support@example.com,"},
+		{"HELPDESK_INBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR", "0"},
+		{"HELPDESK_INBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR", "1001"},
+		{"HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR", "0"},
+		{"HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR", "100001"},
+		{"HELPDESK_INBOUND__READ_TIMEOUT", "4s"},
+		{"HELPDESK_INBOUND__READ_TIMEOUT", "301s"},
+		{"HELPDESK_INBOUND__CLAIM_IDLE", "9s"},
+		{"HELPDESK_INBOUND__CLAIM_IDLE", "1h1m"},
+		{"HELPDESK_RETENTION__INBOUND_LOG__PERIOD", "71h"},
+	}
+	for _, tc := range bad {
+		t.Run(tc.name+"="+tc.value, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(tc.name, tc.value)
+			_, err := config.Load()
+			want := tc.name[len(config.Prefix):]
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %v, want the variable %s", err, tc.name)
+			}
+		})
+	}
+	t.Run("claim idle must be 2 times the read timeout", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HELPDESK_INBOUND__CLAIM_IDLE", "100s")
+		_, err := config.Load()
+		if err == nil || !strings.Contains(err.Error(), "HELPDESK_INBOUND__CLAIM_IDLE") {
+			t.Fatalf("error = %v, want HELPDESK_INBOUND__CLAIM_IDLE", err)
+		}
+		t.Setenv("HELPDESK_INBOUND__CLAIM_IDLE", "120s")
+		if _, err := config.Load(); err != nil {
+			t.Fatalf("a claim idle time of 2 times the read timeout must start: %v", err)
+		}
+	})
+	good := []struct{ name, value string }{
+		{"HELPDESK_INBOUND__ADDRESSES", "support@example.com, Help@Example.com"},
+		{"HELPDESK_INBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR", "1"},
+		{"HELPDESK_INBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR", "1000"},
+		{"HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR", "1"},
+		{"HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR", "100000"},
+		{"HELPDESK_INBOUND__READ_TIMEOUT", "5s"},
+		{"HELPDESK_INBOUND__READ_TIMEOUT", "5m"},
+		{"HELPDESK_RETENTION__INBOUND_LOG__PERIOD", "72h"},
+	}
+	for _, tc := range good {
+		t.Run("ok "+tc.name+"="+tc.value, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(tc.name, tc.value)
+			// A read timeout of 5 minutes needs a claim idle time of 10 minutes,
+			// which is the default.
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if tc.name == "HELPDESK_INBOUND__ADDRESSES" {
+				list, err := cfg.Inbound.AddressList()
+				if err != nil || len(list) != 2 || list[1] != "help@example.com" || !cfg.Inbound.Enabled() {
+					t.Fatalf("addresses = %v, %v", list, err)
+				}
+			}
+		})
+	}
+	t.Run("defaults", func(t *testing.T) {
+		setRequired(t)
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := cfg.Inbound
+		if in.Enabled() || in.MaxNewTicketsPerSenderPerHour != 20 || in.MaxNewUnverifiedTicketsPerHour != 200 ||
+			in.ReadTimeout != time.Minute || in.ClaimIdle != 10*time.Minute {
+			t.Fatalf("inbound defaults = %+v", in)
+		}
+	})
+}
