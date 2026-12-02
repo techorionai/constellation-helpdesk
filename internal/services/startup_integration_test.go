@@ -43,7 +43,7 @@ func TestI1_Startup(t *testing.T) {
 	if tok := agentToken(t); tok == "" {
 		t.Fatal("no token")
 	}
-	// The events catalog has the 5 types of the helpdesk.
+	// The events catalog has the 7 types of the helpdesk.
 	resp := srv.Do(t, http.MethodGet, "/v1/customers", agentToken(t), nil)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("the API answers %d after the start", resp.Status)
@@ -60,9 +60,10 @@ func TestI1_Startup(t *testing.T) {
 	want := map[string]bool{
 		"helpdesk.ticket.created": true, "helpdesk.ticket.updated": true, "helpdesk.ticket.status_changed": true,
 		"helpdesk.customer.created": true, "helpdesk.customer.updated": true,
+		"helpdesk.reply.created": true, "helpdesk.message.received": true,
 	}
 	if len(page.Items) != len(want) {
-		t.Fatalf("catalog = %+v, want 5 types", page.Items)
+		t.Fatalf("catalog = %+v, want 7 types", page.Items)
 	}
 	for _, it := range page.Items {
 		if !want[it.Type] || it.App != "helpdesk" || it.Source != "/helpdesk" {

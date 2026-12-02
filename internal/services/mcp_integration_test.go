@@ -152,6 +152,7 @@ func TestMCP_I1_ListTools(t *testing.T) {
 		"list_customers": customerRead, "get_customer": customerRead, "lookup_customer": customerRead,
 		"create_customer": customerWrite, "update_customer": customerWrite,
 		"list_tickets": ticketRead, "get_ticket": ticketRead, "create_ticket": ticketWrite, "update_ticket": ticketWrite,
+		"list_ticket_messages": ticketRead, "reply_to_ticket": ticketReply,
 	}
 	if len(list.Tools) != len(want) {
 		t.Fatalf("tools = %d, want %d", len(list.Tools), len(want))
@@ -161,7 +162,7 @@ func TestMCP_I1_ListTools(t *testing.T) {
 		if len(scopes) != 1 || scopes[0] != want[tool.Name] {
 			t.Errorf("tool %s: scopes = %v, want %s", tool.Name, scopes, want[tool.Name])
 		}
-		wantRO := !strings.HasSuffix(want[tool.Name], ":write")
+		wantRO := !strings.HasSuffix(want[tool.Name], ":write") && want[tool.Name] != ticketReply
 		if tool.Annotations == nil || tool.Annotations.ReadOnlyHint != wantRO {
 			t.Errorf("tool %s: read-only hint is wrong", tool.Name)
 		}

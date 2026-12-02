@@ -35,6 +35,7 @@ type ticket struct {
 	Description *string   `json:"description"`
 	Status      string    `json:"status"`
 	Priority    string    `json:"priority"`
+	Channel     string    `json:"channel"`
 	CustomerID  string    `json:"customerId"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
@@ -522,6 +523,8 @@ func TestTickets_I8_Migration(t *testing.T) {
 	if !exists("tickets") {
 		t.Fatal("the table tickets does not exist after the migration up")
 	}
+	// The migration 0003 has a foreign key to the tickets, so it goes first.
+	run("0003_ticket_messages.down.sql")
 	run("0002_tickets.down.sql")
 	if exists("tickets") || !exists("customers") {
 		t.Fatal("the down migration must drop tickets and keep customers")
@@ -530,8 +533,9 @@ func TestTickets_I8_Migration(t *testing.T) {
 		t.Fatalf("customers = %d, want 1", n)
 	}
 	run("0002_tickets.up.sql")
-	if !exists("tickets") {
-		t.Fatal("the table tickets does not exist after the migration up again")
+	run("0003_ticket_messages.up.sql")
+	if !exists("tickets") || !exists("ticket_messages") {
+		t.Fatal("the tables tickets and ticket_messages do not exist after the migration up again")
 	}
 }
 

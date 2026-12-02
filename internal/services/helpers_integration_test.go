@@ -47,6 +47,7 @@ const (
 	customerWrite = "helpdesk:customer:write"
 	ticketRead    = "helpdesk:ticket:read"
 	ticketWrite   = "helpdesk:ticket:write"
+	ticketReply   = "helpdesk:ticket:reply"
 )
 
 // Action keys of the audit entries.
@@ -64,10 +65,10 @@ func started(t *testing.T, opts ...testserver.Option) *testserver.Server {
 }
 
 // agentToken is a token of the client agent-svc, which has the role
-// helpdesk:support_agent, with all 4 scopes.
+// helpdesk:support_agent, with all 5 scopes.
 func agentToken(t *testing.T) string {
 	t.Helper()
-	return env.Token(t, "agent-svc", "helpdesk", customerRead, customerWrite, ticketRead, ticketWrite)
+	return env.Token(t, "agent-svc", "helpdesk", customerRead, customerWrite, ticketRead, ticketWrite, ticketReply)
 }
 
 // viewerToken is a token of the client viewer-svc, which has the role

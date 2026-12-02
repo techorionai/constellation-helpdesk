@@ -270,6 +270,11 @@ export async function startStack(helpdeskImage) {
         HELPDESK_AUTH__INTROSPECT__ALLOW_INSECURE_HTTP: 'true',
         HELPDESK_EVENTS__URL: 'http://events:8080',
         HELPDESK_EVENTS__ALLOW_INSECURE_HTTP: 'true',
+        // The browser test sends no reply. The service needs the address of the
+        // email service and the sender to start.
+        HELPDESK_EMAIL__URL: 'http://email:8080',
+        HELPDESK_EMAIL__ALLOW_INSECURE_HTTP: 'true',
+        HELPDESK_EMAIL__FROM: 'support@example.test',
         HELPDESK_PUBLIC_BASE_URL: `http://localhost:${helpdeskPort}`,
       })
       .withExposedPorts({ container: 8080, host: helpdeskPort }, 9090)

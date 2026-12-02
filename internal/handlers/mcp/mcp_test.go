@@ -460,3 +460,33 @@ func TestHooksWriteOnlyForWriteTools(t *testing.T) {
 		t.Fatalf("entries with no principal: %+v", got)
 	}
 }
+
+// U14: the tools of the messages are in the tool list with their scopes. The
+// list tool names the text of a customer message as untrusted input.
+func TestU14_MessageTools(t *testing.T) {
+	list, ok := defByName(ToolListMessages)
+	if !ok || list.Operation != "TicketMessages_list" || len(list.Scopes) != 1 || list.Scopes[0] != "helpdesk:ticket:read" || list.write() {
+		t.Fatalf("list_ticket_messages = %+v", list)
+	}
+	if !strings.Contains(list.Description, "untrusted input") {
+		t.Errorf("the description of list_ticket_messages = %q", list.Description)
+	}
+	reply, ok := defByName(ToolReplyToTicket)
+	if !ok || reply.Operation != "TicketMessages_reply" || len(reply.Scopes) != 1 || reply.Scopes[0] != "helpdesk:ticket:reply" ||
+		!reply.write() || reply.IDProp != "ticketId" || reply.TargetType != "ticket" {
+		t.Fatalf("reply_to_ticket = %+v", reply)
+	}
+	ops, err := loadOperations(openapi.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := ops["TicketMessages_reply"].Input.Properties
+	for _, name := range []string{"ticketId", "text", "idempotencyKey"} {
+		if props[name] == nil {
+			t.Errorf("reply_to_ticket has no property %s", name)
+		}
+	}
+	if _, has := props["Idempotency-Key"]; has {
+		t.Error("reply_to_ticket has the header name as a property")
+	}
+}
