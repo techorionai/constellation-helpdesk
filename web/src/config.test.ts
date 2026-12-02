@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from './config';
+import { SCOPES, loadConfig } from './config';
 
 function respond(body: unknown, status = 200): typeof fetch {
   return async () =>
@@ -23,5 +23,18 @@ describe('loadConfig', () => {
 
   it('U16 throws for a body with no issuer', async () => {
     await expect(loadConfig(respond({ clientId: 'helpdesk-ui' }))).rejects.toThrow();
+  });
+});
+
+describe('SCOPES', () => {
+  // R-U14
+  it('R-U14 has the 5 permission keys', () => {
+    expect(SCOPES).toEqual([
+      'helpdesk:ticket:read',
+      'helpdesk:ticket:write',
+      'helpdesk:customer:read',
+      'helpdesk:customer:write',
+      'helpdesk:ticket:reply',
+    ]);
   });
 });

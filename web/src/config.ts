@@ -6,12 +6,13 @@ export interface AppConfig {
   clientId: string;
 }
 
-/** The 4 permission keys that the UI requests. Identity gives the intersection with the user. */
+/** The 5 permission keys that the UI requests. Identity gives the intersection with the user. */
 export const SCOPES = [
   'helpdesk:ticket:read',
   'helpdesk:ticket:write',
   'helpdesk:customer:read',
   'helpdesk:customer:write',
+  'helpdesk:ticket:reply',
 ];
 
 /** Get /config.json. It throws an Error if the request or the body is not good. */
