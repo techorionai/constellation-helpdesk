@@ -12,13 +12,13 @@ import (
 )
 
 // U10: the embedded manifest and the embedded event type registration load
-// with the checks of platform-go. The registration has 5 event types.
+// with the checks of platform-go. The registration has 7 event types.
 func TestU10_EmbeddedFiles(t *testing.T) {
 	perms, err := manifest.Load(openapi.Files, openapi.HelpdeskManifestPath)
 	if err != nil {
 		t.Fatalf("manifest.Load: %v", err)
 	}
-	if perms.App != "helpdesk" || len(perms.Permissions) != 4 || len(perms.DefaultRoles) != 2 {
+	if perms.App != "helpdesk" || len(perms.Permissions) != 5 || len(perms.DefaultRoles) != 2 {
 		t.Fatalf("manifest = %+v", perms)
 	}
 
@@ -26,7 +26,7 @@ func TestU10_EmbeddedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("eventtypes.Load: %v", err)
 	}
-	if reg.App != "helpdesk" || reg.Source != "/helpdesk" || len(reg.EventTypes) != 5 {
+	if reg.App != "helpdesk" || reg.Source != "/helpdesk" || len(reg.EventTypes) != 7 {
 		t.Fatalf("registration: app = %q, source = %q, types = %v", reg.App, reg.Source, reg.Types())
 	}
 }
@@ -40,5 +40,9 @@ func TestContractsVersion(t *testing.T) {
 	v := strings.TrimSpace(string(raw))
 	if !strings.HasPrefix(v, "v") || strings.Count(v, ".") != 2 {
 		t.Fatalf("CONTRACTS_VERSION = %q", v)
+	}
+	// U1: the copies are the files of the release v0.19.0.
+	if v != "v0.19.0" {
+		t.Fatalf("CONTRACTS_VERSION = %q, want v0.19.0", v)
 	}
 }

@@ -54,15 +54,16 @@ func customerUnknown(err error) bool {
 // Unavailable tells whether err means that the store cannot serve requests.
 func (r *Tickets) Unavailable(err error) bool { return unavailable(err) }
 
-const ticketColumns = `id, number, subject, description, status, priority, customer_id, created_at, updated_at`
+const ticketColumns = `id, number, subject, description, status, priority, channel, customer_id, created_at, updated_at`
 
 func scanTicket(row pgx.Row) (domain.Ticket, error) {
 	var t domain.Ticket
-	var status, priority string
-	if err := row.Scan(&t.ID, &t.Number, &t.Subject, &t.Description, &status, &priority, &t.CustomerID, &t.CreatedAt, &t.UpdatedAt); err != nil {
+	var status, priority, channel string
+	if err := row.Scan(&t.ID, &t.Number, &t.Subject, &t.Description, &status, &priority, &channel, &t.CustomerID, &t.CreatedAt, &t.UpdatedAt); err != nil {
 		return domain.Ticket{}, err
 	}
 	t.Status, t.Priority = domain.TicketStatus(status), domain.TicketPriority(priority)
+	t.Channel = domain.TicketChannel(channel)
 	t.CreatedAt, t.UpdatedAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC()
 	return t, nil
 }
@@ -72,10 +73,10 @@ func scanTicket(row pgx.Row) (domain.Ticket, error) {
 func (r *Tickets) Insert(ctx context.Context, t domain.Ticket) (int64, error) {
 	var number int64
 	err := clientpg.Conn(ctx, r.pool).QueryRow(ctx, `
-		INSERT INTO tickets (id, subject, description, status, priority, customer_id, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO tickets (id, subject, description, status, priority, channel, customer_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING number`,
-		t.ID, t.Subject, t.Description, string(t.Status), string(t.Priority), t.CustomerID, t.CreatedAt, t.UpdatedAt).Scan(&number)
+		t.ID, t.Subject, t.Description, string(t.Status), string(t.Priority), string(channelOrDefault(t.Channel)), t.CustomerID, t.CreatedAt, t.UpdatedAt).Scan(&number)
 	switch {
 	case err == nil:
 		return number, nil
@@ -170,4 +171,13 @@ func ticketResult(t domain.Ticket, err error, op string) (domain.Ticket, error) 
 	default:
 		return domain.Ticket{}, wrapTicket(op, err)
 	}
+}
+
+// channelOrDefault returns the channel of a ticket, or api for a ticket that has
+// no channel.
+func channelOrDefault(c domain.TicketChannel) domain.TicketChannel {
+	if c == "" {
+		return domain.ChannelAPI
+	}
+	return c
 }

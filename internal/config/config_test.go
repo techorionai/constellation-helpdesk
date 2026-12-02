@@ -23,6 +23,60 @@ func setRequired(t *testing.T) {
 	t.Setenv("HELPDESK_IDENTITY__URL", "https://id.example.com")
 	t.Setenv("HELPDESK_EVENTS__URL", "https://events.example.com")
 	t.Setenv("HELPDESK_PUBLIC_BASE_URL", "https://helpdesk.example.com")
+	t.Setenv("HELPDESK_EMAIL__URL", "https://email.example.com")
+	t.Setenv("HELPDESK_EMAIL__FROM", "support@example.com")
+}
+
+// U15: a bad value of the email client or of the reply worker stops the start
+// with an error that names the variable.
+func TestU15_EmailAndRepliesConfig(t *testing.T) {
+	cases := []struct{ name, value string }{
+		{"HELPDESK_EMAIL__URL", ""},
+		{"HELPDESK_EMAIL__FROM", ""},
+		{"HELPDESK_EMAIL__FROM", "not an address"},
+		{"HELPDESK_EMAIL__FROM", "Support <support@example.com>"},
+		{"HELPDESK_EMAIL__FROM_NAME", "Line\nFeed"},
+		{"HELPDESK_EMAIL__FROM_NAME", strings.Repeat("a", 101)},
+		{"HELPDESK_EMAIL__TIMEOUT", "500ms"},
+		{"HELPDESK_REPLIES__POLL_INTERVAL", "50ms"},
+		{"HELPDESK_REPLIES__POLL_INTERVAL", "2m"},
+		{"HELPDESK_REPLIES__MAX_AGE", "5m"},
+		{"HELPDESK_REPLIES__MAX_AGE", "25h"},
+		{"HELPDESK_REPLIES__LEASE", "20s"},
+		{"HELPDESK_REPLIES__BATCH_SIZE", "0"},
+		{"HELPDESK_REPLIES__BATCH_SIZE", "101"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name+"="+tc.value, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(tc.name, tc.value)
+			_, err := config.Load()
+			want := tc.name[len(config.Prefix):]
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %v, want the variable %s", err, tc.name)
+			}
+		})
+	}
+	t.Run("lease must be larger than the email timeout", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HELPDESK_EMAIL__TIMEOUT", "45s")
+		t.Setenv("HELPDESK_REPLIES__LEASE", "40s")
+		_, err := config.Load()
+		if err == nil || !strings.Contains(err.Error(), "REPLIES__LEASE") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	t.Run("defaults", func(t *testing.T) {
+		setRequired(t)
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Email.FromName != "Support" || cfg.Email.Timeout != 10*time.Second || cfg.Replies.PollInterval != 2*time.Second ||
+			cfg.Replies.MaxAge != 2*time.Hour || cfg.Replies.Lease != 60*time.Second || cfg.Replies.BatchSize != 10 {
+			t.Fatalf("defaults = %+v %+v", cfg.Email, cfg.Replies)
+		}
+	})
 }
 
 // U6: a bad value gives an error that names the variable. The audiences are

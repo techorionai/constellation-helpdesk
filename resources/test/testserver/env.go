@@ -77,7 +77,9 @@ type Client struct {
 // register its event types. The other clients call the API of the service.
 var clientSpecs = []Client{
 	{ID: "events", App: "events"},
-	{ID: "helpdesk", App: "helpdesk", Roles: []string{"events:producer"}},
+	{ID: "email", App: "email", Roles: []string{"events:producer"}},
+	{ID: "helpdesk", App: "helpdesk", Roles: []string{"events:producer", "email:sender"}},
+	{ID: "admin-svc", App: "admin", Roles: []string{"email:admin"}},
 	{ID: "agent-svc", App: "agent", Roles: []string{"helpdesk:support_agent"}},
 	{ID: "viewer-svc", App: "viewer", Roles: []string{"helpdesk:viewer"}},
 	{ID: "reader-svc", App: "reader", Roles: []string{"events:reader"}},
@@ -87,12 +89,18 @@ var clientSpecs = []Client{
 // Env holds the containers and the identity fixture. Many servers can share one
 // Env.
 type Env struct {
-	Network   *testcontainers.DockerNetwork
-	PG        *tcpostgres.PostgresContainer
-	VK        *tcvalkey.ValkeyContainer
-	Identity  testcontainers.Container
-	Events    testcontainers.Container
-	IssuerURL string
+	Network  *testcontainers.DockerNetwork
+	PG       *tcpostgres.PostgresContainer
+	VK       *tcvalkey.ValkeyContainer
+	Identity testcontainers.Container
+	Events   testcontainers.Container
+	// Email and Mailpit are the email service and its SMTP test server.
+	Email   testcontainers.Container
+	Mailpit testcontainers.Container
+	// EmailURL and MailpitURL are the URLs for the test process.
+	EmailURL   string
+	MailpitURL string
+	IssuerURL  string
 	// EventsURL is the URL of the events container for the test process.
 	EventsURL string
 	// EventsAddr is the host and port of the events container.
@@ -103,6 +111,8 @@ type Env struct {
 	mu      sync.Mutex
 	sources map[string]*clientcred.Source
 	dbSeq   int
+	// senderRules keeps the addresses that have a sender rule.
+	senderRules map[string]bool
 }
 
 var clientsTemplate = template.Must(template.New("clients").Parse(`clients:
@@ -171,6 +181,8 @@ func NewEnv(ctx context.Context) (_ *Env, err error) {
 		`CREATE DATABASE identity OWNER identity`,
 		`CREATE ROLE events LOGIN PASSWORD 'evpass'`,
 		`CREATE DATABASE events OWNER events`,
+		`CREATE ROLE email LOGIN PASSWORD 'empass'`,
+		`CREATE DATABASE email OWNER email`,
 		`CREATE ROLE helpdesk LOGIN PASSWORD 'hdpass'`,
 	} {
 		if _, err := e.pgAdmin.Exec(ctx, sql); err != nil {
@@ -247,6 +259,9 @@ func NewEnv(ctx context.Context) (_ *Env, err error) {
 	if err := e.startEvents(ctx); err != nil {
 		return nil, err
 	}
+	if err := e.startMail(ctx); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -303,6 +318,12 @@ func (e *Env) startEvents(ctx context.Context) error {
 func (e *Env) Close() {
 	if e.pgAdmin != nil {
 		e.pgAdmin.Close()
+	}
+	if e.Email != nil {
+		_ = testcontainers.TerminateContainer(e.Email)
+	}
+	if e.Mailpit != nil {
+		_ = testcontainers.TerminateContainer(e.Mailpit)
 	}
 	if e.Events != nil {
 		_ = testcontainers.TerminateContainer(e.Events)
@@ -438,6 +459,9 @@ func (e *Env) ContainerEnv(t testing.TB) map[string]string {
 		"HELPDESK_IDENTITY__ALLOW_INSECURE_HTTP":         "true",
 		"HELPDESK_EVENTS__URL":                           "http://events:8080",
 		"HELPDESK_EVENTS__ALLOW_INSECURE_HTTP":           "true",
+		"HELPDESK_EMAIL__URL":                            "http://email:8080",
+		"HELPDESK_EMAIL__ALLOW_INSECURE_HTTP":            "true",
+		"HELPDESK_EMAIL__FROM":                           HelpdeskFrom,
 		"HELPDESK_PUBLIC_BASE_URL":                       TestPublicBaseURL,
 	}
 }

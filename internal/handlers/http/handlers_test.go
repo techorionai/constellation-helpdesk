@@ -34,15 +34,17 @@ func TestU5_ScopeTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"GET /v1/customers":                "helpdesk:customer:read",
-		"POST /v1/customers":               "helpdesk:customer:write",
-		"GET /v1/customers/{customerId}":   "helpdesk:customer:read",
-		"PATCH /v1/customers/{customerId}": "helpdesk:customer:write",
-		"POST /v1/customers:lookup":        "helpdesk:customer:read",
-		"GET /v1/tickets":                  "helpdesk:ticket:read",
-		"POST /v1/tickets":                 "helpdesk:ticket:write",
-		"GET /v1/tickets/{ticketId}":       "helpdesk:ticket:read",
-		"PATCH /v1/tickets/{ticketId}":     "helpdesk:ticket:write",
+		"GET /v1/customers":                   "helpdesk:customer:read",
+		"POST /v1/customers":                  "helpdesk:customer:write",
+		"GET /v1/customers/{customerId}":      "helpdesk:customer:read",
+		"PATCH /v1/customers/{customerId}":    "helpdesk:customer:write",
+		"POST /v1/customers:lookup":           "helpdesk:customer:read",
+		"GET /v1/tickets":                     "helpdesk:ticket:read",
+		"POST /v1/tickets":                    "helpdesk:ticket:write",
+		"GET /v1/tickets/{ticketId}":          "helpdesk:ticket:read",
+		"PATCH /v1/tickets/{ticketId}":        "helpdesk:ticket:write",
+		"GET /v1/tickets/{ticketId}/messages": "helpdesk:ticket:read",
+		"POST /v1/tickets/{ticketId}/replies": "helpdesk:ticket:reply",
 	}
 	if len(table) != len(want) {
 		t.Fatalf("the table has %d routes, want %d: %v", len(table), len(want), table)
@@ -74,14 +76,16 @@ func TestU5_ScopeTable(t *testing.T) {
 func TestU13_RouteClass(t *testing.T) {
 	table := mustTable(t)
 	for pattern, want := range map[string]httpapi.RouteClass{
-		"POST /v1/customers:lookup":        httpapi.ClassRead,
-		"GET /v1/customers/{customerId}":   httpapi.ClassRead,
-		"GET /v1/customers":                httpapi.ClassRead,
-		"POST /v1/customers":               httpapi.ClassWrite,
-		"PATCH /v1/customers/{customerId}": httpapi.ClassWrite,
-		"POST /v1/tickets":                 httpapi.ClassWrite,
-		"PATCH /v1/tickets/{ticketId}":     httpapi.ClassWrite,
-		"GET /v1/tickets":                  httpapi.ClassRead,
+		"POST /v1/customers:lookup":           httpapi.ClassRead,
+		"GET /v1/customers/{customerId}":      httpapi.ClassRead,
+		"GET /v1/customers":                   httpapi.ClassRead,
+		"POST /v1/customers":                  httpapi.ClassWrite,
+		"PATCH /v1/customers/{customerId}":    httpapi.ClassWrite,
+		"POST /v1/tickets":                    httpapi.ClassWrite,
+		"PATCH /v1/tickets/{ticketId}":        httpapi.ClassWrite,
+		"GET /v1/tickets":                     httpapi.ClassRead,
+		"GET /v1/tickets/{ticketId}/messages": httpapi.ClassRead,
+		"POST /v1/tickets/{ticketId}/replies": httpapi.ClassWrite,
 	} {
 		scopes, ok := table[pattern]
 		if !ok {
@@ -100,14 +104,18 @@ func TestU13_RouteClass(t *testing.T) {
 	for k, v := range table {
 		broken[k] = v
 	}
-	broken["POST /v1/things"] = []string{"helpdesk:thing:write"}
+	broken["POST /v1/things"] = []string{"helpdesk:ticket:write"}
+	// U13: a route of the scope helpdesk:ticket:reply with no audit data is an
+	// error. The scope does not end with ":write", so the write scope list gives
+	// the class.
+	broken["POST /v1/tickets/{ticketId}/forward"] = []string{"helpdesk:ticket:reply"}
 	broken["POST /v1/customers:lookup"] = []string{"helpdesk:customer:write"}
 	delete(broken, "POST /v1/tickets")
 	err := httpapi.CheckAuditRoutes(broken)
 	if err == nil {
 		t.Fatal("a table with a write route that has no audit data must fail")
 	}
-	for _, want := range []string{"POST /v1/things", "POST /v1/tickets", "POST /v1/customers:lookup"} {
+	for _, want := range []string{"POST /v1/things", "POST /v1/tickets", "POST /v1/customers:lookup", "POST /v1/tickets/{ticketId}/forward"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not name %q: %v", want, err)
 		}

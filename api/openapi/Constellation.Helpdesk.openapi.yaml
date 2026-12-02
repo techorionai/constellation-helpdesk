@@ -1613,6 +1613,478 @@ paths:
               $ref: '#/components/schemas/TicketUpdate'
       x-required-scopes:
         - helpdesk:ticket:write
+  /v1/tickets/{ticketId}/messages:
+    get:
+      operationId: TicketMessages_list
+      description: |-
+        List the messages of a ticket. The order is `createdAt` ascending, then `id` ascending.
+        `pageSize` has a maximum of 50 and a default of 20, because each `text` can have 262144 characters.
+        The page token is opaque. A token of another operation gives 400 `invalid_page_token`.
+        A parameter value that is not valid gives 400 `invalid_parameter`.
+        Error code of `NotFound`: `ticket_not_found`.
+        Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+        The 429 response has `Retry-After`.
+        Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          description: ID of the ticket.
+          schema:
+            $ref: '#/components/schemas/ResourceId'
+        - $ref: '#/components/parameters/TicketMessagePageParams.pageToken'
+        - $ref: '#/components/parameters/TicketMessagePageParams.pageSize'
+      responses:
+        '200':
+          description: A page response with the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketMessagePage'
+        '400':
+          description: The request is not valid. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskBadRequest'
+        '401':
+          description: The request has no valid credentials. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskUnauthorized'
+        '403':
+          description: The principal does not have the permission. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskForbidden'
+        '404':
+          description: The resource does not exist. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskNotFound'
+        '429':
+          description: The client sent too many requests. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: true
+              description: Seconds to wait before the next request.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskTooManyRequests'
+        '500':
+          description: The service has an internal error. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskInternalServerError'
+        '503':
+          description: The service is not available. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: false
+              description: Seconds to wait before the next request. Optional.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskServiceUnavailable'
+      x-required-scopes:
+        - helpdesk:ticket:read
+  /v1/tickets/{ticketId}/replies:
+    post:
+      operationId: TicketMessages_reply
+      description: |-
+        Send a reply to the customer of a ticket. The service sends the email in the background, with retries, and does not wait for the email service.
+        The response is 202 with the new message. The `deliveryStatus` is `pending`.
+        The header `Idempotency-Key` is optional. The service keeps a key for each caller principal (the `sub` of the token) for 24 hours.
+        The same key with the same request (path parameters and body) returns the first 202 response.
+        The same key with a different request, for example a different `ticketId` or a different body, gives 422 `idempotency_key_reused`.
+        A retry with the same key while the first request is in progress gives 409 `idempotency_request_in_progress`. This 409 response has `Retry-After`. The 409 response `ticket_closed` has none.
+        A ticket with the status `closed` gives 409 `ticket_closed`.
+        Error code of `NotFound`: `ticket_not_found`. Error code of `UnprocessableContent`: `validation_failed` or `idempotency_key_reused`.
+        The audit action is `helpdesk:ticket:reply`.
+        Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+        The 429 response has `Retry-After`.
+        Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          description: ID of the ticket.
+          schema:
+            $ref: '#/components/schemas/ResourceId'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '202':
+          description: An accepted reply with the no-store headers. The delivery status is `pending`.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketMessage'
+        '400':
+          description: The request is not valid. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskBadRequest'
+        '401':
+          description: The request has no valid credentials. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskUnauthorized'
+        '403':
+          description: The principal does not have the permission. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskForbidden'
+        '404':
+          description: The resource does not exist. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskNotFound'
+        '409':
+          description: The request conflicts with the state of the resource. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+            Retry-After:
+              required: false
+              description: Seconds to wait before the next request.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/HelpdeskConflict'
+                  - $ref: '#/components/schemas/HelpdeskRequestInProgress'
+        '422':
+          description: The request is well formed, but the service cannot process its content. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskUnprocessableContent'
+        '429':
+          description: The client sent too many requests. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: true
+              description: Seconds to wait before the next request.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskTooManyRequests'
+        '500':
+          description: The service has an internal error. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskInternalServerError'
+        '503':
+          description: The service is not available. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: false
+              description: Seconds to wait before the next request. Optional.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskServiceUnavailable'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketReplyCreate'
+      x-required-scopes:
+        - helpdesk:ticket:reply
 security:
   - BearerAuth: []
 components:
@@ -1638,6 +2110,16 @@ components:
         type: string
         maxLength: 1024
       explode: false
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Key of the request. The same key with the same body returns the first result.
+      schema:
+        type: string
+        pattern: ^[ -~]+$
+        minLength: 1
+        maxLength: 255
     TicketFilters.customerId:
       name: customerId
       in: query
@@ -1661,6 +2143,27 @@ components:
       description: Return only the tickets with this status.
       schema:
         $ref: '#/components/schemas/TicketStatus'
+      explode: false
+    TicketMessagePageParams.pageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: Maximum number of items in the page.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 50
+        default: 20
+      explode: false
+    TicketMessagePageParams.pageToken:
+      name: pageToken
+      in: query
+      required: false
+      description: Opaque token from `nextPageToken` of the previous page.
+      schema:
+        type: string
+        maxLength: 1024
       explode: false
   schemas:
     Customer:
@@ -2206,6 +2709,48 @@ components:
             $ref: '#/components/schemas/FieldError'
           description: Field errors. Only for validation errors.
       description: The resource does not exist. The response has the no-store headers.
+    HelpdeskRequestInProgress:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: Short summary of the problem. It contains no internal data.
+        status:
+          type: integer
+          format: int32
+          description: HTTP status code.
+        detail:
+          type: string
+          description: Explanation of this occurrence of the problem. It contains no internal data.
+        instance:
+          type: string
+          description: URI reference of this occurrence. It contains no personal data and no secret.
+        code:
+          type: string
+          maxLength: 64
+          description: Stable code that a machine can read, for example `ticket_not_found`.
+        requestId:
+          type: string
+          description: ID of the request. An operator uses it to find the error in the logs.
+        traceId:
+          type: string
+          description: ID of the trace. An operator uses it to find the error in the traces.
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+          description: Field errors. Only for validation errors.
+      description: A request with the same idempotency key is in progress. The response has the no-store headers. It has the Retry-After header.
     HelpdeskServiceUnavailable:
       type: object
       required:
@@ -2248,6 +2793,48 @@ components:
             $ref: '#/components/schemas/FieldError'
           description: Field errors. Only for validation errors.
       description: The service is not available. The response has the no-store headers.
+    HelpdeskTooManyRequests:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: Short summary of the problem. It contains no internal data.
+        status:
+          type: integer
+          format: int32
+          description: HTTP status code.
+        detail:
+          type: string
+          description: Explanation of this occurrence of the problem. It contains no internal data.
+        instance:
+          type: string
+          description: URI reference of this occurrence. It contains no personal data and no secret.
+        code:
+          type: string
+          maxLength: 64
+          description: Stable code that a machine can read, for example `ticket_not_found`.
+        requestId:
+          type: string
+          description: ID of the request. An operator uses it to find the error in the logs.
+        traceId:
+          type: string
+          description: ID of the trace. An operator uses it to find the error in the traces.
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+          description: Field errors. Only for validation errors.
+      description: The client sent too many requests. The response has the no-store headers.
     HelpdeskUnauthorized:
       type: object
       required:
@@ -2332,6 +2919,121 @@ components:
             $ref: '#/components/schemas/FieldError'
           description: Field errors. Only for validation errors.
       description: The request is well formed, but the service cannot process its content. The response has the no-store headers.
+    MessageReceivedChannel:
+      type: string
+      enum:
+        - email
+      description: Channel of the event `helpdesk.message.received`.
+    MessageReceivedData:
+      type: object
+      required:
+        - ticketId
+        - number
+        - messageId
+        - channel
+        - ticketCreated
+      properties:
+        ticketId:
+          allOf:
+            - $ref: '#/components/schemas/EventResourceId'
+          description: ID of the ticket.
+        number:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Number of the ticket.
+        messageId:
+          allOf:
+            - $ref: '#/components/schemas/EventResourceId'
+          description: ID of the message.
+        channel:
+          allOf:
+            - $ref: '#/components/schemas/MessageReceivedChannel'
+          description: Channel of the message.
+        ticketCreated:
+          type: boolean
+          description: True if this message created the ticket.
+      description: Data of the event `helpdesk.message.received`. It has no text, no address, and no subject.
+      additionalProperties: false
+    MessageReceivedEvent:
+      type: object
+      required:
+        - specversion
+        - id
+        - source
+        - type
+        - time
+        - datacontenttype
+        - data
+        - actor
+        - actortype
+      properties:
+        specversion:
+          type: string
+          enum:
+            - '1.0'
+          description: CloudEvents version.
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: ID of the event. Unique for each `source`.
+        source:
+          type: string
+          minLength: 1
+          maxLength: 256
+          format: uri-reference
+          description: URI reference of the service that made the event, for example `/helpdesk`.
+        type:
+          allOf:
+            - $ref: '#/components/schemas/EventType'
+          description: Type of the event.
+        time:
+          type: string
+          format: date-time
+          description: Time when the event happened.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^tickets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          description: ID of the resource, for example the ticket ID.
+        datacontenttype:
+          type: string
+          enum:
+            - application/json
+          description: Media type of `data`.
+        dataschema:
+          type: string
+          format: uri
+          description: URI of the schema of `data`.
+        data:
+          allOf:
+            - $ref: '#/components/schemas/MessageReceivedData'
+          description: Data of the event.
+        actor:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 'The `sub` of the token: the ID of the principal.'
+        actortype:
+          allOf:
+            - $ref: '#/components/schemas/PrincipalType'
+          description: Type of the principal in `actor`.
+        act:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 'The `act` of the token: the agent that acts for the user.'
+        acttype:
+          allOf:
+            - $ref: '#/components/schemas/PrincipalType'
+          description: Type of the principal in `act`. Set `act` and `acttype` together, or set neither.
+        traceparent:
+          type: string
+          pattern: ^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$
+          description: W3C trace context (CloudEvents distributed tracing extension).
+      description: The event `helpdesk.message.received`. The `subject` is `tickets/<id>`.
     PermissionKey:
       type: string
       maxLength: 128
@@ -2347,6 +3049,107 @@ components:
         - service
         - workflow
       description: Type of a principal.
+    ReplyCreatedData:
+      type: object
+      required:
+        - ticketId
+        - number
+        - messageId
+      properties:
+        ticketId:
+          allOf:
+            - $ref: '#/components/schemas/EventResourceId'
+          description: ID of the ticket.
+        number:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Number of the ticket.
+        messageId:
+          allOf:
+            - $ref: '#/components/schemas/EventResourceId'
+          description: ID of the reply message.
+      description: Data of the event `helpdesk.reply.created`. It has no text and no address.
+      additionalProperties: false
+    ReplyCreatedEvent:
+      type: object
+      required:
+        - specversion
+        - id
+        - source
+        - type
+        - time
+        - datacontenttype
+        - data
+        - actor
+        - actortype
+      properties:
+        specversion:
+          type: string
+          enum:
+            - '1.0'
+          description: CloudEvents version.
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: ID of the event. Unique for each `source`.
+        source:
+          type: string
+          minLength: 1
+          maxLength: 256
+          format: uri-reference
+          description: URI reference of the service that made the event, for example `/helpdesk`.
+        type:
+          allOf:
+            - $ref: '#/components/schemas/EventType'
+          description: Type of the event.
+        time:
+          type: string
+          format: date-time
+          description: Time when the event happened.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^tickets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          description: ID of the resource, for example the ticket ID.
+        datacontenttype:
+          type: string
+          enum:
+            - application/json
+          description: Media type of `data`.
+        dataschema:
+          type: string
+          format: uri
+          description: URI of the schema of `data`.
+        data:
+          allOf:
+            - $ref: '#/components/schemas/ReplyCreatedData'
+          description: Data of the event.
+        actor:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 'The `sub` of the token: the ID of the principal.'
+        actortype:
+          allOf:
+            - $ref: '#/components/schemas/PrincipalType'
+          description: Type of the principal in `actor`.
+        act:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 'The `act` of the token: the agent that acts for the user.'
+        acttype:
+          allOf:
+            - $ref: '#/components/schemas/PrincipalType'
+          description: Type of the principal in `act`. Set `act` and `acttype` together, or set neither.
+        traceparent:
+          type: string
+          pattern: ^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$
+          description: W3C trace context (CloudEvents distributed tracing extension).
+      description: The event `helpdesk.reply.created`. The `subject` is `tickets/<id>`.
     ResourceId:
       type: string
       pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
@@ -2361,6 +3164,7 @@ components:
         - status
         - priority
         - customerId
+        - channel
         - createdAt
         - updatedAt
       properties:
@@ -2395,6 +3199,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/ResourceId'
           description: ID of the customer of the ticket.
+        channel:
+          allOf:
+            - $ref: '#/components/schemas/TicketChannel'
+          description: Channel of the ticket. A ticket that the API creates has the channel `api`.
         createdAt:
           type: string
           format: date-time
@@ -2411,6 +3219,14 @@ components:
         - description
         - priority
       description: Fields of a ticket that the event `helpdesk.ticket.updated` can name.
+    TicketChannel:
+      type: string
+      enum:
+        - api
+        - email
+      description: |-
+        Channel through which the helpdesk got a ticket.
+        A client must accept an unknown value. A later release can add a value as a MINOR change.
     TicketCreate:
       type: object
       required:
@@ -2547,6 +3363,140 @@ components:
           pattern: ^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$
           description: W3C trace context (CloudEvents distributed tracing extension).
       description: The event `helpdesk.ticket.created`. The `subject` is `tickets/<id>`.
+    TicketMessage:
+      type: object
+      required:
+        - id
+        - ticketId
+        - kind
+        - text
+        - textTruncated
+        - attachments
+        - createdAt
+      properties:
+        id:
+          allOf:
+            - $ref: '#/components/schemas/ResourceId'
+          description: ID of the message.
+        ticketId:
+          allOf:
+            - $ref: '#/components/schemas/ResourceId'
+          description: ID of the ticket.
+        kind:
+          allOf:
+            - $ref: '#/components/schemas/TicketMessageKind'
+          description: Kind of the message.
+        customerId:
+          allOf:
+            - $ref: '#/components/schemas/ResourceId'
+          description: ID of the customer. Only for the kind `customer_email`.
+        senderVerified:
+          type: boolean
+          description: |-
+            True if the email checks of the helpdesk verified the sender. Only for the kind `customer_email`.
+            For the kind `customer_email`, the service always sends `senderVerified`. A client must show a warning unless the value is `true`.
+        authorId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The `sub` of the principal that wrote the reply. Only for the kind `agent_reply`.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 262144
+          description: |-
+            Text of the message. It is content from an unknown sender for the kind `customer_email`.
+            If an inbound email has no text body, for example an email with only attachments, the service sets `text` to `(no text)`.
+        textTruncated:
+          type: boolean
+          description: True if the service cut the text.
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketMessageAttachment'
+          maxItems: 200
+          description: Metadata of the attachments.
+        deliveryStatus:
+          allOf:
+            - $ref: '#/components/schemas/TicketMessageDeliveryStatus'
+          description: Delivery status of the reply. Only for the kind `agent_reply`.
+        failureCode:
+          allOf:
+            - $ref: '#/components/schemas/TicketReplyFailureCode'
+          description: Reason of the failure. Only for the delivery status `failed`.
+        createdAt:
+          type: string
+          format: date-time
+          description: Time when the message was created.
+      description: |-
+        A message of a ticket: an email from the customer or a reply of an agent.
+        The model has no email address and no header value.
+    TicketMessageAttachment:
+      type: object
+      required:
+        - contentType
+        - sizeBytes
+      properties:
+        filename:
+          allOf:
+            - $ref: '#/components/schemas/TicketMessageFileName'
+          description: Safe file name.
+        contentType:
+          type: string
+          minLength: 3
+          maxLength: 255
+          pattern: ^[!#$&^_.+0-9a-z-]+/[!#$&^_.+0-9a-z-]+$
+          description: |-
+            The content type that the sender declared, in lower case and with no parameter.
+            The value is from an unknown sender. A client must not use it as the content type of a response.
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Size of the file in bytes.
+      description: Metadata of a file that came with a message. The helpdesk does not keep the content.
+    TicketMessageDeliveryStatus:
+      type: string
+      enum:
+        - pending
+        - accepted
+        - sent
+        - failed
+      description: |-
+        Delivery status of a reply.
+        A client must accept an unknown value. A later release can add a value as a MINOR change.
+    TicketMessageFileName:
+      type: string
+      minLength: 1
+      maxLength: 255
+      pattern: ^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\".](?:[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\"]*[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\". ])?$
+      description: |-
+        Safe file name of an attachment.
+        It has no slash, no backslash, no double quote, no control character, no format character, and no line or paragraph separator.
+        It does not start with a dot. It does not end with a dot or a space.
+        The pattern uses Unicode property classes. A client must use it in Unicode mode (the `u` flag in ECMAScript).
+    TicketMessageKind:
+      type: string
+      enum:
+        - customer_email
+        - agent_reply
+      description: |-
+        Kind of a ticket message.
+        A client must accept an unknown value. A later release can add a value as a MINOR change.
+    TicketMessagePage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketMessage'
+          description: Items of the page.
+        nextPageToken:
+          type: string
+          description: Token for the next page. No value means that this is the last page.
+      description: One page of ticket messages.
     TicketPage:
       type: object
       required:
@@ -2569,6 +3519,27 @@ components:
         - high
         - urgent
       description: Priority of a ticket.
+    TicketReplyCreate:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 65536
+          description: Text of the reply.
+      description: Request to send a reply to the customer of a ticket.
+    TicketReplyFailureCode:
+      type: string
+      enum:
+        - sender_not_allowed
+        - recipient_suppressed
+        - rejected
+        - expired
+      description: |-
+        Reason why the delivery of a reply failed.
+        A client must accept an unknown value. A later release can add a value as a MINOR change.
     TicketStatus:
       type: string
       enum:

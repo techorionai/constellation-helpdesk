@@ -21,6 +21,7 @@ import (
 	"github.com/techorionai/constellation-platform-go/auth/introspect"
 	"github.com/techorionai/constellation-platform-go/auth/jwt"
 	"github.com/techorionai/constellation-platform-go/clientinfo"
+	"github.com/techorionai/constellation-platform-go/clients/email"
 	"github.com/techorionai/constellation-platform-go/clients/events"
 	"github.com/techorionai/constellation-platform-go/clients/identity"
 	clientpg "github.com/techorionai/constellation-platform-go/clients/postgres"
@@ -45,9 +46,11 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/techorionai/constellation-helpdesk/api/openapi"
+	"github.com/techorionai/constellation-helpdesk/internal/adapters/emailservice"
 	"github.com/techorionai/constellation-helpdesk/internal/adapters/postgres"
 	"github.com/techorionai/constellation-helpdesk/internal/app/commands"
 	"github.com/techorionai/constellation-helpdesk/internal/app/queries"
+	"github.com/techorionai/constellation-helpdesk/internal/app/workers"
 	apperrors "github.com/techorionai/constellation-helpdesk/internal/common/errors"
 	"github.com/techorionai/constellation-helpdesk/internal/config"
 	httpapi "github.com/techorionai/constellation-helpdesk/internal/handlers/http"
@@ -126,8 +129,10 @@ type App struct {
 	stopPublishers context.CancelFunc
 	publisherWG    sync.WaitGroup
 
-	// stopBackground stops the two relays and the retention runner.
+	// stopBackground stops the two relays, the retention runner, and the reply
+	// worker. bgCtx is the context of these jobs.
 	stopBackground context.CancelFunc
+	bgCtx          context.Context
 	backgroundWG   sync.WaitGroup
 
 	serveWG   sync.WaitGroup
@@ -200,6 +205,14 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		return nil, fmt.Errorf("identity client: %w", err)
 	}
 	manifestPublisher := manifest.NewPublisher(identity.NewManifestRegistry(idc), perms, manifest.WithLogger(log))
+	emailSend, err := email.New(cfg.Email.ClientConfig(), tokens, []string{emailservice.ScopeSend})
+	if err != nil {
+		return nil, fmt.Errorf("email client (send): %w", err)
+	}
+	emailRead, err := email.New(cfg.Email.ClientConfig(), tokens, []string{emailservice.ScopeRead})
+	if err != nil {
+		return nil, fmt.Errorf("email client (read): %w", err)
+	}
 	evc, err := events.New(cfg.Events, tokens, []string{"events:event_type:register"})
 	if err != nil {
 		return nil, fmt.Errorf("events client: %w", err)
@@ -336,6 +349,25 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	if err != nil {
 		return nil, err
 	}
+	messageRepo := postgres.NewMessages(a.db.Pool)
+	repliesWorker, err := workers.NewRepliesWorker(workers.RepliesDeps{
+		Messages: messageRepo, Mailer: emailservice.New(emailSend, emailRead),
+		From: cfg.Email.From, FromName: cfg.Email.FromName,
+		PollInterval: cfg.Replies.PollInterval, MaxAge: cfg.Replies.MaxAge, Lease: cfg.Replies.Lease,
+		BatchSize: cfg.Replies.BatchSize, Log: log, Now: o.clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	replyToTicket, err := commands.NewReplyToTicket(commands.ReplyDeps{
+		Tickets: ticketRepo, Customers: repo, Messages: messageRepo, Tx: tx, Events: eventWriter, Audit: auditWriter,
+		Refusals: refusals, NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify,
+		NotifyReply: repliesWorker.Notify, Log: log, Now: o.clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	a.startReplies(repliesWorker)
 	a.verify.Start(context.WithoutCancel(ctx))
 	observe := []decorators.Option{decorators.WithLogger(log), decorators.WithErrorLevel(errorLevel)}
 	createCustomerUC := decorators.ApplyTracing(decorators.ApplyLogging(createCustomer, "CreateCustomer", observe...), "CreateCustomer")
@@ -352,11 +384,15 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		queries.NewGetTicket(ticketRepo), "GetTicket", observe...), "GetTicket")
 	listTicketsUC := decorators.ApplyTracing(decorators.ApplyLogging(
 		queries.NewListTickets(ticketRepo), "ListTickets", observe...), "ListTickets")
+	replyToTicketUC := decorators.ApplyTracing(decorators.ApplyLogging(replyToTicket, "ReplyToTicket", observe...), "ReplyToTicket")
+	listTicketMessagesUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewListTicketMessages(ticketRepo, messageRepo), "ListTicketMessages", observe...), "ListTicketMessages")
 	verifier := auth.ByFormat(a.verify, apiVerifier)
 	api := httpapi.New(httpapi.Deps{
 		CreateCustomer: createCustomerUC, UpdateCustomer: updateCustomerUC, GetCustomer: getCustomerUC,
 		LookupCustomer: lookupCustomerUC, ListCustomers: listCustomersUC,
 		CreateTicket: createTicketUC, UpdateTicket: updateTicketUC, GetTicket: getTicketUC, ListTickets: listTicketsUC,
+		ListTicketMessages: listTicketMessagesUC, ReplyToTicket: replyToTicketUC,
 		Verifier: verifier,
 		Scopes:   scopes,
 		Log:      log,
@@ -389,6 +425,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		CreateCustomer: createCustomerUC, UpdateCustomer: updateCustomerUC, GetCustomer: getCustomerUC,
 		LookupCustomer: lookupCustomerUC, ListCustomers: listCustomersUC,
 		CreateTicket: createTicketUC, UpdateTicket: updateTicketUC, GetTicket: getTicketUC, ListTickets: listTicketsUC,
+		ListMessages: listTicketMessagesUC, ReplyToTicket: replyToTicketUC,
 	}); err != nil {
 		return nil, fmt.Errorf("add the MCP tools: %w", err)
 	}
@@ -428,6 +465,15 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	a.serve(a.pub, a.pubL, "public")
 	a.state.MarkStarted()
 	return a, nil
+}
+
+// startReplies starts the reply worker. It stops with the other background jobs.
+func (a *App) startReplies(w *workers.RepliesWorker) {
+	a.backgroundWG.Add(1)
+	go func() {
+		defer a.backgroundWG.Done()
+		_ = w.Run(a.bgCtx)
+	}()
 }
 
 func (a *App) serve(srv *http.Server, l net.Listener, name string) {
@@ -586,7 +632,7 @@ func (a *App) startBackground(ctx context.Context, apiVerifier *introspect.Verif
 		return nil, nil, fmt.Errorf("make the revocation listener: %w", err)
 	}
 	bgCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
-	a.stopBackground = stop
+	a.stopBackground, a.bgCtx = stop, bgCtx
 	a.backgroundWG.Add(4)
 	go func() {
 		defer a.backgroundWG.Done()

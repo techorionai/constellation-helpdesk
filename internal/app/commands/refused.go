@@ -25,6 +25,7 @@ const (
 	ActionCustomerUpdate = "helpdesk:customer:update"
 	ActionTicketCreate   = "helpdesk:ticket:create"
 	ActionTicketUpdate   = "helpdesk:ticket:update"
+	ActionTicketReply    = "helpdesk:ticket:reply"
 )
 
 // Target types of the audit entries.
@@ -40,6 +41,14 @@ const (
 	CodeEmptyUpdate        = "empty_update"
 	CodeTicketNotFound     = "ticket_not_found"
 	CodeCustomerUnknown    = "customer_unknown"
+	CodeTicketClosed       = "ticket_closed"
+	// CodeIdempotencyKeyReused and CodeIdempotencyInProgress are the codes of an
+	// Idempotency-Key that has another request, or a request in progress.
+	CodeIdempotencyKeyReused = "idempotency_key_reused"
+	// CodeInvalidIdempotencyKey is the code of the 400 Problem of an
+	// Idempotency-Key that is not valid.
+	CodeInvalidIdempotencyKey = "invalid_parameter"
+	CodeIdempotencyInProgress = "idempotency_request_in_progress"
 	// CodeForbidden is the code in the details of a denied entry.
 	CodeForbidden = "forbidden"
 )

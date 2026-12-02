@@ -6,16 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/techorionai/constellation-platform-go/auth/clientcred"
 	"github.com/techorionai/constellation-platform-go/auth/introspect"
 	"github.com/techorionai/constellation-platform-go/auth/jwt"
 	"github.com/techorionai/constellation-platform-go/clientinfo"
+	"github.com/techorionai/constellation-platform-go/clients/email"
 	"github.com/techorionai/constellation-platform-go/clients/events"
 	"github.com/techorionai/constellation-platform-go/clients/identity"
 	clientpg "github.com/techorionai/constellation-platform-go/clients/postgres"
@@ -57,6 +61,55 @@ const (
 	// and of the audit stream.
 	DefaultAuditRetentionPeriod = 7 * 24 * time.Hour
 )
+
+// Limits of the email client and of the reply worker.
+const (
+	MinEmailTimeout     = time.Second
+	MaxEmailTimeout     = 60 * time.Second
+	MaxFromNameLength   = 100
+	MinRepliesPoll      = 100 * time.Millisecond
+	MaxRepliesPoll      = time.Minute
+	MinRepliesMaxAge    = 10 * time.Minute
+	MaxRepliesMaxAge    = 24 * time.Hour
+	MinRepliesLease     = 30 * time.Second
+	MaxRepliesLease     = 10 * time.Minute
+	MinRepliesBatchSize = 1
+	MaxRepliesBatchSize = 100
+)
+
+// Email is the config of the email service client. The URL and the sender
+// address are required.
+type Email struct {
+	// URL is the base URL of the email service.
+	URL string `env:"URL"`
+	// Timeout is the time limit of one request to the email service.
+	Timeout time.Duration `env:"TIMEOUT" envDefault:"10s"`
+	// AllowInsecureHTTP lets URL use http. Use it for local tests only.
+	AllowInsecureHTTP bool `env:"ALLOW_INSECURE_HTTP" envDefault:"false"`
+	// From is the sender address of each reply. A sender rule of the app helpdesk
+	// in the email service must allow it.
+	From string `env:"FROM"`
+	// FromName is the display name of the sender.
+	FromName string `env:"FROM_NAME" envDefault:"Support"`
+}
+
+// ClientConfig returns the config of the email client.
+func (e Email) ClientConfig() email.Config {
+	return email.Config{URL: e.URL, Timeout: e.Timeout, AllowInsecureHTTP: e.AllowInsecureHTTP}
+}
+
+// Replies is the config of the reply worker.
+type Replies struct {
+	// PollInterval is the time between two claims of due replies.
+	PollInterval time.Duration `env:"POLL_INTERVAL" envDefault:"2s"`
+	// MaxAge is the age of a pending reply after which it fails with expired.
+	MaxAge time.Duration `env:"MAX_AGE" envDefault:"2h"`
+	// Lease is the time that a claimed reply stays hidden from other workers. It
+	// must be larger than the timeout of the email client.
+	Lease time.Duration `env:"LEASE" envDefault:"60s"`
+	// BatchSize is the largest number of replies of one claim.
+	BatchSize int `env:"BATCH_SIZE" envDefault:"10"`
+}
 
 // HTTP is the config of the public listener.
 type HTTP struct {
@@ -301,6 +354,8 @@ type Config struct {
 	Client        clientcred.Config `envPrefix:"CLIENT__"`
 	Identity      identity.Config   `envPrefix:"IDENTITY__"`
 	Events        events.Config     `envPrefix:"EVENTS__"`
+	Email         Email             `envPrefix:"EMAIL__"`
+	Replies       Replies           `envPrefix:"REPLIES__"`
 	Audit         Audit             `envPrefix:"AUDIT__"`
 	Retention     Retention         `envPrefix:"RETENTION__"`
 }
@@ -359,5 +414,67 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%sRETENTION__%s__*: %w", Prefix, j.name, err))
 		}
 	}
+	errs = append(errs, c.validateEmail()...)
 	return errors.Join(errs...)
+}
+
+// validateEmail checks the config of the email client and of the reply worker.
+// Each error names the variable.
+func (c Config) validateEmail() []error {
+	var errs []error
+	if strings.TrimSpace(c.Email.URL) == "" {
+		errs = append(errs, fmt.Errorf("%sEMAIL__URL: is required", Prefix))
+	}
+	if err := checkFromAddress(c.Email.From); err != nil {
+		errs = append(errs, fmt.Errorf("%sEMAIL__FROM: %w", Prefix, err))
+	}
+	if err := checkFromName(c.Email.FromName); err != nil {
+		errs = append(errs, fmt.Errorf("%sEMAIL__FROM_NAME: %w", Prefix, err))
+	}
+	if t := c.Email.Timeout; t < MinEmailTimeout || t > MaxEmailTimeout {
+		errs = append(errs, fmt.Errorf("%sEMAIL__TIMEOUT: must be from %s to %s", Prefix, MinEmailTimeout, MaxEmailTimeout))
+	}
+	r := c.Replies
+	if r.PollInterval < MinRepliesPoll || r.PollInterval > MaxRepliesPoll {
+		errs = append(errs, fmt.Errorf("%sREPLIES__POLL_INTERVAL: must be from %s to %s", Prefix, MinRepliesPoll, MaxRepliesPoll))
+	}
+	if r.MaxAge < MinRepliesMaxAge || r.MaxAge > MaxRepliesMaxAge {
+		errs = append(errs, fmt.Errorf("%sREPLIES__MAX_AGE: must be from %s to %s", Prefix, MinRepliesMaxAge, MaxRepliesMaxAge))
+	}
+	if r.Lease < MinRepliesLease || r.Lease > MaxRepliesLease {
+		errs = append(errs, fmt.Errorf("%sREPLIES__LEASE: must be from %s to %s", Prefix, MinRepliesLease, MaxRepliesLease))
+	} else if r.Lease <= c.Email.Timeout {
+		errs = append(errs, fmt.Errorf("%sREPLIES__LEASE: must be larger than %sEMAIL__TIMEOUT", Prefix, Prefix))
+	}
+	if r.BatchSize < MinRepliesBatchSize || r.BatchSize > MaxRepliesBatchSize {
+		errs = append(errs, fmt.Errorf("%sREPLIES__BATCH_SIZE: must be from %d to %d", Prefix, MinRepliesBatchSize, MaxRepliesBatchSize))
+	}
+	return errs
+}
+
+// checkFromAddress checks that the sender is one plain email address.
+func checkFromAddress(v string) error {
+	if strings.TrimSpace(v) == "" {
+		return errors.New("is required")
+	}
+	a, err := mail.ParseAddress(v)
+	if err != nil || a.Name != "" || a.Address != v || strings.ContainsAny(v, "<> \t\r\n") {
+		return errors.New("must be one email address with no name")
+	}
+	return nil
+}
+
+// checkFromName checks the display name of the sender: 1 to 100 characters and
+// no control character.
+func checkFromName(v string) error {
+	n := utf8.RuneCountInString(v)
+	if n < 1 || n > MaxFromNameLength || !utf8.ValidString(v) {
+		return fmt.Errorf("must have from 1 to %d characters", MaxFromNameLength)
+	}
+	for _, r := range v {
+		if unicode.IsControl(r) {
+			return errors.New("must have no control character")
+		}
+	}
+	return nil
 }

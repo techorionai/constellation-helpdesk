@@ -144,6 +144,62 @@ export interface paths {
         patch: operations["Tickets_update"];
         trace?: never;
     };
+    "/v1/tickets/{ticketId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description List the messages of a ticket. The order is `createdAt` ascending, then `id` ascending.
+         *     `pageSize` has a maximum of 50 and a default of 20, because each `text` can have 262144 characters.
+         *     The page token is opaque. A token of another operation gives 400 `invalid_page_token`.
+         *     A parameter value that is not valid gives 400 `invalid_parameter`.
+         *     Error code of `NotFound`: `ticket_not_found`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     The 429 response has `Retry-After`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        get: operations["TicketMessages_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{ticketId}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Send a reply to the customer of a ticket. The service sends the email in the background, with retries, and does not wait for the email service.
+         *     The response is 202 with the new message. The `deliveryStatus` is `pending`.
+         *     The header `Idempotency-Key` is optional. The service keeps a key for each caller principal (the `sub` of the token) for 24 hours.
+         *     The same key with the same request (path parameters and body) returns the first 202 response.
+         *     The same key with a different request, for example a different `ticketId` or a different body, gives 422 `idempotency_key_reused`.
+         *     A retry with the same key while the first request is in progress gives 409 `idempotency_request_in_progress`. This 409 response has `Retry-After`. The 409 response `ticket_closed` has none.
+         *     A ticket with the status `closed` gives 409 `ticket_closed`.
+         *     Error code of `NotFound`: `ticket_not_found`. Error code of `UnprocessableContent`: `validation_failed` or `idempotency_key_reused`.
+         *     The audit action is `helpdesk:ticket:reply`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     The 429 response has `Retry-After`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        post: operations["TicketMessages_reply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -469,8 +525,64 @@ export interface components {
             /** @description Field errors. Only for validation errors. */
             errors?: components["schemas"]["FieldError"][];
         };
+        /** @description A request with the same idempotency key is in progress. The response has the no-store headers. It has the Retry-After header. */
+        HelpdeskRequestInProgress: {
+            /**
+             * Format: uri
+             * @description URI reference that identifies the problem type.
+             * @default about:blank
+             */
+            type: string;
+            /** @description Short summary of the problem. It contains no internal data. */
+            title: string;
+            /**
+             * Format: int32
+             * @description HTTP status code.
+             */
+            status: number;
+            /** @description Explanation of this occurrence of the problem. It contains no internal data. */
+            detail?: string;
+            /** @description URI reference of this occurrence. It contains no personal data and no secret. */
+            instance?: string;
+            /** @description Stable code that a machine can read, for example `ticket_not_found`. */
+            code: string;
+            /** @description ID of the request. An operator uses it to find the error in the logs. */
+            requestId?: string;
+            /** @description ID of the trace. An operator uses it to find the error in the traces. */
+            traceId?: string;
+            /** @description Field errors. Only for validation errors. */
+            errors?: components["schemas"]["FieldError"][];
+        };
         /** @description The service is not available. The response has the no-store headers. */
         HelpdeskServiceUnavailable: {
+            /**
+             * Format: uri
+             * @description URI reference that identifies the problem type.
+             * @default about:blank
+             */
+            type: string;
+            /** @description Short summary of the problem. It contains no internal data. */
+            title: string;
+            /**
+             * Format: int32
+             * @description HTTP status code.
+             */
+            status: number;
+            /** @description Explanation of this occurrence of the problem. It contains no internal data. */
+            detail?: string;
+            /** @description URI reference of this occurrence. It contains no personal data and no secret. */
+            instance?: string;
+            /** @description Stable code that a machine can read, for example `ticket_not_found`. */
+            code: string;
+            /** @description ID of the request. An operator uses it to find the error in the logs. */
+            requestId?: string;
+            /** @description ID of the trace. An operator uses it to find the error in the traces. */
+            traceId?: string;
+            /** @description Field errors. Only for validation errors. */
+            errors?: components["schemas"]["FieldError"][];
+        };
+        /** @description The client sent too many requests. The response has the no-store headers. */
+        HelpdeskTooManyRequests: {
             /**
              * Format: uri
              * @description URI reference that identifies the problem type.
@@ -554,6 +666,73 @@ export interface components {
             errors?: components["schemas"]["FieldError"][];
         };
         /**
+         * @description Channel of the event `helpdesk.message.received`.
+         * @enum {string}
+         */
+        MessageReceivedChannel: "email";
+        /** @description Data of the event `helpdesk.message.received`. It has no text, no address, and no subject. */
+        MessageReceivedData: {
+            /** @description ID of the ticket. */
+            ticketId: components["schemas"]["EventResourceId"];
+            /**
+             * Format: int64
+             * @description Number of the ticket.
+             */
+            number: number;
+            /** @description ID of the message. */
+            messageId: components["schemas"]["EventResourceId"];
+            /** @description Channel of the message. */
+            channel: components["schemas"]["MessageReceivedChannel"];
+            /** @description True if this message created the ticket. */
+            ticketCreated: boolean;
+        };
+        /** @description The event `helpdesk.message.received`. The `subject` is `tickets/<id>`. */
+        MessageReceivedEvent: {
+            /**
+             * @description CloudEvents version.
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description ID of the event. Unique for each `source`. */
+            id: string;
+            /**
+             * Format: uri-reference
+             * @description URI reference of the service that made the event, for example `/helpdesk`.
+             */
+            source: string;
+            /** @description Type of the event. */
+            type: components["schemas"]["EventType"];
+            /**
+             * Format: date-time
+             * @description Time when the event happened.
+             */
+            time: string;
+            /** @description ID of the resource, for example the ticket ID. */
+            subject?: string;
+            /**
+             * @description Media type of `data`.
+             * @enum {string}
+             */
+            datacontenttype: "application/json";
+            /**
+             * Format: uri
+             * @description URI of the schema of `data`.
+             */
+            dataschema?: string;
+            /** @description Data of the event. */
+            data: components["schemas"]["MessageReceivedData"];
+            /** @description The `sub` of the token: the ID of the principal. */
+            actor: string;
+            /** @description Type of the principal in `actor`. */
+            actortype: components["schemas"]["PrincipalType"];
+            /** @description The `act` of the token: the agent that acts for the user. */
+            act?: string;
+            /** @description Type of the principal in `act`. Set `act` and `acttype` together, or set neither. */
+            acttype?: components["schemas"]["PrincipalType"];
+            /** @description W3C trace context (CloudEvents distributed tracing extension). */
+            traceparent?: string;
+        };
+        /**
          * @description Key of a permission in the form `<app>:<resource>:<action>`, for example `helpdesk:ticket:write`.
          *     The only exception is `identity:admin`, the permission of full administration of the identity service.
          */
@@ -563,6 +742,64 @@ export interface components {
          * @enum {string}
          */
         PrincipalType: "user" | "agent" | "service" | "workflow";
+        /** @description Data of the event `helpdesk.reply.created`. It has no text and no address. */
+        ReplyCreatedData: {
+            /** @description ID of the ticket. */
+            ticketId: components["schemas"]["EventResourceId"];
+            /**
+             * Format: int64
+             * @description Number of the ticket.
+             */
+            number: number;
+            /** @description ID of the reply message. */
+            messageId: components["schemas"]["EventResourceId"];
+        };
+        /** @description The event `helpdesk.reply.created`. The `subject` is `tickets/<id>`. */
+        ReplyCreatedEvent: {
+            /**
+             * @description CloudEvents version.
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description ID of the event. Unique for each `source`. */
+            id: string;
+            /**
+             * Format: uri-reference
+             * @description URI reference of the service that made the event, for example `/helpdesk`.
+             */
+            source: string;
+            /** @description Type of the event. */
+            type: components["schemas"]["EventType"];
+            /**
+             * Format: date-time
+             * @description Time when the event happened.
+             */
+            time: string;
+            /** @description ID of the resource, for example the ticket ID. */
+            subject?: string;
+            /**
+             * @description Media type of `data`.
+             * @enum {string}
+             */
+            datacontenttype: "application/json";
+            /**
+             * Format: uri
+             * @description URI of the schema of `data`.
+             */
+            dataschema?: string;
+            /** @description Data of the event. */
+            data: components["schemas"]["ReplyCreatedData"];
+            /** @description The `sub` of the token: the ID of the principal. */
+            actor: string;
+            /** @description Type of the principal in `actor`. */
+            actortype: components["schemas"]["PrincipalType"];
+            /** @description The `act` of the token: the agent that acts for the user. */
+            act?: string;
+            /** @description Type of the principal in `act`. Set `act` and `acttype` together, or set neither. */
+            acttype?: components["schemas"]["PrincipalType"];
+            /** @description W3C trace context (CloudEvents distributed tracing extension). */
+            traceparent?: string;
+        };
         /**
          * Format: uuid
          * @description A UUID in lowercase text form. The pattern is RE2 syntax.
@@ -587,6 +824,8 @@ export interface components {
             priority: components["schemas"]["TicketPriority"];
             /** @description ID of the customer of the ticket. */
             customerId: components["schemas"]["ResourceId"];
+            /** @description Channel of the ticket. A ticket that the API creates has the channel `api`. */
+            channel: components["schemas"]["TicketChannel"];
             /**
              * Format: date-time
              * @description Time when the ticket was created.
@@ -603,6 +842,12 @@ export interface components {
          * @enum {string}
          */
         TicketChangedField: "subject" | "description" | "priority";
+        /**
+         * @description Channel through which the helpdesk got a ticket.
+         *     A client must accept an unknown value. A later release can add a value as a MINOR change.
+         * @enum {string}
+         */
+        TicketChannel: "api" | "email";
         /** @description Request to create a ticket. The status of a new ticket is `open`. */
         TicketCreate: {
             /** @description Subject of the ticket. */
@@ -676,6 +921,86 @@ export interface components {
             /** @description W3C trace context (CloudEvents distributed tracing extension). */
             traceparent?: string;
         };
+        /**
+         * @description A message of a ticket: an email from the customer or a reply of an agent.
+         *     The model has no email address and no header value.
+         */
+        TicketMessage: {
+            /** @description ID of the message. */
+            id: components["schemas"]["ResourceId"];
+            /** @description ID of the ticket. */
+            ticketId: components["schemas"]["ResourceId"];
+            /** @description Kind of the message. */
+            kind: components["schemas"]["TicketMessageKind"];
+            /** @description ID of the customer. Only for the kind `customer_email`. */
+            customerId?: components["schemas"]["ResourceId"];
+            /**
+             * @description True if the email checks of the helpdesk verified the sender. Only for the kind `customer_email`.
+             *     For the kind `customer_email`, the service always sends `senderVerified`. A client must show a warning unless the value is `true`.
+             */
+            senderVerified?: boolean;
+            /** @description The `sub` of the principal that wrote the reply. Only for the kind `agent_reply`. */
+            authorId?: string;
+            /**
+             * @description Text of the message. It is content from an unknown sender for the kind `customer_email`.
+             *     If an inbound email has no text body, for example an email with only attachments, the service sets `text` to `(no text)`.
+             */
+            text: string;
+            /** @description True if the service cut the text. */
+            textTruncated: boolean;
+            /** @description Metadata of the attachments. */
+            attachments: components["schemas"]["TicketMessageAttachment"][];
+            /** @description Delivery status of the reply. Only for the kind `agent_reply`. */
+            deliveryStatus?: components["schemas"]["TicketMessageDeliveryStatus"];
+            /** @description Reason of the failure. Only for the delivery status `failed`. */
+            failureCode?: components["schemas"]["TicketReplyFailureCode"];
+            /**
+             * Format: date-time
+             * @description Time when the message was created.
+             */
+            createdAt: string;
+        };
+        /** @description Metadata of a file that came with a message. The helpdesk does not keep the content. */
+        TicketMessageAttachment: {
+            /** @description Safe file name. */
+            filename?: components["schemas"]["TicketMessageFileName"];
+            /**
+             * @description The content type that the sender declared, in lower case and with no parameter.
+             *     The value is from an unknown sender. A client must not use it as the content type of a response.
+             */
+            contentType: string;
+            /**
+             * Format: int64
+             * @description Size of the file in bytes.
+             */
+            sizeBytes: number;
+        };
+        /**
+         * @description Delivery status of a reply.
+         *     A client must accept an unknown value. A later release can add a value as a MINOR change.
+         * @enum {string}
+         */
+        TicketMessageDeliveryStatus: "pending" | "accepted" | "sent" | "failed";
+        /**
+         * @description Safe file name of an attachment.
+         *     It has no slash, no backslash, no double quote, no control character, no format character, and no line or paragraph separator.
+         *     It does not start with a dot. It does not end with a dot or a space.
+         *     The pattern uses Unicode property classes. A client must use it in Unicode mode (the `u` flag in ECMAScript).
+         */
+        TicketMessageFileName: string;
+        /**
+         * @description Kind of a ticket message.
+         *     A client must accept an unknown value. A later release can add a value as a MINOR change.
+         * @enum {string}
+         */
+        TicketMessageKind: "customer_email" | "agent_reply";
+        /** @description One page of ticket messages. */
+        TicketMessagePage: {
+            /** @description Items of the page. */
+            items: components["schemas"]["TicketMessage"][];
+            /** @description Token for the next page. No value means that this is the last page. */
+            nextPageToken?: string;
+        };
         /** @description One page of tickets. */
         TicketPage: {
             /** @description Items of the page. */
@@ -688,6 +1013,17 @@ export interface components {
          * @enum {string}
          */
         TicketPriority: "low" | "normal" | "high" | "urgent";
+        /** @description Request to send a reply to the customer of a ticket. */
+        TicketReplyCreate: {
+            /** @description Text of the reply. */
+            text: string;
+        };
+        /**
+         * @description Reason why the delivery of a reply failed.
+         *     A client must accept an unknown value. A later release can add a value as a MINOR change.
+         * @enum {string}
+         */
+        TicketReplyFailureCode: "sender_not_allowed" | "recipient_suppressed" | "rejected" | "expired";
         /**
          * @description Status of a ticket.
          * @enum {string}
@@ -829,12 +1165,18 @@ export interface components {
         "CursorPageParams.pageSize": number;
         /** @description Opaque token from `nextPageToken` of the previous page. */
         "CursorPageParams.pageToken": string;
+        /** @description Key of the request. The same key with the same body returns the first result. */
+        IdempotencyKeyHeader: string;
         /** @description Return only the tickets of this customer. */
         "TicketFilters.customerId": components["schemas"]["ResourceId"];
         /** @description Return only the tickets with this priority. */
         "TicketFilters.priority": components["schemas"]["TicketPriority"];
         /** @description Return only the tickets with this status. */
         "TicketFilters.status": components["schemas"]["TicketStatus"];
+        /** @description Maximum number of items in the page. */
+        "TicketMessagePageParams.pageSize": number;
+        /** @description Opaque token from `nextPageToken` of the previous page. */
+        "TicketMessagePageParams.pageToken": string;
     };
     requestBodies: never;
     headers: never;
@@ -1820,6 +2162,290 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HelpdeskUnprocessableContent"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    TicketMessages_list: {
+        parameters: {
+            query?: {
+                /** @description Opaque token from `nextPageToken` of the previous page. */
+                pageToken?: components["parameters"]["TicketMessagePageParams.pageToken"];
+                /** @description Maximum number of items in the page. */
+                pageSize?: components["parameters"]["TicketMessagePageParams.pageSize"];
+            };
+            header?: never;
+            path: {
+                /** @description ID of the ticket. */
+                ticketId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketMessagePage"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The client sent too many requests. The response has the no-store headers. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before the next request. */
+                    "Retry-After": number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskTooManyRequests"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    TicketMessages_reply: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Key of the request. The same key with the same body returns the first result. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description ID of the ticket. */
+                ticketId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketReplyCreate"];
+            };
+        };
+        responses: {
+            /** @description An accepted reply with the no-store headers. The delivery status is `pending`. */
+            202: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketMessage"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The request conflicts with the state of the resource. The response has the no-store headers. */
+            409: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    /** @description Seconds to wait before the next request. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskConflict"] | components["schemas"]["HelpdeskRequestInProgress"];
+                };
+            };
+            /** @description The request is well formed, but the service cannot process its content. The response has the no-store headers. */
+            422: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnprocessableContent"];
+                };
+            };
+            /** @description The client sent too many requests. The response has the no-store headers. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before the next request. */
+                    "Retry-After": number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskTooManyRequests"];
                 };
             };
             /** @description The service has an internal error. The response has the no-store headers. */

@@ -36,7 +36,52 @@ func Ticket(t domain.Ticket) (gen.Ticket, error) {
 	}
 	return gen.Ticket{
 		Id: id, Number: t.Number, Subject: t.Subject, Description: t.Description,
-		Status: gen.TicketStatus(t.Status), Priority: gen.TicketPriority(t.Priority),
+		Status: gen.TicketStatus(t.Status), Priority: gen.TicketPriority(t.Priority), Channel: gen.TicketChannel(t.Channel),
 		CustomerId: customerID, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}, nil
+}
+
+// TicketMessage maps a ticket message to the type of the contract. The model has
+// no email address and no header value. For the kind customer_email it always
+// has senderVerified. It returns an error if an ID is not a UUID.
+func TicketMessage(m domain.TicketMessage) (gen.TicketMessage, error) {
+	id, err := uuid.Parse(m.ID)
+	if err != nil {
+		return gen.TicketMessage{}, fmt.Errorf("the ID of a message is not a UUID: %w", err)
+	}
+	ticketID, err := uuid.Parse(m.TicketID)
+	if err != nil {
+		return gen.TicketMessage{}, fmt.Errorf("the ticket ID of a message is not a UUID: %w", err)
+	}
+	out := gen.TicketMessage{
+		Id: id, TicketId: ticketID, Kind: gen.TicketMessageKind(m.Kind), Text: m.Body, TextTruncated: m.BodyTruncated,
+		Attachments: make([]gen.TicketMessageAttachment, 0, len(m.Attachments)), CreatedAt: m.CreatedAt,
+	}
+	for _, a := range m.Attachments {
+		out.Attachments = append(out.Attachments, gen.TicketMessageAttachment{
+			ContentType: a.ContentType, Filename: a.Filename, SizeBytes: a.SizeBytes,
+		})
+	}
+	switch m.Kind {
+	case domain.KindCustomerEmail:
+		if m.CustomerID != nil {
+			cid, err := uuid.Parse(*m.CustomerID)
+			if err != nil {
+				return gen.TicketMessage{}, fmt.Errorf("the customer ID of a message is not a UUID: %w", err)
+			}
+			out.CustomerId = &cid
+		}
+		// The service always sends the value. A missing value means not verified.
+		verified := m.SenderVerified != nil && *m.SenderVerified
+		out.SenderVerified = &verified
+	case domain.KindAgentReply:
+		out.AuthorId = m.AuthorID
+		status := gen.TicketMessageDeliveryStatus(m.DeliveryStatus)
+		out.DeliveryStatus = &status
+		if m.FailureCode != "" {
+			code := gen.TicketReplyFailureCode(m.FailureCode)
+			out.FailureCode = &code
+		}
+	}
+	return out, nil
 }

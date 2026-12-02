@@ -122,7 +122,12 @@ func (e *Env) StartE(t testing.TB, opts ...Option) (*Server, error) {
 		PublicBaseURL: TestPublicBaseURL,
 		Client:        e.ClientConfig(s.client),
 		Events:        events.Config{URL: e.EventsURL, Timeout: 10 * time.Second, AllowInsecureHTTP: true},
+		Email: config.Email{
+			URL: e.EmailURL, Timeout: 10 * time.Second, AllowInsecureHTTP: true, From: HelpdeskFrom, FromName: "Support",
+		},
+		Replies: config.Replies{PollInterval: 200 * time.Millisecond, MaxAge: 2 * time.Hour, Lease: time.Minute, BatchSize: 10},
 	}
+	e.EnsureSenderRule(t, HelpdeskFrom)
 	cfg.Audit.RefusedLimitPerMinute = config.DefaultRefusedLimitPerMinute
 	job := retention.Config{Interval: time.Hour, BatchSize: retention.DefaultBatchSize}
 	cfg.Retention = config.Retention{Outbox: job, EventStream: job, AuditOutbox: job, AuditStream: job}
@@ -228,8 +233,19 @@ func (s *Server) Do(t testing.TB, method, path, token string, body []byte) Respo
 	return DoURL(t, method, s.PublicURL+path, token, body)
 }
 
+// DoHeaders is like Do with more request headers.
+func (s *Server) DoHeaders(t testing.TB, method, path, token string, body []byte, headers map[string]string) Response {
+	t.Helper()
+	return doURL(t, method, s.PublicURL+path, token, body, headers)
+}
+
 // DoURL sends a request with a bearer token. A token "" sends no header.
 func DoURL(t testing.TB, method, url, token string, body []byte) Response {
+	t.Helper()
+	return doURL(t, method, url, token, body, nil)
+}
+
+func doURL(t testing.TB, method, url, token string, body []byte, headers map[string]string) Response {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), method, url, bytes.NewReader(body))
 	if err != nil {
@@ -240,6 +256,9 @@ func DoURL(t testing.TB, method, url, token string, body []byte) Response {
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

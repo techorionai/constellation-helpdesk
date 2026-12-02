@@ -22,7 +22,7 @@ type operation struct {
 	// Input is the input schema of a tool: one object with the path
 	// parameters, the query parameters, and the properties of the request body.
 	Input *jsonschema.Schema
-	// Output is the schema of the 200 or 201 response.
+	// Output is the schema of the 200, 201, or 202 response.
 	Output *jsonschema.Schema
 }
 
@@ -92,6 +92,14 @@ func buildOperation(root, raw map[string]any) (operation, error) {
 		if d, ok := pm["description"].(string); ok && d != "" {
 			schema["description"] = d
 		}
+		// The header Idempotency-Key of a REST call is the argument idempotencyKey
+		// of a tool.
+		if in, _ := pm["in"].(string); in == "header" {
+			if name != "Idempotency-Key" {
+				return op, fmt.Errorf("the header parameter %q is not supported", name)
+			}
+			name = "idempotencyKey"
+		}
 		props[name] = schema
 		if req, _ := pm["required"].(bool); req {
 			required = append(required, name)
@@ -121,7 +129,7 @@ func buildOperation(root, raw map[string]any) (operation, error) {
 		return op, err
 	}
 	responses, _ := raw["responses"].(map[string]any)
-	for _, code := range []string{"200", "201"} {
+	for _, code := range []string{"200", "201", "202"} {
 		resp, ok := responses[code].(map[string]any)
 		if !ok {
 			continue

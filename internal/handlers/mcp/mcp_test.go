@@ -158,6 +158,10 @@ func TestU2_ToolSchemas(t *testing.T) {
 			for _, p := range raw["parameters"].([]any) {
 				param := deref(t, root, p)
 				name := param["name"].(string)
+				// The header Idempotency-Key is the argument idempotencyKey.
+				if name == "Idempotency-Key" {
+					name = "idempotencyKey"
+				}
 				want[name] = flatten(t, root, param["schema"])
 				if req, _ := param["required"].(bool); req {
 					wantRequired[name] = true
@@ -205,8 +209,10 @@ func TestU2_ToolSchemas(t *testing.T) {
 
 			// The output schema is the schema of the success response.
 			code := "200"
-			if _, ok := raw["responses"].(map[string]any)["201"]; ok {
-				code = "201"
+			for _, c := range []string{"201", "202"} {
+				if _, ok := raw["responses"].(map[string]any)[c]; ok {
+					code = c
+				}
 			}
 			resp := deref(t, root, raw["responses"].(map[string]any)[code])
 			wantOut := deref(t, root, resp["content"].(map[string]any)["application/json"].(map[string]any)["schema"])
@@ -288,8 +294,8 @@ func TestU3_ToolScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(toolDefs) != 9 {
-		t.Fatalf("tools = %d, want 9", len(toolDefs))
+	if len(toolDefs) != 11 {
+		t.Fatalf("tools = %d, want 11", len(toolDefs))
 	}
 	seen := map[string]bool{}
 	for _, def := range toolDefs {
@@ -301,8 +307,8 @@ func TestU3_ToolScopes(t *testing.T) {
 		if !reflect.DeepEqual(def.Scopes, op.Scopes) {
 			t.Errorf("tool %s: scopes = %v, want %v", def.Name, def.Scopes, op.Scopes)
 		}
-		// A write tool has a scope that ends with :write, and has audit data.
-		isWrite := strings.HasSuffix(def.Scopes[0], ":write")
+		// A write tool has a scope of the write scope list, and has audit data.
+		isWrite := strings.HasSuffix(def.Scopes[0], ":write") || def.Scopes[0] == "helpdesk:ticket:reply"
 		if isWrite != def.write() {
 			t.Errorf("tool %s: write = %v, scopes = %v", def.Name, def.write(), def.Scopes)
 		}
@@ -452,5 +458,35 @@ func TestHooksWriteOnlyForWriteTools(t *testing.T) {
 	onRefused(context.Background(), mcpserver.Refusal{Tool: ToolCreateCustomer})
 	if len(got) != 0 {
 		t.Fatalf("entries with no principal: %+v", got)
+	}
+}
+
+// U14: the tools of the messages are in the tool list with their scopes. The
+// list tool names the text of a customer message as untrusted input.
+func TestU14_MessageTools(t *testing.T) {
+	list, ok := defByName(ToolListMessages)
+	if !ok || list.Operation != "TicketMessages_list" || len(list.Scopes) != 1 || list.Scopes[0] != "helpdesk:ticket:read" || list.write() {
+		t.Fatalf("list_ticket_messages = %+v", list)
+	}
+	if !strings.Contains(list.Description, "untrusted input") {
+		t.Errorf("the description of list_ticket_messages = %q", list.Description)
+	}
+	reply, ok := defByName(ToolReplyToTicket)
+	if !ok || reply.Operation != "TicketMessages_reply" || len(reply.Scopes) != 1 || reply.Scopes[0] != "helpdesk:ticket:reply" ||
+		!reply.write() || reply.IDProp != "ticketId" || reply.TargetType != "ticket" {
+		t.Fatalf("reply_to_ticket = %+v", reply)
+	}
+	ops, err := loadOperations(openapi.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := ops["TicketMessages_reply"].Input.Properties
+	for _, name := range []string{"ticketId", "text", "idempotencyKey"} {
+		if props[name] == nil {
+			t.Errorf("reply_to_ticket has no property %s", name)
+		}
+	}
+	if _, has := props["Idempotency-Key"]; has {
+		t.Error("reply_to_ticket has the header name as a property")
 	}
 }
