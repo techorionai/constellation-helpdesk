@@ -78,7 +78,7 @@ type Client struct {
 var clientSpecs = []Client{
 	{ID: "events", App: "events"},
 	{ID: "email", App: "email", Roles: []string{"events:producer"}},
-	{ID: "helpdesk", App: "helpdesk", Roles: []string{"events:producer", "email:sender"}},
+	{ID: "helpdesk", App: "helpdesk", Roles: []string{"events:producer", "email:sender", "email:inbound_reader"}},
 	{ID: "admin-svc", App: "admin", Roles: []string{"email:admin"}},
 	{ID: "agent-svc", App: "agent", Roles: []string{"helpdesk:support_agent"}},
 	{ID: "viewer-svc", App: "viewer", Roles: []string{"helpdesk:viewer"}},
@@ -488,7 +488,7 @@ func (e *Env) ValkeyAdmin(t testing.TB) valkeygo.Client {
 // selector, and the audit producer selector of platform-go.
 func ACLSelectors() []string {
 	re := regexp.MustCompile(`\([^)]*\)`)
-	out := re.FindAllString(streamsvalkey.ACLSelectors("helpdesk", streamsvalkey.ReadStreams("identity")), -1)
+	out := re.FindAllString(streamsvalkey.ACLSelectors("helpdesk", streamsvalkey.ReadStreams("identity"), streamsvalkey.ConsumeStreams("email")), -1)
 	return append(out, re.FindAllString(streamsvalkey.AuditProducerSelectors("helpdesk"), -1)...)
 }
 

@@ -782,7 +782,7 @@ func TestTickets_I15_Metrics(t *testing.T) {
 	c := mustCreate(t, srv, token, "Ada", "ada@example.com")
 
 	created := func() int64 {
-		return counterValue(t, "constellation.helpdesk.tickets.created", attribute.String("priority", "high"))
+		return counterValue(t, "constellation.helpdesk.tickets.created", attribute.String("priority", "high"), attribute.String("channel", "api"))
 	}
 	changed := func() int64 {
 		return counterValue(t, "constellation.helpdesk.tickets.status_changed",

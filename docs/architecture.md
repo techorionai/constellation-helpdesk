@@ -10,15 +10,18 @@ The code follows the hexagonal architecture guide of the planner repository.
 | ------ | ------- |
 | `cmd/helpdesk/` | `main.go` (`serve`) and `healthcheck.go`. |
 | `api/openapi/` | Copy of the OpenAPI file, of the permission manifest, and of the event type file from `constellation-contracts`. `CONTRACTS_VERSION` gives the release tag. |
-| `internal/domain/` | The rules of a customer, of a ticket, and of a message (the reply checks, the subject and the thread rules, and the delivery rules), the changed fields, and the event data. It imports the standard library only. |
+| `internal/domain/` | The rules of a customer, of a ticket, and of a message (the reply checks, the subject and the thread rules, and the delivery rules), the rules of an inbound email (`inbound.go`: the sender checks, the thread search, the limits, and the body rules), the converter from HTML to text (`htmltext.go`), the changed fields, and the event data. It imports the standard library and the HTML tokenizer of `golang.org/x/net/html`. |
 | `internal/ports/customers/` | The port of the customer store. |
 | `internal/ports/tickets/` | The port of the ticket store. |
 | `internal/ports/messages/` | The port of the store of the messages and of the idempotency keys of the replies. |
+| `internal/ports/inboundmail/` | The port that reads an inbound message of the email service (`Get`) and its errors. |
+| `internal/ports/inbound/` | The port of the store of the inbound path: the processed log, the thread lookups, and the counts of the limits. |
 | `internal/ports/mailer/` | The port of the email service (`Send` and `Get`). The domain does not import the email client. |
-| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port, the ticket port, and the message port. |
-| `internal/adapters/emailservice/` | The adapter of the mailer port. It uses two clients of `clients/email` of platform-go: one with the scope `email:message:send` and one with the scope `email:message:read`. |
-| `internal/app/commands/` | The use cases `CreateCustomer`, `UpdateCustomer`, `CreateTicket`, `UpdateTicket`, and `ReplyToTicket`, and the writer of the audit entries of refused requests. |
+| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port, the ticket port, the message port, and the inbound store. |
+| `internal/adapters/emailservice/` | The adapter of the mailer port. It uses two clients of `clients/email` of platform-go: one with the scope `email:message:send` and one with the scope `email:message:read`. A reader of inbound messages (`inbound.go`) implements the port `inboundmail` with a third client that has only the scope `email:inbound:read`. |
+| `internal/app/commands/` | The use cases `CreateCustomer`, `UpdateCustomer`, `CreateTicket`, `UpdateTicket`, and `ReplyToTicket`, and `ReceiveInboundEmail`, and the writer of the audit entries of refused requests. |
 | `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, `ListTickets`, and `ListTicketMessages`, and the page token. |
+| `internal/handlers/worker/inbound/` | The handler of the consumer of the stream of the email service. It decodes the event `email.inbound.received`, calls `ReceiveInboundEmail`, and maps the errors of the read. |
 | `internal/app/workers/` | The reply worker. It sends the pending replies through the email service and reads the `Message-ID` of the sent emails. |
 | `internal/handlers/http/` | The HTTP handlers, the scope table, and the error map. |
 | `internal/handlers/http/gen/` | The generated server code. |
@@ -67,14 +70,14 @@ The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` s
 3. Run the migrations with the advisory lock. The order is the outbox set (table `platform_outbox`), the audit outbox set (table `platform_audit_outbox`), and then the own set.
 4. Start the event relay, the audit relay, the retention runner, and the revocation listener in goroutines. The listener reads `events.stream:identity` and removes the cached result of a revoked API token. The readiness does not depend on the listener. If the listener cannot read the stream, it logs a warning and tries again.
 5. Publish the manifest to identity, and register the event types with the events service, in the background. The two checks are part of `/readyz`.
-6. Make the email clients, the writers, the commands, and the queries with their decorators (logging and tracing). Start the reply worker. It stops with the relays. Make the MCP server with its tools and the link templates. Make the web UI handler. If the binary has no UI, write the log record `the binary has no web UI`. Start the public server with the REST routes, the MCP routes, and the UI route. Mark the service as started.
+6. Make the email clients, the writers, the commands, and the queries with their decorators (logging and tracing). Start the reply worker. It stops with the relays. If `HELPDESK_INBOUND__ADDRESSES` has an address, make the client that reads inbound messages, the audit writer with the actor `system`, and the consumer of `events.stream:email` (the consumer group `helpdesk`, the start ID `0`, and no drop of a message), and start the consumer. It stops with the relays. An empty address list gives no consumer and no group. Make the MCP server with its tools and the link templates. Make the web UI handler. If the binary has no UI, write the log record `the binary has no web UI`. Start the public server with the REST routes, the MCP routes, and the UI route. Mark the service as started.
 7. At shutdown: drain the admin server, stop the public server, stop the publishers, the relays, the retention runner, and the revocation listener, stop the verifier, close the clients, and stop the admin server last.
 
 The service does not wait for identity, for the events service, or for the email service. It stays not ready, and it tries again with a backoff. A registry response that is larger than the size limit is different. The manifest publisher and the event type publisher stop with an error and do not try again. `/readyz` stays 503 until the operator restarts the service. The tests of the helpdesk do not send an oversized registry response. The tests of the size limit are in `constellation-platform-go` v0.16.0.
 
 ## Data model
 
-Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`. Migration `0003_ticket_messages` adds the column `tickets.channel` and the tables `ticket_messages` and `reply_idempotency_keys`.
+Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`. Migration `0003_ticket_messages` adds the column `tickets.channel` and the tables `ticket_messages` and `reply_idempotency_keys`. Migration `0004_inbound_emails` adds the table `inbound_emails`.
 
 | Column of `tickets` | Type | Note |
 | ------------------- | ---- | ---- |
@@ -108,11 +111,30 @@ A refused request has no change. A refused write (`denied` or `invalid`) writes 
 
 The database pool has 8 or more connections. The migrations take 2 connections. Each retention tick takes 2. The two relays, the API, and the checks need others.
 
+## The inbound email
+
+The consumer reads the stream `events.stream:email` with the consumer group `helpdesk` and the start ID `0`. At the first start it reads the retained events of up to 3 days. The consumer never drops a message (`NeverDrop`). A message that fails stays pending, and a claim gives it again after `HELPDESK_INBOUND__CLAIM_IDLE`. An email is not lost while PostgreSQL is not available. The handler ignores each event type except `email.inbound.received`, and it acknowledges an event that does not match the schema of the event type, after an `error` log record with the stream ID and no event data. See `inbound-email.md` for the rules and the outcomes.
+
+The table `inbound_emails` is the processed log. The primary key is the ID of the inbound message. A row has the event ID, the outcome, the ticket ID, the message ID, and the time. The row is in the transaction of the change, so a message makes its change one time only. The stream delivers at least once. A call checks the log first, and it does not read the message again if a row exists.
+
+The steps of one message (the command `ReceiveInboundEmail`):
+
+1. Read the message with `InboundMessages_get`. A 404 gives the outcome `expired`. Apply the checks that need no database: the recipient, the sender, the spam verdict, and the DMARC verdict. A failed check gives an outcome with no ticket.
+2. Start one transaction. Find the customer by `email_lower`.
+3. If no customer exists: an auto reply gives `ignored_auto_submitted`. An unverified sender over the unverified limit gives `limited`. Else create the customer with `INSERT ... ON CONFLICT DO NOTHING`, and read it.
+4. Lock the customer row with `SELECT ... FOR UPDATE`. The checks of the duplicate and of the limits then run one after the other for one sender.
+5. A message with the same `Message-ID` and the same customer as an earlier customer message gives `duplicate`.
+6. If the sender is verified (the DMARC verdict is `pass`), look for a ticket of the customer: by `In-Reply-To`, then by `References` from the newest value to the oldest, then by the subject token `[#<number>]`. Lock the ticket row with `SELECT ... FOR UPDATE`. Check the status and the customer of the ticket again. If the ticket is not `closed`, add the message. A `pending` or `resolved` ticket opens again, unless the email is an auto reply.
+7. With no usable ticket: an auto reply gives `ignored_auto_submitted`. Then the limit of the sender and the unverified limit apply. Then create a ticket with the channel `email`, the priority `normal`, and the first message.
+8. Write the events, the audit entries, and the row of the log. If the row exists already, another call processed the message first, and the transaction rolls back.
+
+The locks have this order: the customer row, the ticket row, and the advisory lock of the unverified limit (only for an unverified sender). The unverified limit takes `pg_advisory_xact_lock` with a fixed key before it counts, so 2 instances cannot pass the limit at the same time. A close of a ticket and an inbound message to the same ticket lock the same ticket row, so a closed ticket never gets a customer message.
+
 ## Telemetry
 
 - Spans for each request and each command. The MCP server makes the span `mcp.tool` for each tool call. The decorators of platform-go make the spans of the commands and the queries.
 - Logs have no email, no phone, no name, and no token.
-- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attribute `priority`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.replies.created` (counter, attribute `channel`: `api` or `mcp`). Metric `constellation.helpdesk.replies.delivery` (counter, attribute `result`: `accepted`, `sent`, or `failed`). Metric `constellation.helpdesk.replies.failed` (counter, attribute `code`). Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
+- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attributes `priority` and `channel`: `api` or `email`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.replies.created` (counter, attribute `channel`: `api` or `mcp`). Metric `constellation.helpdesk.replies.delivery` (counter, attribute `result`: `accepted`, `sent`, or `failed`). Metric `constellation.helpdesk.replies.failed` (counter, attribute `code`). Metric `constellation.helpdesk.inbound.messages` (counter, attribute `outcome`) counts the inbound messages by outcome. Metric `constellation.helpdesk.inbound.read_errors` (counter, attribute `kind`: `denied`, `rejected`, `invalid`, or `conflict`) counts the reads that fail with an error that an operator must fix. The counters `customers.created`, `tickets.created`, and `tickets.status_changed` also count the changes of an inbound email. Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
 
 ## Response headers
 
