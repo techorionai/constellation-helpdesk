@@ -40,11 +40,21 @@ const (
 	pragma       = "no-cache"
 )
 
+// writeScopes is the list of the scopes of the routes that change data. A route
+// that has one of them is a write route and needs audit data. The scope
+// helpdesk:ticket:reply does not end with ":write", so a list gives the class
+// and not the suffix (plan 009 D9).
+var writeScopes = map[string]bool{
+	"helpdesk:ticket:write":   true,
+	"helpdesk:customer:write": true,
+	"helpdesk:ticket:reply":   true,
+}
+
 // RouteClass tells if a route changes data.
 type RouteClass int
 
 // The classes of a route. The scope table of the contract gives the class: a
-// route with a scope that ends with ":write" changes data. The HTTP method does
+// route with a scope of the write scope list changes data. The HTTP method does
 // not give the class, because the lookup of a customer is a POST that only
 // reads.
 const (
@@ -55,7 +65,7 @@ const (
 // ClassOf returns the class of a route from its scopes.
 func ClassOf(scopes []string) RouteClass {
 	for _, s := range scopes {
-		if strings.HasSuffix(s, ":write") {
+		if writeScopes[s] {
 			return ClassWrite
 		}
 	}
@@ -76,10 +86,11 @@ type auditRoute struct {
 // pattern. CheckAuditRoutes checks that each route of class ClassWrite has an
 // entry.
 var auditRoutes = map[string]auditRoute{
-	"POST /v1/customers":               {action: commands.ActionCustomerCreate},
-	"PATCH /v1/customers/{customerId}": {action: commands.ActionCustomerUpdate, targetType: commands.TargetCustomer, idParam: "customerId"},
-	"POST /v1/tickets":                 {action: commands.ActionTicketCreate},
-	"PATCH /v1/tickets/{ticketId}":     {action: commands.ActionTicketUpdate, targetType: commands.TargetTicket, idParam: "ticketId"},
+	"POST /v1/customers":                  {action: commands.ActionCustomerCreate},
+	"PATCH /v1/customers/{customerId}":    {action: commands.ActionCustomerUpdate, targetType: commands.TargetCustomer, idParam: "customerId"},
+	"POST /v1/tickets":                    {action: commands.ActionTicketCreate},
+	"PATCH /v1/tickets/{ticketId}":        {action: commands.ActionTicketUpdate, targetType: commands.TargetTicket, idParam: "ticketId"},
+	"POST /v1/tickets/{ticketId}/replies": {action: commands.ActionTicketReply, targetType: commands.TargetTicket, idParam: "ticketId"},
 }
 
 // CheckAuditRoutes checks that each route of class ClassWrite in the scope table
@@ -116,15 +127,17 @@ var _ gen.StrictServerInterface = (*Server)(nil)
 
 // Deps are the use cases that the handlers call, and the token check of /v1.
 type Deps struct {
-	CreateCustomer executor.ExecutorWithReturn[commands.CreateCustomer, domain.Customer]
-	UpdateCustomer executor.ExecutorWithReturn[commands.UpdateCustomer, domain.Customer]
-	GetCustomer    executor.ExecutorWithReturn[queries.GetCustomer, domain.Customer]
-	LookupCustomer executor.ExecutorWithReturn[queries.LookupCustomer, domain.Customer]
-	ListCustomers  executor.ExecutorWithReturn[queries.ListCustomers, queries.ListCustomersResult]
-	CreateTicket   executor.ExecutorWithReturn[commands.CreateTicket, domain.Ticket]
-	UpdateTicket   executor.ExecutorWithReturn[commands.UpdateTicket, domain.Ticket]
-	GetTicket      executor.ExecutorWithReturn[queries.GetTicket, domain.Ticket]
-	ListTickets    executor.ExecutorWithReturn[queries.ListTickets, queries.ListTicketsResult]
+	CreateCustomer     executor.ExecutorWithReturn[commands.CreateCustomer, domain.Customer]
+	UpdateCustomer     executor.ExecutorWithReturn[commands.UpdateCustomer, domain.Customer]
+	GetCustomer        executor.ExecutorWithReturn[queries.GetCustomer, domain.Customer]
+	LookupCustomer     executor.ExecutorWithReturn[queries.LookupCustomer, domain.Customer]
+	ListCustomers      executor.ExecutorWithReturn[queries.ListCustomers, queries.ListCustomersResult]
+	CreateTicket       executor.ExecutorWithReturn[commands.CreateTicket, domain.Ticket]
+	UpdateTicket       executor.ExecutorWithReturn[commands.UpdateTicket, domain.Ticket]
+	GetTicket          executor.ExecutorWithReturn[queries.GetTicket, domain.Ticket]
+	ListTickets        executor.ExecutorWithReturn[queries.ListTickets, queries.ListTicketsResult]
+	ListTicketMessages executor.ExecutorWithReturn[queries.ListTicketMessages, queries.ListTicketMessagesResult]
+	ReplyToTicket      executor.ExecutorWithReturn[commands.ReplyToTicket, domain.TicketMessage]
 	// Verifier checks the bearer token of each /v1 request. Scopes gives the
 	// scopes of each /v1 operation. Without them, each /v1 request fails with
 	// a 500 Problem, because the service fails closed.
@@ -262,6 +275,10 @@ func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error)
 	// A filter value of the ticket list that cannot be read is a filter value that
 	// is not valid. The list is a read, so it writes no audit entry.
 	var paramErr *gen.InvalidParamFormatError
+	if r.Pattern == "GET /v1/tickets/{ticketId}/messages" && errors.As(err, &paramErr) && paramErr.ParamName != "ticketId" {
+		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The "+paramErr.ParamName+" is not valid.")
+		return
+	}
 	if r.Pattern == "GET /v1/tickets" && errors.As(err, &paramErr) && paramErr.ParamName == "customerId" {
 		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The customerId is not valid.")
 		return
