@@ -3,10 +3,12 @@
 package services_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/techorionai/constellation-helpdesk/resources/test/testserver"
 )
 
@@ -22,6 +24,18 @@ func TestI6_DatabaseUnavailable(t *testing.T) {
 	mustCreate(t, srv, agent, "First", "first@example.com")
 	events.WaitEvents(1)
 	audits.WaitEvents(1)
+	// Wait until the relay commits the publication of the first entries.
+	// If the proxy stops before the commit, the relay publishes the entries
+	// again (at-least-once delivery) and the test sees 2 entries.
+	// db.URL is the direct database URL. It does not go through the proxy.
+	direct, err := pgxpool.New(context.Background(), string(db.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(direct.Close)
+	for _, table := range []string{"platform_outbox", "platform_audit_outbox"} {
+		waitNoUnpublished(t, direct, table)
+	}
 
 	proxy.Stop()
 	resp := createCustomer(t, srv, agent, "Second", "second@example.com")
@@ -64,5 +78,23 @@ func TestI6_DatabaseUnavailable(t *testing.T) {
 			t.Fatalf("the service does not recover: status = %d", resp.Status)
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// waitNoUnpublished waits until the table has no row with published_at NULL.
+func waitNoUnpublished(t *testing.T, pool *pgxpool.Pool, table string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var n int
+		err := pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM `+table+` WHERE published_at IS NULL`).Scan(&n)
+		if err == nil && n == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: unpublished rows = %d, err = %v", table, n, err)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
