@@ -12,7 +12,7 @@ Each page needs a login. Each action of a page calls one REST operation. Each op
 | ----- | ---- | ---------- | -------------------------- |
 | `/tickets` | Ticket list with filters | `Tickets_list` | `ToolListTickets` |
 | `/tickets/new` | New ticket form | `Tickets_create`, `Customers_list`, `Customers_lookup` | `ToolCreateTicket`, `ToolListCustomers`, `ToolLookupCustomer` |
-| `/tickets/:ticketId` | Ticket page with the change form | `Tickets_get`, `Tickets_update`, `Customers_get` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer` |
+| `/tickets/:ticketId` | Ticket page with the change form, the conversation, and the reply form | `Tickets_get`, `Tickets_update`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
 | `/customers` | Customer list and lookup by email | `Customers_list`, `Customers_lookup` | `ToolListCustomers`, `ToolLookupCustomer` |
 | `/customers/new` | New customer form | `Customers_create` | `ToolCreateCustomer` |
 | `/customers/:customerId` | Customer page with the change form and the tickets of the customer | `Customers_get`, `Customers_update`, `Tickets_list` with `customerId` | `ToolGetCustomer`, `ToolUpdateCustomer`, `ToolListTickets` |
@@ -35,6 +35,9 @@ The function `problemToForm` maps a Problem of the API to the form.
 | `validation_failed` | Each `errors[].field` pointer (for example `/subject`) goes to the error of that field. A pointer with no field shows as a general text. |
 | `customer_email_taken` | Error on the email field: "Another customer has this email address." |
 | `customer_unknown` | Error on the customer field: "This customer does not exist." |
+| `ticket_closed` of a reply | "This ticket is closed." |
+| `idempotency_request_in_progress` of a reply | "The reply is in progress. Try again." The form keeps the text and the key. |
+| `idempotency_key_reused` of a reply | The Problem with its title. The form makes a new key. |
 | `empty_update` | The UI sends no empty update. If it comes, the form shows the Problem. |
 | `insufficient_scope` | "Your role does not permit this action." |
 | `invalid_request` of `Customers_lookup` | Error on the email field of the lookup: "Enter a valid email address." |
@@ -42,6 +45,30 @@ The function `problemToForm` maps a Problem of the API to the form.
 | Other codes | The Problem with its title. |
 
 The UI shows no value of the request in an error, the same as the API. A lookup with no customer shows "No customer has this email address."
+
+### Conversation and reply form
+
+The ticket page shows the conversation under the ticket fields, and the reply form under the conversation. The ticket list and the ticket page show the channel of the ticket as a badge (`API` or `Email`).
+
+- The conversation loads the first page of `TicketMessages_list` with `pageSize` 50. The order is the API order (oldest first). The "Load more" button loads the next page. The "Refresh" button and a sent reply load the first page again. The page has no live updates.
+- The UI shows the text of a message as plain text in a `pre-wrap` block. It never makes HTML or a link from the text, because the text of a customer message is from an unknown sender.
+- A text of more than 2000 characters shows the first 2000 characters and a "Show all" button. A message with `textTruncated` shows "The message is longer. The full message is not stored."
+- A message of the kind `customer_email` shows the badge "Sender not verified" and the text "The email checks found no proof of the sender address." unless `senderVerified` is `true`.
+- An attachment shows its file name and its size. The UI has no download.
+- The reply form has one text area (1 to 65536 characters). A closed ticket has no reply form and shows "This ticket is closed."
+- The UI accepts an unknown value of each response union. An unknown `kind` shows the label "Message". An unknown `channel` shows its raw value in the badge. An unknown delivery state shows the badge "Unknown". An unknown failure code shows "The email was not sent."
+
+Each reply shows a badge for its delivery state: `pending`, `accepted`, `sent`, or `failed`. A `failed` reply shows the text of its failure code:
+
+| Failure code | Text |
+| ------------ | ---- |
+| `sender_not_allowed` | "The email service does not permit the sender address." |
+| `recipient_suppressed` | "The customer address is on the suppression list." |
+| `rejected` | "The email service refused the email." |
+| `expired` | "The email was not sent in time." |
+| Another code | "The email was not sent." |
+
+The form makes a random `Idempotency-Key` (a UUID) at the first send of a text. It keeps the key until a 202 or a change of the text. A retry after a network error, 429, 500, 503, or 409 `idempotency_request_in_progress` sends the same key and keeps the text. After a 202, the form makes a new key for the next send. After 422 `idempotency_key_reused`, the form makes a new key. The form has no request time-out.
 
 ### Write actions and scopes
 
@@ -132,7 +159,7 @@ The match of a redirect URI is exact. The value of `HELPDESK_PUBLIC_BASE_URL` gi
 
 The user goes to the hosted login of identity with a full-page redirect, and comes back to `/auth/callback`. The kit keeps the tokens in the memory of the tab. See `docs/login.md` of `constellation-ui-kit`.
 
-The UI requests the 4 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, and `helpdesk:customer:write`. Identity gives the intersection with the permissions of the user. A `viewer` gets the 2 read permissions. A user with no helpdesk role gets `invalid_scope`, and the kit shows the error.
+The UI requests the 5 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, and `helpdesk:ticket:reply`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`, and the kit shows the error.
 
 The API checks the scopes on each request. The UI does not read the claims of the access token. Thus a user with read permissions can see each write action. When the user uses it, the API gives 403 and the UI shows "Your role does not permit this action."
 
