@@ -61,13 +61,15 @@ The package `resources/test/testserver` starts one network with:
 
 The audit service does not run in the tests. The tests read `events.stream:helpdesk` and `audit.stream:helpdesk` with the Valkey admin user.
 
+The email service makes an inbound message only from an SNS notice with a certificate URL on a host `sns.<region>.amazonaws.com`. No container and no AWS emulator can make this notice. The tests of the inbound path use a local HTTP server (`InboundServer` in `resources/test/testserver/inbound.go`) in place of the email service for `GET /v1/inbound-messages/{id}`. It checks the bearer token with the real issuer (the scope `email:inbound:read` is required), checks each response against the schema of the email OpenAPI file, and forwards each other path to the email container. The copies of the email OpenAPI file and of the email event type file are in `resources/test/testserver/emailcontract/` (see `CONTRACTS_VERSION` in that folder). A test writes the event `email.inbound.received` to `events.stream:email` with the Valkey admin user. The data agrees with the `dataSchema` of the event type file. Each test service reads with a consumer group of its own that starts at the end of the stream, because all tests share the stream. A test with the option `WithDefaultInboundGroup` uses the group `helpdesk` of production.
+
 The identity container has the issuer `http://localhost:<port>` with a fixed host port. The test makes one P-256 key pair for each client at the start and writes the clients file. The rate limits of identity are off.
 
 | Client ID | App | Roles |
 | --------- | --- | ----- |
 | `events` | `events` | None. The implicit role `identity:service` lets it publish its manifest |
 | `email` | `email` | `events:producer` |
-| `helpdesk` | `helpdesk` | `events:producer`, `email:sender` |
+| `helpdesk` | `helpdesk` | `events:producer`, `email:sender`, `email:inbound_reader` |
 | `admin-svc` | `admin` | `email:admin`. The test server uses it to make the sender rule of the app `helpdesk` for `support@example.test`. |
 | `agent-svc` | `agent` | `helpdesk:support_agent` |
 | `viewer-svc` | `viewer` | `helpdesk:viewer` |
@@ -76,7 +78,7 @@ The identity container has the issuer `http://localhost:<port>` with a fixed hos
 
 Identity gives a token only for the scopes of the roles of the client. A client with no role cannot get a token with a scope of the helpdesk. A test that needs a token with fewer scopes asks for a subset of the scopes of a role.
 
-The helpdesk service runs in the test process, except in the image test. By default it connects to Valkey with an ACL user that has the key pattern `~helpdesk:*`, the producer selector, the identity read selector, and the audit producer selector, as in production. The test environment registers the app in `audit.apps`.
+The helpdesk service runs in the test process, except in the image test. By default it connects to Valkey with an ACL user that has the key pattern `~helpdesk:*`, the producer selector, the identity read selector, the consumer selector of `events.stream:email`, and the audit producer selector, as in production. The test environment registers the app in `audit.apps`.
 
 A test that needs a database that is not available uses the TCP proxy of the package. The test stops the proxy and starts it again.
 

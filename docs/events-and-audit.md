@@ -2,7 +2,7 @@
 
 ## Event types
 
-The service registers the 7 event types of `api/openapi/helpdesk-event-types.json` with the events service at start. This version writes 6 of them. The type `helpdesk.message.received` is registered, but only the inbound email path writes it.
+The service registers the 7 event types of `api/openapi/helpdesk-event-types.json` with the events service at start. The inbound email path writes `helpdesk.message.received`. See `inbound-email.md`.
 
 | Type | Written when | Data |
 | ---- | ------------ | ---- |
@@ -12,7 +12,7 @@ The service registers the 7 event types of `api/openapi/helpdesk-event-types.jso
 | `helpdesk.ticket.updated` | A real change of the subject, the description, or the priority of a ticket. | `ticketId`, `number`, and `changedFields` (`subject`, `description`, or `priority`) |
 | `helpdesk.ticket.status_changed` | A real change of the status of a ticket. | `ticketId`, `number`, `from`, and `to` |
 | `helpdesk.reply.created` | An agent makes a reply (the reply is accepted for delivery). | `ticketId`, `number`, and `messageId` |
-| `helpdesk.message.received` | A message of a customer comes in on a ticket. Not written by this version. | `ticketId`, `number`, `messageId`, `channel`, and `ticketCreated` |
+| `helpdesk.message.received` | A message of a customer comes in on a ticket, from an inbound email. `ticketCreated` is `true` if the email made the ticket, and `channel` is `email`. | `ticketId`, `number`, `messageId`, `channel`, and `ticketCreated` |
 
 The subject of an event is `customers/<id>` for a customer and `tickets/<id>` for a ticket or a reply. The source is `/helpdesk`. The actor is the verified principal. The event data has no email, no phone, and no name. It has the ID of the customer and the names of the changed fields only. The data of a ticket event has no subject and no description of the ticket. A consumer reads the customer or the ticket through the API.
 
@@ -63,6 +63,18 @@ The hooks do not write the arguments to the entry or to a log. A value that is n
 ### The limit
 
 A limit for each principal stops a caller that fills the audit trail. `HELPDESK_AUDIT__REFUSED_LIMIT_PER_MINUTE` (default 60) gives the largest number of refused entries of one principal in one minute. A request over the limit still gets its error response. It writes no entry. The first dropped request in a window writes a `warn` log record with the principal ID. The counter `constellation.helpdesk.audit.refused_dropped` counts the dropped entries. The limit is in each process.
+
+## Inbound email
+
+The inbound email path (see `inbound-email.md`) has no request principal. The actor of its events is the service client (`helpdesk`, type `service`). Its audit writer has the actor `system`. Each entry has the details `channel` with the value `email` and `inboundMessageId` with the ID of the inbound message. The entries have no address, no subject, and no text.
+
+| Case | Events | Audit entries |
+| ---- | ------ | ------------- |
+| A new sender with a new ticket | `helpdesk.customer.created`, `helpdesk.ticket.created`, and `helpdesk.message.received` (`ticketCreated` is `true`) | `helpdesk:customer:create` and `helpdesk:ticket:create` (the details also have `messageId`) |
+| A known sender with a new ticket | `helpdesk.ticket.created` and `helpdesk.message.received` (`ticketCreated` is `true`) | `helpdesk:ticket:create` |
+| A message on a ticket | `helpdesk.message.received` (`ticketCreated` is `false`), and `helpdesk.ticket.status_changed` if a `pending` or `resolved` ticket opens again | `helpdesk:ticket:update` with `messageId` and `changedFields` (`["status"]` if the status changed, else `[]`). A change of the status also gives `from` and `to`. |
+
+An email with an outcome that has no ticket (`ignored_*`, `rejected_*`, `limited`, `duplicate`, and `expired`) writes no event and no audit entry. It writes one row in the processed log and counts the metric `constellation.helpdesk.inbound.messages`.
 
 ## The Valkey streams
 

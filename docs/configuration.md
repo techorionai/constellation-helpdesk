@@ -38,26 +38,34 @@ The service reads its settings from environment variables with the prefix `HELPD
 | `HELPDESK_REPLIES__MAX_AGE` | `2h` | `10m` to `24h` | Age of a pending reply after which it fails with `expired`. |
 | `HELPDESK_REPLIES__LEASE` | `60s` | `30s` to `10m`, and larger than `HELPDESK_EMAIL__TIMEOUT` | Time that a claimed reply stays hidden from other instances. |
 | `HELPDESK_REPLIES__BATCH_SIZE` | `10` | `1` to `100` | Largest number of replies of one claim. |
+| `HELPDESK_INBOUND__ADDRESSES` | empty | Comma list of email addresses, each with no name | The support addresses. An empty list turns the inbound email path off, and the consumer does not start. The service processes a message only if an envelope recipient is in the list. The compare ignores case. See `inbound-email.md`. |
+| `HELPDESK_INBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR` | `20` | `1` to `1000` | Largest number of new tickets that one sender makes in one hour. |
+| `HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR` | `200` | `1` to `100000` | Largest number of new tickets of all unverified senders in one hour. A sender is verified only if the DMARC verdict is `pass`. |
+| `HELPDESK_INBOUND__READ_TIMEOUT` | `60s` | `5s` to `5m` | Time limit of one read of an inbound message from the email service. |
+| `HELPDESK_INBOUND__CLAIM_IDLE` | `10m` | `10s` to `1h`, and 2 times `HELPDESK_INBOUND__READ_TIMEOUT` or more | Idle time after which another instance can claim an event that is not acknowledged. It must be longer than the read and the transaction. Else a second instance claims a message that the first instance still processes. |
 | `HELPDESK_AUDIT__REFUSED_LIMIT_PER_MINUTE` | `60` | `1` to `10000` | Largest number of audit entries of the results `invalid` and `denied` that one principal writes in one minute. The limit is in each process. |
-| `HELPDESK_RETENTION__<JOB>__PERIOD`, `__INTERVAL`, `__BATCH_SIZE` | see `retention.md` | Same as `retention.Config` of platform-go | The 4 retention jobs `OUTBOX`, `EVENT_STREAM`, `AUDIT_OUTBOX`, and `AUDIT_STREAM`. |
+| `HELPDESK_RETENTION__<JOB>__PERIOD`, `__INTERVAL`, `__BATCH_SIZE` | see `retention.md` | Same as `retention.Config` of platform-go | The 5 retention jobs `OUTBOX`, `EVENT_STREAM`, `AUDIT_OUTBOX`, `AUDIT_STREAM`, and `INBOUND_LOG`. The period of `INBOUND_LOG` must be `72h` or more. |
 
 ## The audiences
 
 The audience of the service is the constant `helpdesk`. It is the audience for the JWT verifier and for the introspection verifier. The service does not read `HELPDESK_AUTH__AUDIENCE` or `HELPDESK_AUTH__INTROSPECT__AUDIENCE`. A value in these variables has no effect. A wrong audience would let tokens of another service in.
 
-The service stops at start with a message that names the variable when a rule fails.
+The service stops at start with a message that names the variable when a rule fails. These checks include the 3 start checks of the inbound path: each address of `HELPDESK_INBOUND__ADDRESSES` must be one plain email address, `HELPDESK_INBOUND__CLAIM_IDLE` must be 2 times `HELPDESK_INBOUND__READ_TIMEOUT` or more, and `HELPDESK_RETENTION__INBOUND_LOG__PERIOD` must be `72h` or more (an empty period is `168h`).
 
 ## The Valkey user
 
-The Valkey user of the helpdesk service needs the key pattern `~helpdesk:*`, the selectors from `ACLSelectors("helpdesk", ReadStreams("identity"))`, and the audit producer selector from `AuditProducerSelectors("helpdesk")` of `platform-go`:
+The Valkey user of the helpdesk service needs the key pattern `~helpdesk:*`, the selectors from `ACLSelectors("helpdesk", ReadStreams("identity"), ConsumeStreams("email"))`, and the audit producer selector from `AuditProducerSelectors("helpdesk")` of `platform-go`:
 
 ```txt
 (~events.stream:helpdesk +xadd +xtrim)
+(~events.stream:email +xreadgroup +xack +xautoclaim +xpending +xinfo|groups +xinfo|stream +xinfo|consumers +xgroup|create +xgroup|createconsumer +xgroup|delconsumer +xrange)
 (%R~events.stream:identity +xrange +xinfo|stream)
 (~audit.stream:helpdesk +xadd +xtrim)
 ```
 
-The revocation listener reads `events.stream:identity` with `XRANGE` and `XINFO STREAM`. The reader selector gives read access to this stream only. The service has no consumer group commands. If the user has no read right on this stream, the listener logs a warning and tries again. Then `CACHE_TTL` stays the upper limit for a revoked API token.
+The revocation listener reads `events.stream:identity` with `XRANGE` and `XINFO STREAM`. The reader selector gives read access to this stream only. If the user has no read right on this stream, the listener logs a warning and tries again. Then `CACHE_TTL` stays the upper limit for a revoked API token.
+
+The inbound consumer reads `events.stream:email` with the consumer group `helpdesk`. The consumer selector gives the group commands on this stream only. The service has no group command on any other stream. If the user has no such right, the consumer logs an error and tries again with a backoff, and no email becomes a ticket.
 
 The `constellation-deploy` install gives these selectors. Give them before you start the image. The service cannot read any audit stream. The service sends no command to an audit index.
 
@@ -81,12 +89,13 @@ clients:
     roles:
       - events:producer
       - email:sender
+      - email:inbound_reader
     keys:
       - kid: helpdesk-2026-11
         jwk: { kty: EC, crv: P-256, x: "...", y: "..." }
 ```
 
-The client needs the role `events:producer`, so that it can register its event types. It also needs the role `email:sender` of the email service, so that it can send the replies and read its own messages. The role gives the permissions `email:message:send` and `email:message:read`. The service makes two email clients, one for each scope, so that each call has the least permission. The implicit role `identity:service` lets it publish its manifest and call introspection. The roles `helpdesk:support_agent` and `helpdesk:viewer` come from the manifest of the service. Give them to the clients of agents and of scripts.
+The client needs the role `events:producer`, so that it can register its event types. It also needs the role `email:sender` of the email service, so that it can send the replies and read its own messages. The role gives the permissions `email:message:send` and `email:message:read`. The service makes two email clients, one for each scope, so that each call has the least permission. The role `email:inbound_reader` gives the scope `email:inbound:read`. The service makes a third email client with only this scope, for the read of an inbound message (`InboundMessages_get`). The client has a response limit of 64 MiB. Give the role only if the inbound path is on. The implicit role `identity:service` lets it publish its manifest and call introspection. The roles `helpdesk:support_agent` and `helpdesk:viewer` come from the manifest of the service. Give them to the clients of agents and of scripts.
 
 ## Commands
 
