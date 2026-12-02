@@ -59,12 +59,12 @@ func TestReplies_I17_SameKey(t *testing.T) {
 		t.Fatalf("rows = %d, want 1", n)
 	}
 	eventsOfType(t, events, eventReplyCreated, 1)
-	auditOf(t, audits, actionTicketReply, 1)
+	replyAudits(t, audits, f.ticket.ID, 1)
 	time.Sleep(settle)
-	if n := countType(events, eventReplyCreated); n != 1 {
+	if n := replyEventCount(events, f.ticket.ID); n != 1 {
 		t.Fatalf("events = %d, want 1", n)
 	}
-	if n := countAction(t, audits, actionTicketReply); n != 1 {
+	if n := replyAuditCount(t, audits, f.ticket.ID); n != 1 {
 		t.Fatalf("audit entries = %d, want 1", n)
 	}
 }
@@ -83,7 +83,7 @@ func TestReplies_I18_KeyRules(t *testing.T) {
 		t.Fatalf("other body: status = %d, body = %s", resp.Status, resp.Body)
 	}
 	assertNoStore(t, "422", resp)
-	entries := auditOf(t, audits, actionTicketReply, 2)
+	entries := replyAudits(t, audits, f.ticket.ID, 2)
 	if e := entries[1].Entry; e.Result != "invalid" || e.Details["code"] != "idempotency_key_reused" || e.Target == nil || e.Target.ID != f.ticket.ID {
 		t.Fatalf("audit entry = %+v", e)
 	}

@@ -222,7 +222,7 @@ func TestReplies_I6_Create(t *testing.T) {
 	if evs[0].Subject != "tickets/"+f.ticket.ID || evs[0].Actor != "agent-svc" {
 		t.Fatalf("event = %+v", evs[0])
 	}
-	entries := auditOf(t, audits, actionTicketReply, 1)
+	entries := replyAudits(t, audits, f.ticket.ID, 1)
 	e := entries[0].Entry
 	if e.Result != "success" || e.Target == nil || e.Target.Type != "ticket" || e.Target.ID != f.ticket.ID ||
 		e.Details["messageId"] != m.ID || e.Details["channel"] != "api" {
@@ -234,10 +234,10 @@ func TestReplies_I6_Create(t *testing.T) {
 		}
 	}
 	time.Sleep(settle)
-	if n := countType(events, eventReplyCreated); n != 1 {
+	if n := replyEventCount(events, f.ticket.ID); n != 1 {
 		t.Fatalf("events = %d, want 1", n)
 	}
-	if n := countAction(t, audits, actionTicketReply); n != 1 {
+	if n := replyAuditCount(t, audits, f.ticket.ID); n != 1 {
 		t.Fatalf("audit entries = %d, want 1", n)
 	}
 	var status string
@@ -263,7 +263,7 @@ func TestReplies_I7_Denied(t *testing.T) {
 	if resp.Status != http.StatusForbidden || problemOf(t, resp).Code != "insufficient_scope" {
 		t.Fatalf("status = %d, body = %s", resp.Status, resp.Body)
 	}
-	entries := auditOf(t, audits, actionTicketReply, 1)
+	entries := replyAudits(t, audits, f.ticket.ID, 1)
 	e := entries[0].Entry
 	if e.Result != "denied" || e.Target == nil || e.Target.ID != f.ticket.ID {
 		t.Fatalf("audit entry = %+v", e)
@@ -409,7 +409,7 @@ func TestReplies_I25_Viewer(t *testing.T) {
 	if resp.Status != http.StatusForbidden || problemOf(t, resp).Code != "insufficient_scope" {
 		t.Fatalf("reply: status = %d, body = %s", resp.Status, resp.Body)
 	}
-	entries := auditOf(t, audits, actionTicketReply, 1)
+	entries := replyAudits(t, audits, f.ticket.ID, 1)
 	if entries[0].Entry.Result != "denied" || entries[0].Entry.Target == nil || entries[0].Entry.Target.ID != f.ticket.ID {
 		t.Fatalf("audit entry = %+v", entries[0].Entry)
 	}

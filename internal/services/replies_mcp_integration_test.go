@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/techorionai/constellation-helpdesk/resources/test/testserver"
 )
 
 // I15: reply_to_ticket with the reply scope and list_ticket_messages give the
@@ -68,7 +70,7 @@ func TestReplies_I15_MCP(t *testing.T) {
 		t.Fatalf("the customer message = %+v", viaTool.Items[0])
 	}
 
-	entries := auditOf(t, audits, actionTicketReply, 1)
+	entries := replyAudits(t, audits, f.ticket.ID, 1)
 	e := entries[0].Entry
 	if e.Result != "success" || e.Details["channel"] != "mcp" || e.Details["messageId"] != reply.ID || e.Target == nil || e.Target.ID != f.ticket.ID {
 		t.Fatalf("audit entry = %+v", e)
@@ -96,13 +98,22 @@ func TestReplies_I26_MCPDenied(t *testing.T) {
 	if resp.Status != http.StatusForbidden {
 		t.Fatalf("status = %d, body = %s", resp.Status, resp.Body)
 	}
-	entries := auditOf(t, audits, actionTicketReply, 1)
+	entries := replyAudits(t, audits, f.ticket.ID, 1)
 	e := entries[0].Entry
 	if e.Result != "denied" || e.Details["channel"] != "mcp" || e.Target == nil || e.Target.Type != "ticket" || e.Target.ID != f.ticket.ID {
 		t.Fatalf("audit entry = %+v", e)
 	}
-	if got := audits.Settle(settle); len(got) != 1 {
-		t.Fatalf("audit entries = %d, want 1", len(got))
+	// The stream is shared with other tests, so the check counts the entries of
+	// this ticket only.
+	time.Sleep(settle)
+	n := 0
+	for _, entry := range testserver.Audit(t, audits.Events()) {
+		if entry.Entry.Action == actionTicketReply && entry.Entry.Target != nil && entry.Entry.Target.ID == f.ticket.ID {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("audit entries of the ticket = %d, want 1", n)
 	}
 	// A viewer lists the messages with the tool.
 	s := mcpConnect(t, f.srv, viewerToken(t))

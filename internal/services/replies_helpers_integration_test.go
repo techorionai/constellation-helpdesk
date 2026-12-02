@@ -228,3 +228,50 @@ func assertSchema(t *testing.T, name string, body []byte) {
 		t.Fatalf("the body is not valid against %s: %v\n%s", name, err, body)
 	}
 }
+
+// replyAuditCount counts the audit entries of replies on one ticket. The stream
+// is shared with other tests, so a test counts the entries of its own ticket.
+func replyAuditCount(t *testing.T, r *testserver.StreamReader, ticketID string) int {
+	t.Helper()
+	n := 0
+	for _, e := range testserver.Audit(t, r.Events()) {
+		if e.Entry.Action == actionTicketReply && e.Entry.Target != nil && e.Entry.Target.ID == ticketID {
+			n++
+		}
+	}
+	return n
+}
+
+// replyEventCount counts the events of the type helpdesk.reply.created of one
+// ticket.
+func replyEventCount(r *testserver.StreamReader, ticketID string) int {
+	n := 0
+	for _, ev := range r.Events() {
+		if ev.Type == eventReplyCreated && ev.Subject == "tickets/"+ticketID {
+			n++
+		}
+	}
+	return n
+}
+
+// replyAudits waits until the reader has at least n audit entries of replies on
+// the ticket, and returns them.
+func replyAudits(t *testing.T, r *testserver.StreamReader, ticketID string, n int) []testserver.AuditEntry {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var out []testserver.AuditEntry
+		for _, e := range testserver.Audit(t, r.Events()) {
+			if e.Entry.Action == actionTicketReply && e.Entry.Target != nil && e.Entry.Target.ID == ticketID {
+				out = append(out, e)
+			}
+		}
+		if len(out) >= n {
+			return out
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the audit stream has %d reply entries of the ticket after 30 seconds, want %d", len(out), n)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
