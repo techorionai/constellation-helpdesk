@@ -18,6 +18,66 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for TicketChannel.
+const (
+	Api   TicketChannel = "api"
+	Email TicketChannel = "email"
+)
+
+// Valid indicates whether the value is a known member of the TicketChannel enum.
+func (e TicketChannel) Valid() bool {
+	switch e {
+	case Api:
+		return true
+	case Email:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TicketMessageDeliveryStatus.
+const (
+	TicketMessageDeliveryStatusAccepted TicketMessageDeliveryStatus = "accepted"
+	TicketMessageDeliveryStatusFailed   TicketMessageDeliveryStatus = "failed"
+	TicketMessageDeliveryStatusPending  TicketMessageDeliveryStatus = "pending"
+	TicketMessageDeliveryStatusSent     TicketMessageDeliveryStatus = "sent"
+)
+
+// Valid indicates whether the value is a known member of the TicketMessageDeliveryStatus enum.
+func (e TicketMessageDeliveryStatus) Valid() bool {
+	switch e {
+	case TicketMessageDeliveryStatusAccepted:
+		return true
+	case TicketMessageDeliveryStatusFailed:
+		return true
+	case TicketMessageDeliveryStatusPending:
+		return true
+	case TicketMessageDeliveryStatusSent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TicketMessageKind.
+const (
+	AgentReply    TicketMessageKind = "agent_reply"
+	CustomerEmail TicketMessageKind = "customer_email"
+)
+
+// Valid indicates whether the value is a known member of the TicketMessageKind enum.
+func (e TicketMessageKind) Valid() bool {
+	switch e {
+	case AgentReply:
+		return true
+	case CustomerEmail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TicketPriority.
 const (
 	High   TicketPriority = "high"
@@ -42,24 +102,48 @@ func (e TicketPriority) Valid() bool {
 	}
 }
 
+// Defines values for TicketReplyFailureCode.
+const (
+	Expired             TicketReplyFailureCode = "expired"
+	RecipientSuppressed TicketReplyFailureCode = "recipient_suppressed"
+	Rejected            TicketReplyFailureCode = "rejected"
+	SenderNotAllowed    TicketReplyFailureCode = "sender_not_allowed"
+)
+
+// Valid indicates whether the value is a known member of the TicketReplyFailureCode enum.
+func (e TicketReplyFailureCode) Valid() bool {
+	switch e {
+	case Expired:
+		return true
+	case RecipientSuppressed:
+		return true
+	case Rejected:
+		return true
+	case SenderNotAllowed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TicketStatus.
 const (
-	Closed   TicketStatus = "closed"
-	Open     TicketStatus = "open"
-	Pending  TicketStatus = "pending"
-	Resolved TicketStatus = "resolved"
+	TicketStatusClosed   TicketStatus = "closed"
+	TicketStatusOpen     TicketStatus = "open"
+	TicketStatusPending  TicketStatus = "pending"
+	TicketStatusResolved TicketStatus = "resolved"
 )
 
 // Valid indicates whether the value is a known member of the TicketStatus enum.
 func (e TicketStatus) Valid() bool {
 	switch e {
-	case Closed:
+	case TicketStatusClosed:
 		return true
-	case Open:
+	case TicketStatusOpen:
 		return true
-	case Pending:
+	case TicketStatusPending:
 		return true
-	case Resolved:
+	case TicketStatusResolved:
 		return true
 	default:
 		return false
@@ -292,8 +376,68 @@ type HelpdeskNotFound struct {
 	Type string `json:"type"`
 }
 
+// HelpdeskRequestInProgress A request with the same idempotency key is in progress. The response has the no-store headers. It has the Retry-After header.
+type HelpdeskRequestInProgress struct {
+	// Code Stable code that a machine can read, for example `ticket_not_found`.
+	Code string `json:"code"`
+
+	// Detail Explanation of this occurrence of the problem. It contains no internal data.
+	Detail *string `json:"detail,omitempty"`
+
+	// Errors Field errors. Only for validation errors.
+	Errors *[]FieldError `json:"errors,omitempty"`
+
+	// Instance URI reference of this occurrence. It contains no personal data and no secret.
+	Instance *string `json:"instance,omitempty"`
+
+	// RequestId ID of the request. An operator uses it to find the error in the logs.
+	RequestId *string `json:"requestId,omitempty"`
+
+	// Status HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title Short summary of the problem. It contains no internal data.
+	Title string `json:"title"`
+
+	// TraceId ID of the trace. An operator uses it to find the error in the traces.
+	TraceId *string `json:"traceId,omitempty"`
+
+	// Type URI reference that identifies the problem type.
+	Type string `json:"type"`
+}
+
 // HelpdeskServiceUnavailable The service is not available. The response has the no-store headers.
 type HelpdeskServiceUnavailable struct {
+	// Code Stable code that a machine can read, for example `ticket_not_found`.
+	Code string `json:"code"`
+
+	// Detail Explanation of this occurrence of the problem. It contains no internal data.
+	Detail *string `json:"detail,omitempty"`
+
+	// Errors Field errors. Only for validation errors.
+	Errors *[]FieldError `json:"errors,omitempty"`
+
+	// Instance URI reference of this occurrence. It contains no personal data and no secret.
+	Instance *string `json:"instance,omitempty"`
+
+	// RequestId ID of the request. An operator uses it to find the error in the logs.
+	RequestId *string `json:"requestId,omitempty"`
+
+	// Status HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title Short summary of the problem. It contains no internal data.
+	Title string `json:"title"`
+
+	// TraceId ID of the trace. An operator uses it to find the error in the traces.
+	TraceId *string `json:"traceId,omitempty"`
+
+	// Type URI reference that identifies the problem type.
+	Type string `json:"type"`
+}
+
+// HelpdeskTooManyRequests The client sent too many requests. The response has the no-store headers.
+type HelpdeskTooManyRequests struct {
 	// Code Stable code that a machine can read, for example `ticket_not_found`.
 	Code string `json:"code"`
 
@@ -391,6 +535,9 @@ type ResourceId = openapi_types.UUID
 
 // Ticket A ticket of the helpdesk.
 type Ticket struct {
+	// Channel Channel of the ticket. A ticket that the API creates has the channel `api`.
+	Channel TicketChannel `json:"channel"`
+
 	// CreatedAt Time when the ticket was created.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -419,6 +566,10 @@ type Ticket struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// TicketChannel Channel through which the helpdesk got a ticket.
+// A client must accept an unknown value. A later release can add a value as a MINOR change.
+type TicketChannel string
+
 // TicketCreate Request to create a ticket. The status of a new ticket is `open`.
 type TicketCreate struct {
 	// CustomerId ID of the customer of the ticket.
@@ -434,6 +585,84 @@ type TicketCreate struct {
 	Subject string `json:"subject"`
 }
 
+// TicketMessage A message of a ticket: an email from the customer or a reply of an agent.
+// The model has no email address and no header value.
+type TicketMessage struct {
+	// Attachments Metadata of the attachments.
+	Attachments []TicketMessageAttachment `json:"attachments"`
+
+	// AuthorId The `sub` of the principal that wrote the reply. Only for the kind `agent_reply`.
+	AuthorId *string `json:"authorId,omitempty"`
+
+	// CreatedAt Time when the message was created.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CustomerId ID of the customer. Only for the kind `customer_email`.
+	CustomerId *ResourceId `json:"customerId,omitempty"`
+
+	// DeliveryStatus Delivery status of the reply. Only for the kind `agent_reply`.
+	DeliveryStatus *TicketMessageDeliveryStatus `json:"deliveryStatus,omitempty"`
+
+	// FailureCode Reason of the failure. Only for the delivery status `failed`.
+	FailureCode *TicketReplyFailureCode `json:"failureCode,omitempty"`
+
+	// Id ID of the message.
+	Id ResourceId `json:"id"`
+
+	// Kind Kind of the message.
+	Kind TicketMessageKind `json:"kind"`
+
+	// SenderVerified True if the email checks of the helpdesk verified the sender. Only for the kind `customer_email`.
+	// For the kind `customer_email`, the service always sends `senderVerified`. A client must show a warning unless the value is `true`.
+	SenderVerified *bool `json:"senderVerified,omitempty"`
+
+	// Text Text of the message. It is content from an unknown sender for the kind `customer_email`.
+	// If an inbound email has no text body, for example an email with only attachments, the service sets `text` to `(no text)`.
+	Text string `json:"text"`
+
+	// TextTruncated True if the service cut the text.
+	TextTruncated bool `json:"textTruncated"`
+
+	// TicketId ID of the ticket.
+	TicketId ResourceId `json:"ticketId"`
+}
+
+// TicketMessageAttachment Metadata of a file that came with a message. The helpdesk does not keep the content.
+type TicketMessageAttachment struct {
+	// ContentType The content type that the sender declared, in lower case and with no parameter.
+	// The value is from an unknown sender. A client must not use it as the content type of a response.
+	ContentType string `json:"contentType"`
+
+	// Filename Safe file name.
+	Filename *TicketMessageFileName `json:"filename,omitempty"`
+
+	// SizeBytes Size of the file in bytes.
+	SizeBytes int64 `json:"sizeBytes"`
+}
+
+// TicketMessageDeliveryStatus Delivery status of a reply.
+// A client must accept an unknown value. A later release can add a value as a MINOR change.
+type TicketMessageDeliveryStatus string
+
+// TicketMessageFileName Safe file name of an attachment.
+// It has no slash, no backslash, no double quote, no control character, no format character, and no line or paragraph separator.
+// It does not start with a dot. It does not end with a dot or a space.
+// The pattern uses Unicode property classes. A client must use it in Unicode mode (the `u` flag in ECMAScript).
+type TicketMessageFileName = string
+
+// TicketMessageKind Kind of a ticket message.
+// A client must accept an unknown value. A later release can add a value as a MINOR change.
+type TicketMessageKind string
+
+// TicketMessagePage One page of ticket messages.
+type TicketMessagePage struct {
+	// Items Items of the page.
+	Items []TicketMessage `json:"items"`
+
+	// NextPageToken Token for the next page. No value means that this is the last page.
+	NextPageToken *string `json:"nextPageToken,omitempty"`
+}
+
 // TicketPage One page of tickets.
 type TicketPage struct {
 	// Items Items of the page.
@@ -445,6 +674,16 @@ type TicketPage struct {
 
 // TicketPriority Priority of a ticket.
 type TicketPriority string
+
+// TicketReplyCreate Request to send a reply to the customer of a ticket.
+type TicketReplyCreate struct {
+	// Text Text of the reply.
+	Text string `json:"text"`
+}
+
+// TicketReplyFailureCode Reason why the delivery of a reply failed.
+// A client must accept an unknown value. A later release can add a value as a MINOR change.
+type TicketReplyFailureCode string
 
 // TicketStatus Status of a ticket.
 type TicketStatus string
@@ -470,6 +709,9 @@ type CursorPageParamsPageSize = int32
 // CursorPageParamsPageToken defines model for CursorPageParams.pageToken.
 type CursorPageParamsPageToken = string
 
+// IdempotencyKeyHeader defines model for IdempotencyKeyHeader.
+type IdempotencyKeyHeader = string
+
 // TicketFiltersCustomerId A UUID in lowercase text form. The pattern is RE2 syntax.
 type TicketFiltersCustomerId = ResourceId
 
@@ -478,6 +720,12 @@ type TicketFiltersPriority = TicketPriority
 
 // TicketFiltersStatus Status of a ticket.
 type TicketFiltersStatus = TicketStatus
+
+// TicketMessagePageParamsPageSize defines model for TicketMessagePageParams.pageSize.
+type TicketMessagePageParamsPageSize = int32
+
+// TicketMessagePageParamsPageToken defines model for TicketMessagePageParams.pageToken.
+type TicketMessagePageParamsPageToken = string
 
 // CustomersListParams defines parameters for CustomersList.
 type CustomersListParams struct {
@@ -506,6 +754,26 @@ type TicketsListParams struct {
 	CustomerId *TicketFiltersCustomerId `form:"customerId,omitempty" json:"customerId,omitempty"`
 }
 
+// TicketMessagesListParams defines parameters for TicketMessagesList.
+type TicketMessagesListParams struct {
+	// PageToken Opaque token from `nextPageToken` of the previous page.
+	PageToken *TicketMessagePageParamsPageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
+
+	// PageSize Maximum number of items in the page.
+	PageSize *TicketMessagePageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
+// TicketMessagesReplyParams defines parameters for TicketMessagesReply.
+type TicketMessagesReplyParams struct {
+	// IdempotencyKey Key of the request. The same key with the same body returns the first result.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// TicketMessagesReply409ApplicationProblemPlusJSONResponseBody defines parameters for TicketMessagesReply.
+type TicketMessagesReply409ApplicationProblemPlusJSONResponseBody struct {
+	union json.RawMessage
+}
+
 // CustomersCreateJSONRequestBody defines body for CustomersCreate for application/json ContentType.
 type CustomersCreateJSONRequestBody = CustomerCreate
 
@@ -520,6 +788,71 @@ type TicketsCreateJSONRequestBody = TicketCreate
 
 // TicketsUpdateJSONRequestBody defines body for TicketsUpdate for application/json ContentType.
 type TicketsUpdateJSONRequestBody = TicketUpdate
+
+// TicketMessagesReplyJSONRequestBody defines body for TicketMessagesReply for application/json ContentType.
+type TicketMessagesReplyJSONRequestBody = TicketReplyCreate
+
+// AsHelpdeskConflict returns the union data inside the TicketMessagesReply409ApplicationProblemPlusJSONResponseBody as a HelpdeskConflict
+func (t TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) AsHelpdeskConflict() (HelpdeskConflict, error) {
+	var body HelpdeskConflict
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHelpdeskConflict overwrites any union data inside the TicketMessagesReply409ApplicationProblemPlusJSONResponseBody as the provided HelpdeskConflict
+func (t *TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) FromHelpdeskConflict(v HelpdeskConflict) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHelpdeskConflict performs a merge with any union data inside the TicketMessagesReply409ApplicationProblemPlusJSONResponseBody, using the provided HelpdeskConflict
+func (t *TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) MergeHelpdeskConflict(v HelpdeskConflict) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsHelpdeskRequestInProgress returns the union data inside the TicketMessagesReply409ApplicationProblemPlusJSONResponseBody as a HelpdeskRequestInProgress
+func (t TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) AsHelpdeskRequestInProgress() (HelpdeskRequestInProgress, error) {
+	var body HelpdeskRequestInProgress
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHelpdeskRequestInProgress overwrites any union data inside the TicketMessagesReply409ApplicationProblemPlusJSONResponseBody as the provided HelpdeskRequestInProgress
+func (t *TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) FromHelpdeskRequestInProgress(v HelpdeskRequestInProgress) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHelpdeskRequestInProgress performs a merge with any union data inside the TicketMessagesReply409ApplicationProblemPlusJSONResponseBody, using the provided HelpdeskRequestInProgress
+func (t *TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) MergeHelpdeskRequestInProgress(v HelpdeskRequestInProgress) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -550,6 +883,12 @@ type ServerInterface interface {
 
 	// (PATCH /v1/tickets/{ticketId})
 	TicketsUpdate(w http.ResponseWriter, r *http.Request, ticketId ResourceId)
+
+	// (GET /v1/tickets/{ticketId}/messages)
+	TicketMessagesList(w http.ResponseWriter, r *http.Request, ticketId ResourceId, params TicketMessagesListParams)
+
+	// (POST /v1/tickets/{ticketId}/replies)
+	TicketMessagesReply(w http.ResponseWriter, r *http.Request, ticketId ResourceId, params TicketMessagesReplyParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -838,6 +1177,111 @@ func (siw *ServerInterfaceWrapper) TicketsUpdate(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// TicketMessagesList operation middleware
+func (siw *ServerInterfaceWrapper) TicketMessagesList(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ticketId" -------------
+	var ticketId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ticketId", r.PathValue("ticketId"), &ticketId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ticketId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params TicketMessagesListParams
+
+	// ------------- Optional query parameter "pageToken" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "pageToken", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pageToken"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageToken", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "pageSize", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pageSize"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TicketMessagesList(w, r, ticketId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TicketMessagesReply operation middleware
+func (siw *ServerInterfaceWrapper) TicketMessagesReply(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ticketId" -------------
+	var ticketId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ticketId", r.PathValue("ticketId"), &ticketId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ticketId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params TicketMessagesReplyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TicketMessagesReply(w, r, ticketId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -967,6 +1411,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tickets", wrapper.TicketsCreate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets/{ticketId}", wrapper.TicketsGet)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/tickets/{ticketId}", wrapper.TicketsUpdate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets/{ticketId}/messages", wrapper.TicketMessagesList)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tickets/{ticketId}/replies", wrapper.TicketMessagesReply)
 
 	return m
 }
@@ -2641,6 +3087,473 @@ func (response TicketsUpdate503ApplicationProblemPlusJSONResponse) VisitTicketsU
 	return err
 }
 
+type TicketMessagesListRequestObject struct {
+	TicketId ResourceId `json:"ticketId"`
+	Params   TicketMessagesListParams
+}
+
+type TicketMessagesListResponseObject interface {
+	VisitTicketMessagesListResponse(w http.ResponseWriter) error
+}
+
+type TicketMessagesList200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesList200JSONResponse struct {
+	Body    TicketMessagePage
+	Headers TicketMessagesList200ResponseHeaders
+}
+
+func (response TicketMessagesList200JSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesList400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesList400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TicketMessagesList400ResponseHeaders
+}
+
+func (response TicketMessagesList400ApplicationProblemPlusJSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesList401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesList401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TicketMessagesList401ResponseHeaders
+}
+
+func (response TicketMessagesList401ApplicationProblemPlusJSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesList403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesList403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TicketMessagesList403ResponseHeaders
+}
+
+func (response TicketMessagesList403ApplicationProblemPlusJSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesList404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesList404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TicketMessagesList404ResponseHeaders
+}
+
+func (response TicketMessagesList404ApplicationProblemPlusJSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesList429ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   int32
+}
+
+type TicketMessagesList429ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskTooManyRequests
+	Headers TicketMessagesList429ResponseHeaders
+}
+
+func (response TicketMessagesList429ApplicationProblemPlusJSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesList500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesList500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TicketMessagesList500ResponseHeaders
+}
+
+func (response TicketMessagesList500ApplicationProblemPlusJSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesList503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TicketMessagesList503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TicketMessagesList503ResponseHeaders
+}
+
+func (response TicketMessagesList503ApplicationProblemPlusJSONResponse) VisitTicketMessagesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReplyRequestObject struct {
+	TicketId ResourceId `json:"ticketId"`
+	Params   TicketMessagesReplyParams
+	Body     *TicketMessagesReplyJSONRequestBody
+}
+
+type TicketMessagesReplyResponseObject interface {
+	VisitTicketMessagesReplyResponse(w http.ResponseWriter) error
+}
+
+type TicketMessagesReply202ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesReply202JSONResponse struct {
+	Body    TicketMessage
+	Headers TicketMessagesReply202ResponseHeaders
+}
+
+func (response TicketMessagesReply202JSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesReply400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TicketMessagesReply400ResponseHeaders
+}
+
+func (response TicketMessagesReply400ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesReply401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TicketMessagesReply401ResponseHeaders
+}
+
+func (response TicketMessagesReply401ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesReply403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TicketMessagesReply403ResponseHeaders
+}
+
+func (response TicketMessagesReply403ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesReply404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TicketMessagesReply404ResponseHeaders
+}
+
+func (response TicketMessagesReply404ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply409ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TicketMessagesReply409ApplicationProblemPlusJSONResponse struct {
+	Body    TicketMessagesReply409ApplicationProblemPlusJSONResponseBody
+	Headers TicketMessagesReply409ResponseHeaders
+}
+
+func (response TicketMessagesReply409ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body.union); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply422ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesReply422ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnprocessableContent
+	Headers TicketMessagesReply422ResponseHeaders
+}
+
+func (response TicketMessagesReply422ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply429ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   int32
+}
+
+type TicketMessagesReply429ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskTooManyRequests
+	Headers TicketMessagesReply429ResponseHeaders
+}
+
+func (response TicketMessagesReply429ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketMessagesReply500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TicketMessagesReply500ResponseHeaders
+}
+
+func (response TicketMessagesReply500ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketMessagesReply503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TicketMessagesReply503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TicketMessagesReply503ResponseHeaders
+}
+
+func (response TicketMessagesReply503ApplicationProblemPlusJSONResponse) VisitTicketMessagesReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -2670,6 +3583,12 @@ type StrictServerInterface interface {
 
 	// (PATCH /v1/tickets/{ticketId})
 	TicketsUpdate(ctx context.Context, request TicketsUpdateRequestObject) (TicketsUpdateResponseObject, error)
+
+	// (GET /v1/tickets/{ticketId}/messages)
+	TicketMessagesList(ctx context.Context, request TicketMessagesListRequestObject) (TicketMessagesListResponseObject, error)
+
+	// (POST /v1/tickets/{ticketId}/replies)
+	TicketMessagesReply(ctx context.Context, request TicketMessagesReplyRequestObject) (TicketMessagesReplyResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -2967,6 +3886,67 @@ func (sh *strictHandler) TicketsUpdate(w http.ResponseWriter, r *http.Request, t
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TicketsUpdateResponseObject); ok {
 		if err := validResponse.VisitTicketsUpdateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TicketMessagesList operation middleware
+func (sh *strictHandler) TicketMessagesList(w http.ResponseWriter, r *http.Request, ticketId ResourceId, params TicketMessagesListParams) {
+	var request TicketMessagesListRequestObject
+
+	request.TicketId = ticketId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TicketMessagesList(ctx, request.(TicketMessagesListRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TicketMessagesList")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TicketMessagesListResponseObject); ok {
+		if err := validResponse.VisitTicketMessagesListResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TicketMessagesReply operation middleware
+func (sh *strictHandler) TicketMessagesReply(w http.ResponseWriter, r *http.Request, ticketId ResourceId, params TicketMessagesReplyParams) {
+	var request TicketMessagesReplyRequestObject
+
+	request.TicketId = ticketId
+	request.Params = params
+
+	var body TicketMessagesReplyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TicketMessagesReply(ctx, request.(TicketMessagesReplyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TicketMessagesReply")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TicketMessagesReplyResponseObject); ok {
+		if err := validResponse.VisitTicketMessagesReplyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

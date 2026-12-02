@@ -307,6 +307,105 @@
       },
       "description": "The name, the email address, or the phone number of a customer changed.",
       "type": "helpdesk.customer.updated"
+    },
+    {
+      "dataSchema": {
+        "$defs": {
+          "EventResourceId": {
+            "description": "A UUID in lowercase text form. The pattern is RE2 syntax.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "MessageReceivedChannel": {
+            "anyOf": [
+              {
+                "const": "email",
+                "type": "string"
+              }
+            ],
+            "description": "Channel of the event `helpdesk.message.received`."
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Data of the event `helpdesk.message.received`. It has no text, no address, and no subject.",
+        "properties": {
+          "channel": {
+            "$ref": "#/$defs/MessageReceivedChannel",
+            "description": "Channel of the message."
+          },
+          "messageId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the message."
+          },
+          "number": {
+            "description": "Number of the ticket.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ticketCreated": {
+            "description": "True if this message created the ticket.",
+            "type": "boolean"
+          },
+          "ticketId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the ticket."
+          }
+        },
+        "required": [
+          "ticketId",
+          "number",
+          "messageId",
+          "channel",
+          "ticketCreated"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "not": {}
+        }
+      },
+      "description": "A message of a customer came in on a ticket.",
+      "type": "helpdesk.message.received"
+    },
+    {
+      "dataSchema": {
+        "$defs": {
+          "EventResourceId": {
+            "description": "A UUID in lowercase text form. The pattern is RE2 syntax.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Data of the event `helpdesk.reply.created`. It has no text and no address.",
+        "properties": {
+          "messageId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the reply message."
+          },
+          "number": {
+            "description": "Number of the ticket.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ticketId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the ticket."
+          }
+        },
+        "required": [
+          "ticketId",
+          "number",
+          "messageId"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "not": {}
+        }
+      },
+      "description": "An agent made a reply on a ticket.",
+      "type": "helpdesk.reply.created"
     }
   ],
   "source": "/helpdesk"
