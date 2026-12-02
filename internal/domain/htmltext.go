@@ -20,7 +20,7 @@ var blockAtoms = map[atom.Atom]bool{
 
 // skipAtoms are the elements whose content is not text for a reader.
 var skipAtoms = map[atom.Atom]bool{
-	atom.Script: true, atom.Style: true, atom.Head: true, atom.Title: true, atom.Noscript: true,
+	atom.Script: true, atom.Style: true, atom.Title: true, atom.Noscript: true,
 	atom.Template: true, atom.Iframe: true, atom.Object: true, atom.Embed: true, atom.Svg: true,
 }
 

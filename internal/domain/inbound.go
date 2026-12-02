@@ -137,6 +137,28 @@ func (p InboundPolicy) RecipientAccepted(recipients []string) bool {
 	return false
 }
 
+// SenderVerified tells whether the sender of the message is verified. The DMARC
+// verdict must be pass. The From header must also have exactly one domain, so
+// the verdict cannot be for another domain than the one of the sender.
+func (m InboundEmail) SenderVerified() bool {
+	if !m.Verdicts.Verified() || len(m.From) == 0 {
+		return false
+	}
+	first := addressDomain(m.From[0].Address)
+	for _, a := range m.From[1:] {
+		if addressDomain(a.Address) != first {
+			return false
+		}
+	}
+	return true
+}
+
+// addressDomain returns the lower case domain of an address.
+func addressDomain(address string) string {
+	i := strings.LastIndexByte(address, '@')
+	return strings.ToLower(address[i+1:])
+}
+
 // Sender returns the first address of the From header.
 func Sender(from []InboundAddress) (InboundAddress, bool) {
 	if len(from) == 0 {

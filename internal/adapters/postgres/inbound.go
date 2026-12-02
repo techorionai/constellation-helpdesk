@@ -136,12 +136,18 @@ func (r *Inbound) TicketByNumber(ctx context.Context, customerID string, number 
 }
 
 // CountEmailTickets counts the tickets of the channel email of the customer
-// that were made at or after since.
-func (r *Inbound) CountEmailTickets(ctx context.Context, customerID string, since time.Time) (int, error) {
+// that were made at or after since. If verifiedOnly is true, it counts only the
+// tickets whose first message has sender_verified true.
+func (r *Inbound) CountEmailTickets(ctx context.Context, customerID string, since time.Time, verifiedOnly bool) (int, error) {
 	var n int
 	err := clientpg.Conn(ctx, r.pool).QueryRow(ctx, `
-		SELECT count(*) FROM tickets WHERE customer_id = $1 AND channel = 'email' AND created_at >= $2`,
-		customerID, since).Scan(&n)
+		SELECT count(*) FROM tickets t
+		WHERE t.customer_id = $1 AND t.channel = 'email' AND t.created_at >= $2
+		AND (NOT $3 OR EXISTS (
+			SELECT 1 FROM (
+				SELECT sender_verified FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at, id LIMIT 1
+			) fm WHERE fm.sender_verified = true))`,
+		customerID, since, verifiedOnly).Scan(&n)
 	return n, wrapInbound("count the tickets of the sender", err)
 }
 

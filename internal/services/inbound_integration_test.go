@@ -855,3 +855,43 @@ func waitFor(t *testing.T, limit time.Duration, cond func() bool) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// I22 (R5): a From header with a second domain and DMARC pass does not verify
+// the sender. The message does not go to the ticket of the first sender.
+func TestInbound_I22_TwoFromDomains(t *testing.T) {
+	f := newInboundFixture(t)
+	rf := fixtureOn(t, f.srv)
+	m := withHeader(f.mail(rf.email, "Re: Printer [#"+itoa(rf.ticket.Number)+"]", "Spoof-TEXT"))
+	name := "Attacker"
+	m.From = append(m.From, email.InboundAddress{Address: "attacker@attacker.test", Name: &name})
+	id := f.deliver(t, m)
+	f.wantOutcome(t, id, "ticket_created")
+	tk := f.ticketOf(t, id)
+	if tk.ID == rf.ticket.ID {
+		t.Fatal("a message with 2 From domains added a message to an existing ticket")
+	}
+	msgs := f.messages(t, tk.ID)
+	if len(msgs) != 1 || msgs[0].SenderVerified == nil || *msgs[0].SenderVerified {
+		t.Fatalf("messages = %+v, want senderVerified false", msgs)
+	}
+	if n := count(t, f.srv, `SELECT count(*) FROM ticket_messages WHERE ticket_id = $1`, rf.ticket.ID); n != 0 {
+		t.Fatalf("the first ticket has %d messages, want 0", n)
+	}
+}
+
+// I23 (R6): unverified tickets do not use the sender limit of a verified email
+// of the same customer.
+func TestInbound_I23_UnverifiedNotInSenderLimit(t *testing.T) {
+	f := newInboundFixture(t, testserver.WithConfigure(func(c *config.Config) {
+		c.Inbound.MaxNewTicketsPerSenderPerHour = 2
+	}))
+	from := sender()
+	for i := range 2 {
+		m := withHeader(f.mail(from, "Spoof "+itoa(int64(i)), "text"))
+		m.Verdicts.Dmarc = "none"
+		f.wantOutcome(t, f.deliver(t, m), "ticket_created")
+	}
+	f.wantOutcome(t, f.deliver(t, withHeader(f.mail(from, "Real 1", "text"))), "ticket_created")
+	f.wantOutcome(t, f.deliver(t, withHeader(f.mail(from, "Real 2", "text"))), "ticket_created")
+	f.wantOutcome(t, f.deliver(t, withHeader(f.mail(from, "Real 3", "text"))), "limited")
+}

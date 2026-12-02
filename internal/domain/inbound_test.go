@@ -332,3 +332,40 @@ func TestInboundU17_CustomerScope(t *testing.T) {
 		t.Fatalf("error = %v, want boom", err)
 	}
 }
+
+// InboundU4 (R5): a From header with a second domain is not verified, whatever
+// the DMARC verdict says. The same domain, in any case, stays verified.
+func TestInboundU4_VerifiedFromDomains(t *testing.T) {
+	m := goodEmail()
+	if !m.SenderVerified() {
+		t.Fatal("one mailbox with DMARC pass must be verified")
+	}
+	m.From = append(m.From, domain.InboundAddress{Address: "other@CUSTOMER.test"})
+	if !m.SenderVerified() {
+		t.Fatal("2 mailboxes of one domain with DMARC pass must be verified")
+	}
+	m.From = append(m.From, domain.InboundAddress{Address: "attacker@attacker.test"})
+	if m.SenderVerified() {
+		t.Fatal("a mailbox of another domain must make the sender not verified")
+	}
+	m = goodEmail()
+	m.Verdicts.DMARC = domain.VerdictGray
+	if m.SenderVerified() {
+		t.Fatal("DMARC gray must not be verified")
+	}
+	if (domain.InboundEmail{Verdicts: m.Verdicts}).SenderVerified() {
+		t.Fatal("no From mailbox must not be verified")
+	}
+}
+
+// InboundU11 (R10): an HTML part with a head that has no end tag keeps its text.
+func TestInboundU11_HeadNotClosed(t *testing.T) {
+	for _, src := range []string{`<head><p>Hello</p>`, `<head><title>x</title><body><p>Hello</p>`} {
+		if got := domain.HTMLToText(src); !strings.Contains(got, "Hello") || strings.Contains(got, "x\n") && strings.HasPrefix(got, "x") {
+			t.Errorf("HTMLToText(%q) = %q", src, got)
+		}
+	}
+	if got := domain.HTMLToText(`<head><title>Secret title</title></head><p>Hello</p>`); got != "Hello" {
+		t.Errorf("title text must stay out of the body: %q", got)
+	}
+}

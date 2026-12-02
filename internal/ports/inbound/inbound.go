@@ -45,8 +45,9 @@ type Store interface {
 	// TicketByNumber returns the ticket of the customer with the number.
 	TicketByNumber(ctx context.Context, customerID string, number int64) (string, bool, error)
 	// CountEmailTickets counts the tickets of the channel email of the customer
-	// that were made at or after since.
-	CountEmailTickets(ctx context.Context, customerID string, since time.Time) (int, error)
+	// that were made at or after since. If verifiedOnly is true, it counts only the
+	// tickets whose first message has sender_verified true.
+	CountEmailTickets(ctx context.Context, customerID string, since time.Time, verifiedOnly bool) (int, error)
 	// LockUnverified takes the transaction lock of the unverified limit. It
 	// waits until the lock is free. The lock ends with the transaction.
 	LockUnverified(ctx context.Context) error

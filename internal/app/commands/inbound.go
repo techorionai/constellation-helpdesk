@@ -257,9 +257,20 @@ func (h *ReceiveInboundEmailHandler) afterCommit(ctx context.Context, res inboun
 // process is the transaction of one message. The steps are the steps of D18.
 func (h *ReceiveInboundEmailHandler) process(ctx context.Context, cmd ReceiveInboundEmail, m domain.InboundEmail, res *inboundResult) error {
 	now := timestamp(h.d.Now)
-	verified := m.Verdicts.Verified()
+	verified := m.SenderVerified()
 	sender, _ := domain.Sender(m.From)
 	since := now.Add(-domain.LimitWindow)
+
+	// 0. An unverified sender: take the lock of the unverified limit before any
+	// customer row lock, so each transaction takes the locks in the same order.
+	// The lock stays until the commit, so one count is enough for the whole call.
+	overUnverified := false
+	if !verified {
+		var err error
+		if overUnverified, err = h.overUnverified(ctx, since); err != nil {
+			return err
+		}
+	}
 
 	// 1. Find the customer by the email key.
 	cust, err := h.d.Customers.FindByEmail(ctx, domain.EmailKey(sender.Address))
@@ -273,15 +284,9 @@ func (h *ReceiveInboundEmailHandler) process(ctx context.Context, cmd ReceiveInb
 		if m.AutoSubmitted {
 			return h.finish(ctx, cmd, res, now, domain.OutcomeIgnoredAutoSubmitted)
 		}
-		if !verified {
-			over, err := h.overUnverified(ctx, since)
-			if err != nil {
-				return err
-			}
-			if over {
-				res.limit = domain.LimitUnverified
-				return h.finish(ctx, cmd, res, now, domain.OutcomeLimited)
-			}
+		if overUnverified {
+			res.limit = domain.LimitUnverified
+			return h.finish(ctx, cmd, res, now, domain.OutcomeLimited)
 		}
 		id, err := h.d.NewID()
 		if err != nil {
@@ -335,7 +340,7 @@ func (h *ReceiveInboundEmailHandler) process(ctx context.Context, cmd ReceiveInb
 	if m.AutoSubmitted {
 		return h.finish(ctx, cmd, res, now, domain.OutcomeIgnoredAutoSubmitted)
 	}
-	count, err := h.d.Store.CountEmailTickets(ctx, cust.ID, since)
+	count, err := h.d.Store.CountEmailTickets(ctx, cust.ID, since, verified)
 	if err != nil {
 		return err
 	}
@@ -343,15 +348,9 @@ func (h *ReceiveInboundEmailHandler) process(ctx context.Context, cmd ReceiveInb
 		res.limit = domain.LimitSender
 		return h.finish(ctx, cmd, res, now, domain.OutcomeLimited)
 	}
-	if !verified {
-		over, err := h.overUnverified(ctx, since)
-		if err != nil {
-			return err
-		}
-		if over {
-			res.limit = domain.LimitUnverified
-			return h.finish(ctx, cmd, res, now, domain.OutcomeLimited)
-		}
+	if overUnverified {
+		res.limit = domain.LimitUnverified
+		return h.finish(ctx, cmd, res, now, domain.OutcomeLimited)
 	}
 	return h.createTicket(ctx, cmd, m, res, now, cust, verified)
 }
