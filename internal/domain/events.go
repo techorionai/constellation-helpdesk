@@ -57,3 +57,28 @@ type TicketStatusChangedData struct {
 	From     TicketStatus `json:"from"`
 	To       TicketStatus `json:"to"`
 }
+
+// Types of the events of a message. They are the types of the contract. Only
+// the inbound path of the helpdesk (idea 033) writes helpdesk.message.received.
+const (
+	EventMessageReceived = "helpdesk.message.received"
+	EventReplyCreated    = "helpdesk.reply.created"
+)
+
+// ReplyCreatedData is the data of the event helpdesk.reply.created. It has no
+// text and no address.
+type ReplyCreatedData struct {
+	TicketID  string `json:"ticketId"`
+	Number    int64  `json:"number"`
+	MessageID string `json:"messageId"`
+}
+
+// MessageReceivedData is the data of the event helpdesk.message.received. It has
+// no text, no address, and no subject.
+type MessageReceivedData struct {
+	TicketID      string `json:"ticketId"`
+	Number        int64  `json:"number"`
+	MessageID     string `json:"messageId"`
+	Channel       string `json:"channel"`
+	TicketCreated bool   `json:"ticketCreated"`
+}

@@ -75,10 +75,21 @@ type Ticket struct {
 	Description *string
 	Status      TicketStatus
 	Priority    TicketPriority
-	CustomerID  string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// Channel tells how the ticket came in: api or email.
+	Channel    TicketChannel
+	CustomerID string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
+
+// TicketChannel is the channel of a ticket.
+type TicketChannel string
+
+// The channels of a ticket. Only idea 033 makes a ticket with the channel email.
+const (
+	ChannelAPI   TicketChannel = "api"
+	ChannelEmail TicketChannel = "email"
+)
 
 // NewTicketInput is the input to create a ticket.
 type NewTicketInput struct {
@@ -117,7 +128,7 @@ func (in NewTicketInput) Validate() []FieldError {
 func NewTicket(id string, in NewTicketInput, now time.Time) Ticket {
 	return Ticket{
 		ID: id, Subject: in.Subject, Description: in.Description, Status: StatusOpen,
-		Priority: in.EffectivePriority(), CustomerID: in.CustomerID, CreatedAt: now, UpdatedAt: now,
+		Priority: in.EffectivePriority(), Channel: ChannelAPI, CustomerID: in.CustomerID, CreatedAt: now, UpdatedAt: now,
 	}
 }
 
