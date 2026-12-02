@@ -1,6 +1,6 @@
 # constellation-helpdesk
 
-The helpdesk service of the Constellation platform. It keeps customers and tickets. It publishes its permission manifest to the identity service, and it registers its event types with the events service at start. It writes an event for each change through the outbox, and an audit entry for each change and for each refused change through the audit outbox.
+The helpdesk service of the Constellation platform. It keeps customers, tickets, and the messages of tickets. An agent sends a reply to the customer by email through the email service. It publishes its permission manifest to the identity service, and it registers its event types with the events service at start. It writes an event for each change through the outbox, and an audit entry for each change and for each refused change through the audit outbox.
 
 The service also serves a web UI. See [Web UI](docs/web-ui.md).
 

@@ -30,6 +30,14 @@ The service reads its settings from environment variables with the prefix `HELPD
 | `HELPDESK_CLIENT__*` | required | `auth/clientcred.Config` of platform-go | The service client `helpdesk` of identity: `ID`, `KEY_ID`, `PRIVATE_KEY` (or `PRIVATE_KEY_FILE`), `ISSUER`, `TOKEN_URL`. The service uses it to publish its manifest, to register its event types, and to call introspection. |
 | `HELPDESK_IDENTITY__URL` | required | `clients/identity.Config` of platform-go | Internal URL of identity. Also `HELPDESK_IDENTITY__ALLOW_INSECURE_HTTP`. |
 | `HELPDESK_EVENTS__URL` | required | `clients/events.Config` of platform-go | Internal URL of the events service. Also `HELPDESK_EVENTS__TIMEOUT` and `HELPDESK_EVENTS__ALLOW_INSECURE_HTTP`. |
+| `HELPDESK_EMAIL__URL` | required | `clients/email.Config` of platform-go | Internal URL of the email service. Also `HELPDESK_EMAIL__ALLOW_INSECURE_HTTP` (default `false`, use it for local tests only). |
+| `HELPDESK_EMAIL__TIMEOUT` | `10s` | `1s` to `60s` | Time limit of one request to the email service. It includes the token request. |
+| `HELPDESK_EMAIL__FROM` | required | One email address, with no name | Sender address of each reply. A sender rule of the app `helpdesk` in the email service must allow it. Else each reply fails with `sender_not_allowed`. |
+| `HELPDESK_EMAIL__FROM_NAME` | `Support` | 1 to 100 characters, no control character | Display name of the sender. |
+| `HELPDESK_REPLIES__POLL_INTERVAL` | `2s` | `100ms` to `1m` | Time between two claims of due replies. A new reply wakes the worker at once. |
+| `HELPDESK_REPLIES__MAX_AGE` | `2h` | `10m` to `24h` | Age of a pending reply after which it fails with `expired`. |
+| `HELPDESK_REPLIES__LEASE` | `60s` | `30s` to `10m`, and larger than `HELPDESK_EMAIL__TIMEOUT` | Time that a claimed reply stays hidden from other instances. |
+| `HELPDESK_REPLIES__BATCH_SIZE` | `10` | `1` to `100` | Largest number of replies of one claim. |
 | `HELPDESK_AUDIT__REFUSED_LIMIT_PER_MINUTE` | `60` | `1` to `10000` | Largest number of audit entries of the results `invalid` and `denied` that one principal writes in one minute. The limit is in each process. |
 | `HELPDESK_RETENTION__<JOB>__PERIOD`, `__INTERVAL`, `__BATCH_SIZE` | see `retention.md` | Same as `retention.Config` of platform-go | The 4 retention jobs `OUTBOX`, `EVENT_STREAM`, `AUDIT_OUTBOX`, and `AUDIT_STREAM`. |
 
@@ -72,12 +80,13 @@ clients:
     name: Helpdesk service
     roles:
       - events:producer
+      - email:sender
     keys:
       - kid: helpdesk-2026-11
         jwk: { kty: EC, crv: P-256, x: "...", y: "..." }
 ```
 
-The client needs the role `events:producer`, so that it can register its event types. The implicit role `identity:service` lets it publish its manifest and call introspection. The roles `helpdesk:support_agent` and `helpdesk:viewer` come from the manifest of the service. Give them to the clients of agents and of scripts.
+The client needs the role `events:producer`, so that it can register its event types. It also needs the role `email:sender` of the email service, so that it can send the replies and read its own messages. The role gives the permissions `email:message:send` and `email:message:read`. The service makes two email clients, one for each scope, so that each call has the least permission. The implicit role `identity:service` lets it publish its manifest and call introspection. The roles `helpdesk:support_agent` and `helpdesk:viewer` come from the manifest of the service. Give them to the clients of agents and of scripts.
 
 ## Commands
 

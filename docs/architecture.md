@@ -1,6 +1,6 @@
 # Architecture
 
-The helpdesk service keeps customers and tickets. A person, an agent, or a script calls the API of the contract in `constellation-contracts`. See sections 4, 5.1, 6, 7, and 9 of `VISION.md` in the planner repository.
+The helpdesk service keeps customers, tickets, and the messages of tickets. It sends the replies of agents by email through the email service. A person, an agent, or a script calls the API of the contract in `constellation-contracts`. See sections 4, 5.1, 6, 7, and 9 of `VISION.md` in the planner repository.
 
 ## Layout
 
@@ -10,12 +10,16 @@ The code follows the hexagonal architecture guide of the planner repository.
 | ------ | ------- |
 | `cmd/helpdesk/` | `main.go` (`serve`) and `healthcheck.go`. |
 | `api/openapi/` | Copy of the OpenAPI file, of the permission manifest, and of the event type file from `constellation-contracts`. `CONTRACTS_VERSION` gives the release tag. |
-| `internal/domain/` | The rules of a customer and of a ticket, the changed fields, and the event data. It imports the standard library only. |
+| `internal/domain/` | The rules of a customer, of a ticket, and of a message (the reply checks, the subject and the thread rules, and the delivery rules), the changed fields, and the event data. It imports the standard library only. |
 | `internal/ports/customers/` | The port of the customer store. |
 | `internal/ports/tickets/` | The port of the ticket store. |
-| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port and of the ticket port. |
-| `internal/app/commands/` | The use cases `CreateCustomer`, `UpdateCustomer`, `CreateTicket`, and `UpdateTicket`, and the writer of the audit entries of refused requests. |
-| `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, and `ListTickets`, and the page token. |
+| `internal/ports/messages/` | The port of the store of the messages and of the idempotency keys of the replies. |
+| `internal/ports/mailer/` | The port of the email service (`Send` and `Get`). The domain does not import the email client. |
+| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port, the ticket port, and the message port. |
+| `internal/adapters/emailservice/` | The adapter of the mailer port. It uses two clients of `clients/email` of platform-go: one with the scope `email:message:send` and one with the scope `email:message:read`. |
+| `internal/app/commands/` | The use cases `CreateCustomer`, `UpdateCustomer`, `CreateTicket`, `UpdateTicket`, and `ReplyToTicket`, and the writer of the audit entries of refused requests. |
+| `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, `ListTickets`, and `ListTicketMessages`, and the page token. |
+| `internal/app/workers/` | The reply worker. It sends the pending replies through the email service and reads the `Message-ID` of the sent emails. |
 | `internal/handlers/http/` | The HTTP handlers, the scope table, and the error map. |
 | `internal/handlers/http/gen/` | The generated server code. |
 | `internal/handlers/web/` | The handler that serves the web UI: the files, the fallback to `index.html`, `/config.json`, and the security headers. It does not call the application layer. |
@@ -41,10 +45,12 @@ The depguard rules of `.golangci.yml` check the layers. The lint test in `resour
 | `POST /v1/tickets` | `Tickets_create` | `helpdesk:ticket:write` |
 | `GET /v1/tickets/{ticketId}` | `Tickets_get` | `helpdesk:ticket:read` |
 | `PATCH /v1/tickets/{ticketId}` | `Tickets_update` | `helpdesk:ticket:write` |
+| `GET /v1/tickets/{ticketId}/messages` | `TicketMessages_list` | `helpdesk:ticket:read` |
+| `POST /v1/tickets/{ticketId}/replies` | `TicketMessages_reply` | `helpdesk:ticket:reply` |
 
 The public listener has these other routes: `/mcp` and `/.well-known/oauth-protected-resource/mcp` (MCP), and `/` (the web UI). The REST handler owns `/v1/` and `/v1`. A path under `/.well-known/` that has no handler gives a 404 of the UI handler, not HTML. See `web-ui.md`.
 
-The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed).
+The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed). A route that changes data is a route with a scope of the write scope list: `helpdesk:ticket:write`, `helpdesk:customer:write`, and `helpdesk:ticket:reply`. Each such route has audit data. The start fails if one has none.
 
 ## The MCP route
 
@@ -61,14 +67,14 @@ The service accepts JWT access tokens and personal API tokens. `auth.ByFormat` s
 3. Run the migrations with the advisory lock. The order is the outbox set (table `platform_outbox`), the audit outbox set (table `platform_audit_outbox`), and then the own set.
 4. Start the event relay, the audit relay, the retention runner, and the revocation listener in goroutines. The listener reads `events.stream:identity` and removes the cached result of a revoked API token. The readiness does not depend on the listener. If the listener cannot read the stream, it logs a warning and tries again.
 5. Publish the manifest to identity, and register the event types with the events service, in the background. The two checks are part of `/readyz`.
-6. Make the writers, the commands, and the queries with their decorators (logging and tracing). Make the MCP server with its tools and the link templates. Make the web UI handler. If the binary has no UI, write the log record `the binary has no web UI`. Start the public server with the REST routes, the MCP routes, and the UI route. Mark the service as started.
+6. Make the email clients, the writers, the commands, and the queries with their decorators (logging and tracing). Start the reply worker. It stops with the relays. Make the MCP server with its tools and the link templates. Make the web UI handler. If the binary has no UI, write the log record `the binary has no web UI`. Start the public server with the REST routes, the MCP routes, and the UI route. Mark the service as started.
 7. At shutdown: drain the admin server, stop the public server, stop the publishers, the relays, the retention runner, and the revocation listener, stop the verifier, close the clients, and stop the admin server last.
 
-The service does not wait for identity or for the events service. It stays not ready, and it tries again with a backoff. A registry response that is larger than the size limit is different. The manifest publisher and the event type publisher stop with an error and do not try again. `/readyz` stays 503 until the operator restarts the service. The tests of the helpdesk do not send an oversized registry response. The tests of the size limit are in `constellation-platform-go` v0.16.0.
+The service does not wait for identity, for the events service, or for the email service. It stays not ready, and it tries again with a backoff. A registry response that is larger than the size limit is different. The manifest publisher and the event type publisher stop with an error and do not try again. `/readyz` stays 503 until the operator restarts the service. The tests of the helpdesk do not send an oversized registry response. The tests of the size limit are in `constellation-platform-go` v0.16.0.
 
 ## Data model
 
-Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`.
+Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`. Migration `0003_ticket_messages` adds the column `tickets.channel` and the tables `ticket_messages` and `reply_idempotency_keys`.
 
 | Column of `tickets` | Type | Note |
 | ------------------- | ---- | ---- |
@@ -78,16 +84,25 @@ Migration `0001_customers` makes the table `customers`. Migration `0002_tickets`
 | `description` | `text` | Null if the ticket has no description. |
 | `status` | `text` | `open`, `pending`, `resolved`, or `closed`. A check constraint keeps the values. |
 | `priority` | `text` | `low`, `normal`, `high`, or `urgent`. A check constraint keeps the values. |
+| `channel` | `text` | `api` or `email`. The default is `api`. A check constraint keeps the values. |
 | `customer_id` | `uuid` | Not null. Foreign key to `customers(id)`. |
 | `created_at`, `updated_at` | `timestamptz` | Not null. |
 
-The indexes are `(created_at desc, id desc)`, `(status, created_at desc, id desc)`, `(priority, created_at desc, id desc)`, and `(customer_id, created_at desc, id desc)`. They serve the list and its filters. The migration adds a new table only, so the previous version of the service runs with it.
+The table `ticket_messages` has a message of a ticket: a `customer_email` (written by the inbound path) or an `agent_reply`. A reply has the delivery state (`delivery_status`, `failure_code`, `email_message_id`, `message_id_header`, `accepted_at`, `attempts`, and `next_attempt_at`) and the data of the email request (`email_request`: `to`, `subject`, `inReplyTo`, and `references`). Check constraints keep the columns of each kind. The index `(ticket_id, created_at, id)` serves the list. The partial index on `next_attempt_at` serves the worker. The partial index on `message_id_header` serves the inbound path. The table `reply_idempotency_keys` has the principal, the key, the hash of the ticket ID and the text, the reply ID, and the time. The migration only adds, so the previous version of the service runs with it.
+
+The indexes of `tickets` are `(created_at desc, id desc)`, `(status, created_at desc, id desc)`, `(priority, created_at desc, id desc)`, and `(customer_id, created_at desc, id desc)`. They serve the list and its filters.
 
 ## Transactions
 
 A change of a customer or of a ticket runs in one database transaction. The transaction has the business row, the event in the outbox, and the audit entry in the audit outbox. After the commit, a hook tells both relays that new rows exist. If any step fails, the transaction rolls back, and nothing is written. The relays publish the rows to the Valkey streams `events.stream:helpdesk` and `audit.stream:helpdesk`.
 
 An update of a ticket locks the row with `SELECT ... FOR UPDATE` before it computes the changes. Parallel updates of one ticket compute their changes one after the other. A create gives the number from the database and writes the event with it in the same transaction.
+
+## The reply
+
+A reply runs in one transaction with `lock_timeout` of 5 seconds. The steps are in this order: (a) if the request has an `Idempotency-Key`, add the key row (a key row that is older than 24 hours changes to the new request), (b) if a current key row exists, return the first reply for the same hash or give 422 for another hash, (c) lock the ticket row with `SELECT ... FOR UPDATE`, (d) refuse a `closed` ticket, (e) write the reply row, the event `helpdesk.reply.created`, and the audit entry `helpdesk:ticket:reply`. The lock on the ticket row stops a reply and a change to `closed` from committing in the wrong order. The foreign key from the key row to the reply row is deferred, because step (a) runs before step (e).
+
+The reply worker claims due rows with `FOR UPDATE SKIP LOCKED` and a lease (`next_attempt_at` is the time plus `HELPDESK_REPLIES__LEASE`), so more instances can run. For a `pending` row it calls `Messages_send` of the email service with `Idempotency-Key` equal to the reply ID. A second call after a crash gives the first message and no second email. For an `accepted` row it calls `Messages_get` until the status is final, and keeps the `Message-ID` header. A temporary error retries with a backoff of 5 seconds to 5 minutes with full jitter, or with the `Retry-After` value of the email service (a maximum of 5 minutes). A pending row that is older than `HELPDESK_REPLIES__MAX_AGE` fails with `expired`. An accepted row fails with `expired` 24 hours after its first accepted send. A stop of the service gives the claimed rows back. The loop of the worker also deletes the key rows that are older than 24 hours. The status changes of the worker write no event and no audit entry. They write a log record with the reply ID and the result. The email service writes its own audit entry and events. The logs have no address, no subject, and no text.
 
 A refused request has no change. A refused write (`denied` or `invalid`) writes its audit entry in a short transaction of its own with a time limit of 2 seconds. See `events-and-audit.md`.
 
@@ -97,7 +112,7 @@ The database pool has 8 or more connections. The migrations take 2 connections. 
 
 - Spans for each request and each command. The MCP server makes the span `mcp.tool` for each tool call. The decorators of platform-go make the spans of the commands and the queries.
 - Logs have no email, no phone, no name, and no token.
-- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attribute `priority`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
+- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attribute `priority`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.replies.created` (counter, attribute `channel`: `api` or `mcp`). Metric `constellation.helpdesk.replies.delivery` (counter, attribute `result`: `accepted`, `sent`, or `failed`). Metric `constellation.helpdesk.replies.failed` (counter, attribute `code`). Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
 
 ## Response headers
 

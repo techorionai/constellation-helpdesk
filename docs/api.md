@@ -10,10 +10,11 @@ The API is the contract `Constellation.Helpdesk.openapi.yaml` in `api/openapi/`.
 | `helpdesk:customer:write` | Create and change customers. |
 | `helpdesk:ticket:read` | List and get tickets. |
 | `helpdesk:ticket:write` | Create and change tickets. |
+| `helpdesk:ticket:reply` | Send a reply by email to the customer of a ticket. |
 
 | Role | Scopes |
 | ---- | ------ |
-| `support_agent` | All 4 scopes. |
+| `support_agent` | All 5 scopes. |
 | `viewer` | `helpdesk:customer:read` and `helpdesk:ticket:read`. |
 
 A token needs the audience `helpdesk`. A token of another audience gives 401. A token with too few scopes gives 403 with the list `missingScopes`.
@@ -45,7 +46,7 @@ A customer has `id` (UUIDv7), `name`, `email`, `phone` (optional), `createdAt`, 
 | `Tickets_get` | `GET /v1/tickets/{ticketId}` | `helpdesk:ticket:read` | 200 with the ticket. |
 | `Tickets_list` | `GET /v1/tickets` | `helpdesk:ticket:read` | 200 with a page. |
 
-A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `status`, `priority`, `customerId`, `createdAt`, and `updatedAt`.
+A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `status`, `priority`, `channel`, `customerId`, `createdAt`, and `updatedAt`. The `channel` is `api` or `email`. A ticket that the API creates has the channel `api`. The inbound email path makes tickets with the channel `email`.
 
 - `subject` has 1 to 200 characters and at least one character that is not a space. `description` has 1 to 10000 characters. A control character in the subject is not valid. The description can have line breaks and tabs. A field that is not valid gives 422 `validation_failed` with a JSON Pointer for each field. The error has no value of the request.
 - The status is `open`, `pending`, `resolved`, or `closed`. The priority is `low`, `normal`, `high`, or `urgent`. A new ticket has the status `open`. The default priority is `normal`. Each status can change to each other status.
@@ -54,6 +55,23 @@ A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `stat
 - An update changes only the fields that are in the body. The service cannot delete the description. A body with no field gives 400 `empty_update`. An unknown ticket gives 404 `ticket_not_found`. An update with no real change gives 200 with the current ticket, and it writes no event and no audit entry. Parallel updates of one ticket run one after the other, because the update locks the row.
 - The list has the filters `status`, `priority`, and `customerId`. The filters combine with AND. A filter value that is not valid gives 400 `invalid_parameter`. The order is `createdAt` descending, then `id` descending. `pageSize` is 1 to 200 (default 50). A page token has the operation and the filters. A token of another operation, a token with other filters, a token that was changed, and a token with more than 1024 characters give 400 `invalid_page_token`.
 
+## Ticket messages and replies
+
+| Operation | Route | Scope | Result |
+| --------- | ----- | ----- | ------ |
+| `TicketMessages_list` | `GET /v1/tickets/{ticketId}/messages` | `helpdesk:ticket:read` | 200 with a page. |
+| `TicketMessages_reply` | `POST /v1/tickets/{ticketId}/replies` | `helpdesk:ticket:reply` | 202 with the new message. |
+
+A message has `id`, `ticketId`, `kind` (`customer_email` or `agent_reply`), `text`, `textTruncated`, `attachments`, and `createdAt`. The model has no email address and no header value. A message of the kind `customer_email` also has `customerId` and `senderVerified`. The service always sends `senderVerified` for this kind. A client shows a warning unless the value is `true`. The `text` of an email with no text body is `(no text)`. The `text` of a customer message is content from an unknown sender. A message of the kind `agent_reply` has `authorId` (the `sub` of the principal), `deliveryStatus`, and `failureCode` (only for the status `failed`).
+
+- The list order is `createdAt` ascending, then `id` ascending. `pageSize` is 1 to 50 (default 20), because each text can have 262144 characters. A page token has the operation and the ticket ID. A token of another operation or of another ticket gives 400 `invalid_page_token`. An unknown ticket gives 404 `ticket_not_found`.
+- A reply has the text `text` with 1 to 65536 characters. A control character is not valid, but line breaks and tabs are valid. A text that is not valid gives 422 `validation_failed`. A reply to a ticket with the status `closed` gives 409 `ticket_closed`. A reply does not change the status of the ticket.
+- The service keeps the reply in the database, writes the event `helpdesk.reply.created` and the audit entry `helpdesk:ticket:reply` in the same transaction, and answers 202 with the `deliveryStatus` `pending`. A worker sends the email later through the email service, with retries. The request does not wait for the email service.
+- The delivery status is `pending` (not sent yet), `accepted` (the email service has the email), `sent` (the provider accepted the email), or `failed`. The failure code is `sender_not_allowed` (no sender rule of the app `helpdesk` allows the sender address), `recipient_suppressed` (the email service does not send to this address), `rejected` (the email service refused the email), or `expired` (the email was not sent in the time limit). A client must accept an unknown value.
+- The email has the subject `Re: <ticket subject> [#<number>]`. The token `[#<number>]` lets the inbound path find the ticket when a mail client drops the headers. `In-Reply-To` is the `Message-ID` of the newest customer message of the ticket. `References` has the known `Message-ID` values of the ticket in time order, with a maximum of 100 values (the first value and the 99 newest values). The worker sends the same body at each attempt. A change of the ticket or of the customer after the reply does not change it.
+- After the provider accepted the email, the worker reads the `Message-ID` header that the provider sent, and keeps it for the thread of the next replies. If the provider gives no header, the reply is `sent` with no header, and a `warn` log record names the reply ID.
+- The header `Idempotency-Key` is optional (1 to 255 printable ASCII characters). The service keeps a key for each principal (the `sub` of the token) for 24 hours. The same key with the same ticket and body returns the first 202 response, also when the ticket is `closed` now. The same key with another ticket or another body gives 422 `idempotency_key_reused`. A request with the same key while the first request runs gives 409 `idempotency_request_in_progress` with `Retry-After: 1` after the lock timeout of 5 seconds. A lock timeout on the ticket row gives 503 `unavailable` with `Retry-After: 1`.
+
 ## Errors
 
 Each error is a Problem document (`application/problem+json`) with a stable `code`.
@@ -61,7 +79,7 @@ Each error is a Problem document (`application/problem+json`) with a stable `cod
 | Status | Code | Case |
 | ------ | ---- | ---- |
 | 400 | `invalid_request` | The body is not JSON, a path or query value has the wrong type, or the address of a lookup is not a plain address. |
-| 400 | `invalid_parameter` | A `pageSize` that is not valid, or a filter value of the ticket list that is not valid. |
+| 400 | `invalid_parameter` | A `pageSize` that is not valid, a filter value of the ticket list that is not valid, or an `Idempotency-Key` that is not valid. |
 | 400 | `invalid_page_token` | A page token that is not valid. |
 | 400 | `empty_update` | An update with no field. |
 | 401 | `unauthorized` | The token is missing or not valid, or it has another audience. |
@@ -70,8 +88,11 @@ Each error is a Problem document (`application/problem+json`) with a stable `cod
 | 404 | `customer_not_found` | The customer does not exist. |
 | 404 | `ticket_not_found` | The ticket does not exist. |
 | 409 | `customer_email_taken` | Another customer has the address. |
+| 409 | `ticket_closed` | A reply to a ticket with the status `closed`. The response has no `Retry-After`. |
+| 409 | `idempotency_request_in_progress` | A request with the same `Idempotency-Key` is in progress. The response has `Retry-After: 1`. |
 | 422 | `validation_failed` | A field is not valid. The body has `errors` with a JSON Pointer for each field. |
 | 422 | `customer_unknown` | The customer of a new ticket does not exist. |
+| 422 | `idempotency_key_reused` | The `Idempotency-Key` has another ticket or another body. |
 | 500 | `internal_error` | An error of the service. The body has no internal data. |
 | 503 | `unavailable` | The database is not available. The response has `Retry-After: 5`. |
 

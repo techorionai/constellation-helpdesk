@@ -27,7 +27,7 @@ A Go build with the tag `webui` embeds `web/dist`. Run `npm run build` first. Th
 
 The browser integration test builds the image from the `Dockerfile` with the `docker` command, starts PostgreSQL, Valkey, identity, events, and the helpdesk image, and runs Playwright with Chromium. Run `npx playwright install chromium` one time before it. It needs Docker. The test data has 51 bulk tickets, so that the ticket list has a second page. One test reads `audit.stream:helpdesk` with `docker exec` and the `valkey-cli` of the Valkey container.
 
-The integration tests need Docker. They start PostgreSQL, Valkey, the identity image, and the events image. The first run pulls the images. Each integration test file has the build tag `integration`.
+The integration tests need Docker. They start PostgreSQL, Valkey, the identity image, the events image, the email image, and Mailpit. The first run pulls the images. Each integration test file has the build tag `integration`.
 
 ## Code generation
 
@@ -56,7 +56,8 @@ The package `resources/test/testserver` starts one network with:
 - one PostgreSQL container with the databases `identity` and `events`, and one new database for each helpdesk service,
 - one Valkey container,
 - the identity image `ghcr.io/techorionai/constellation-identity` with the tag `0.9.1`,
-- the events image `ghcr.io/techorionai/constellation-events` with the tag `0.2.1`.
+- the events image `ghcr.io/techorionai/constellation-events` with the tag `0.2.1`,
+- the email image `ghcr.io/techorionai/constellation-email` with the tag `0.5.0`, and Mailpit (`axllent/mailpit`). The email service sends through Mailpit with no TLS. The tests read the emails with the Mailpit API.
 
 The audit service does not run in the tests. The tests read `events.stream:helpdesk` and `audit.stream:helpdesk` with the Valkey admin user.
 
@@ -65,7 +66,9 @@ The identity container has the issuer `http://localhost:<port>` with a fixed hos
 | Client ID | App | Roles |
 | --------- | --- | ----- |
 | `events` | `events` | None. The implicit role `identity:service` lets it publish its manifest |
-| `helpdesk` | `helpdesk` | `events:producer` |
+| `email` | `email` | `events:producer` |
+| `helpdesk` | `helpdesk` | `events:producer`, `email:sender` |
+| `admin-svc` | `admin` | `email:admin`. The test server uses it to make the sender rule of the app `helpdesk` for `support@example.test`. |
 | `agent-svc` | `agent` | `helpdesk:support_agent` |
 | `viewer-svc` | `viewer` | `helpdesk:viewer` |
 | `reader-svc` | `reader` | `events:reader` |
