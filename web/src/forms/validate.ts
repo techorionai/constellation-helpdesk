@@ -57,6 +57,14 @@ export function checkPhone(value: string, required: boolean): string | undefined
   return undefined;
 }
 
+/** The text of a web form request has 1 to 10000 characters. Line breaks and tabs are valid. */
+export function checkRequestText(value: string): string | undefined {
+  if (value.trim() === '') return 'Enter a text.';
+  if (length(value) > 10000) return 'The text has a maximum of 10000 characters.';
+  if (CONTROL_EXCEPT_BREAKS.test(value)) return 'The text has a character that is not allowed.';
+  return undefined;
+}
+
 /** The reply text has 1 to 65536 characters. Line breaks and tabs are valid. */
 export function checkReply(value: string): string | undefined {
   if (value.trim() === '') return 'Enter a reply.';
