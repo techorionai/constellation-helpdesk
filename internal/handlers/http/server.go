@@ -152,7 +152,13 @@ type Deps struct {
 	// a 500 Problem, because the service fails closed.
 	Verifier auth.Verifier
 	Scopes   ScopeTable
-	Log      *slog.Logger
+	// WebForm runs the two public operations of the web form. WebFormEnabled
+	// turns them on. They give 404 web_form_disabled when it is false. They need
+	// no token. WebFormOrigins are the origins that CORS allows for them.
+	WebForm        WebFormService
+	WebFormEnabled bool
+	WebFormOrigins []string
+	Log            *slog.Logger
 	// AuditDenied writes the audit entry of a change that the scope check
 	// denies. The server calls it before RequireScopes sends the 403. The
 	// target ID is empty when the route has no target or the ID is not valid. A
@@ -192,7 +198,12 @@ func (s *Server) Handler() http.Handler {
 		ErrorHandlerFunc: s.requestError,
 		Middlewares:      []gen.MiddlewareFunc{s.protect},
 	})
-	return noStore(limitBody(api))
+	// The public operations of the web form have no token check. They have their
+	// own chain, with the body limit of their own (plan 014 D11, D13, D15).
+	mux := http.NewServeMux()
+	mux.Handle(webFormPrefix, s.publicHandler())
+	mux.Handle("/", noStore(limitBody(api)))
+	return mux
 }
 
 // noStore sets the cache headers of the contract on each response.

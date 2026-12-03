@@ -51,6 +51,10 @@ func loadOperations(spec []byte) (map[string]operation, error) {
 			if id == "" {
 				continue
 			}
+			// A public operation has no principal. It has no MCP tool (plan 014).
+			if public, _ := raw["x-public-operation"].(bool); public {
+				continue
+			}
 			op, err := buildOperation(root, raw)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("operation %s: %w", id, err))
