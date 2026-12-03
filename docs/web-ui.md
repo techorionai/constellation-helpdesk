@@ -2,11 +2,11 @@
 
 The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.2.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
-The UI has a page for each operation of the current API: the ticket list, the ticket page, the new ticket form, the customer list, the customer page, the new customer form, and the SLA policy page.
+The UI has a page for each operation of the current API: the ticket list, the ticket page, the new ticket form, the customer list, the customer page, the new customer form, and the SLA policy page. It also has one public page, the request form at `/support`.
 
 ## Pages
 
-Each page needs a login. Each action of a page calls one REST operation. Each operation has an MCP tool with the same command (VISION sections 4 and 11.1).
+Each page in this table needs a login. The public page `/support` is in its own section. Each action of a page calls one REST operation. Each operation has an MCP tool with the same command (VISION sections 4 and 11.1).
 
 | Route | Page | Operations | MCP tool of each operation |
 | ----- | ---- | ---------- | -------------------------- |
@@ -26,6 +26,37 @@ The ticket page and the customer page are at the paths of the link templates. Se
 - A change of the status to `closed` asks for a confirmation.
 - The new ticket form finds a customer by exact email, or by a list of the first page of customers.
 - The forms check the length limits of `docs/api.md` before a request. The server stays the source of truth.
+
+### The public request form
+
+The route `/support` is a public page. It needs no login. It is the page of the web form channel (see `web-form.md`).
+
+| Route | Page | Operations | MCP tool |
+| ----- | ---- | ---------- | -------- |
+| `/support` | Request form with the fields name, email, subject, and request | `WebForm_createChallenge`, `WebForm_submit` | None. A visitor is not a principal of the application (VISION 11.1). |
+
+- `Root` selects `/support` by the path of the browser before it reads `/config.json`. For this path, the page does not read `/config.json`, does not start a login, does not read a token, and sends no request to the issuer. The page sends no `Authorization` header. A failure of `/config.json` does not stop the page. The login code is in the bundle but does not run.
+- The page asks for a challenge when it opens. It solves the challenge in a Web Worker (`web/src/workers/solveChallenge.ts`) with `crypto.subtle.digest('SHA-256', ...)`, while the visitor types. "Send" waits for the result and shows a progress text. The worker file is a file of the same origin, so the CSP `script-src 'self'` allows it (`worker-src` falls back to `script-src`). The CSP refuses a `blob:` worker, so the page does not use an inline worker.
+- A challenge is for one request. The page asks for a new challenge after each 202, after each `invalid_proof`, and before a send with an `expires` value in `salt` that is in the past. After an `invalid_proof` the page tries one more time with a new challenge, then it shows "The check failed. Try again."
+- `crypto.subtle` exists only in a secure context (HTTPS or a loopback address). On plain HTTP to another host, the page shows "The service is not available. Try again later."
+- If the algorithm of the challenge is not `SHA-256`, the page starts no worker and shows "The request form is not available. Try again later."
+- The hidden field `website` is outside the visible area, is out of the tab order, and has `aria-hidden="true"`. A person does not fill it. A bot fills it.
+- A 202 has no body and no ticket number. The page shows "We received your request. We will reply by email.", clears the form, and asks for a new challenge.
+- The page has no third-party script and sends no request to a third party.
+
+| Answer | Text on the page |
+| ------ | ---------------- |
+| 404 `web_form_disabled` | "The request form is not available." The page shows no form. |
+| 429 | "Too many requests. Try again later." |
+| 422 `validation_failed` | The error on the field. An error of a field that is not visible (`/proof`, `/website`) goes to the general text. |
+| 422 `invalid_proof` | One new try with a new challenge, then "The check failed. Try again." |
+| 413 | "The text is too long." |
+| A solver that finds no number | "The check failed. Try again." |
+| 500, 503, 415, other codes, and network errors | "The service is not available. Try again later." |
+
+### The web channel in the agent pages
+
+A ticket of the web form has the channel badge "Web form". Its first message has the kind `customer_web`. The conversation shows the label "Customer", the badge "Sender not verified", and the text "The sender address is not verified." The message has no author type badge and no delivery badge. The text of the email channel ("The email checks found no proof of the sender address.") is only for `customer_email`.
 
 ### Problem map
 
@@ -138,7 +169,7 @@ A path outside `/v1/` gives HTML (or a 404 of the UI handler), not a Problem 404
 | A file in the root of `dist` that exists, for example `color-scheme.js` | 200. `Cache-Control: no-cache`. |
 | A missing file under `/assets/`, and a missing path whose last segment has a dot | 404 plain text. No fallback. |
 | A path under `/.well-known/` | 404 plain text. An OAuth client or an MCP client probes these paths and uses its fallback on a 404. |
-| Any other path, for example `/`, `/tickets`, `/tickets/<id>`, and `/auth/callback` | 200 with `index.html`. `Cache-Control: no-cache`. |
+| Any other path, for example `/`, `/support`, `/tickets`, `/tickets/<id>`, and `/auth/callback` | 200 with `index.html`. `Cache-Control: no-cache`. |
 
 The handler does not list a folder. It refuses a path that is not clean, for example a path with `..`.
 
@@ -155,7 +186,7 @@ Each response of the UI handler has these headers:
 
 ## Runtime config
 
-The image is the same for each install. The SPA reads `/config.json` at start, before it renders the login provider.
+The image is the same for each install. The SPA reads `/config.json` at start, before it renders the login provider. The public page `/support` does not read it.
 
 ```json
 { "issuer": "https://id.example.com", "clientId": "helpdesk-ui" }
