@@ -21,18 +21,18 @@ A challenge is a proof of work in the ALTCHA format. The response has `algorithm
 
 - `salt` is 16 random bytes in hexadecimal, then `?expires=<unix seconds>`.
 - `challenge` is the hexadecimal `SHA-256(salt + decimal number)` for a random number from 0 to `maxnumber`.
-- `signature` is the hexadecimal `HMAC-SHA-256(key, challenge)`. The key is `HELPDESK_WEBFORM__CHALLENGE_KEY`.
+- `signature` is the hexadecimal `HMAC-SHA-256(key, challenge + line break + salt)`. The signature covers the salt, so a client cannot change the expiry time. The key is `HELPDESK_WEBFORM__CHALLENGE_KEY`.
 
 The client finds the number. It sends the base64 of the JSON object with `algorithm`, `challenge`, `number`, `salt`, and `signature` as the `proof` of the request. The service keeps no state for a challenge, so each instance can check a challenge of another instance. All instances must have the same key.
 
 The proof check does these steps. Each failure gives 422 `invalid_proof`. The problem does not say which step failed.
 
 1. The base64 and the JSON are valid, and the algorithm is `SHA-256`.
-2. The HMAC of `challenge` equals `signature`. The compare is constant-time.
+2. The HMAC of `challenge` and `salt` equals `signature`. The compare is constant-time.
 3. `number` is from 0 to the configured `maxnumber`.
 4. `SHA-256(salt + number)` equals `challenge`.
-5. The time in `salt` is in the future.
-6. The service marks the challenge as used in Valkey with `SET NX PX`. The mark ends when the challenge expires. A challenge that is marked gives 422.
+5. The time in `salt` is in the future and is not later than now plus the challenge life plus 1 minute.
+6. The service marks the challenge as used in Valkey with `SET NX PX`. The mark ends when the challenge expires. It never lasts longer than the challenge life. A challenge that is marked gives 422.
 
 One challenge gives one request. A request that fails a check after step 6 (for example a limit of PostgreSQL) uses the challenge. The client must get a new one.
 
