@@ -96,6 +96,12 @@ type TicketMessage struct {
 	CustomerID *string
 	// AuthorID is the sub of the principal of a reply.
 	AuthorID *string
+	// AuthorType is the type of the principal of a reply. It is empty for a reply
+	// from before the SLA release.
+	AuthorType AuthorType
+	// ActID is the sub of the agent that acted for the user. It is nil if no agent
+	// acted.
+	ActID *string
 	// Body is the text of the message. It never goes in an event, in an audit
 	// entry, in a log, or in a metric.
 	Body           string
@@ -199,11 +205,47 @@ func NewEmailRequest(to, ticketSubject string, number int64, headers []ThreadHea
 	return EmailRequest{To: to, Subject: ReplySubject(ticketSubject, number), InReplyTo: inReplyTo, References: refs}
 }
 
+// AuthorType is the type of the principal that wrote a reply. The values are the
+// values of the contract.
+type AuthorType string
+
+// The author types of a reply.
+const (
+	AuthorUser     AuthorType = "user"
+	AuthorAgent    AuthorType = "agent"
+	AuthorService  AuthorType = "service"
+	AuthorWorkflow AuthorType = "workflow"
+)
+
+// Valid tells whether a is an author type of the contract.
+func (a AuthorType) Valid() bool {
+	switch a {
+	case AuthorUser, AuthorAgent, AuthorService, AuthorWorkflow:
+		return true
+	}
+	return false
+}
+
+// ReplyAuthorType returns the author type of a reply (plan 012 D12). It is agent
+// if the principal is an agent or if an agent acts for the principal. Else it is
+// the type of the principal. It returns an empty value if the principal type is
+// not known. actType is empty if no principal acts.
+func ReplyAuthorType(principalType, actType string) AuthorType {
+	if principalType == string(AuthorAgent) || actType == string(AuthorAgent) {
+		return AuthorAgent
+	}
+	if a := AuthorType(principalType); a.Valid() {
+		return a
+	}
+	return ""
+}
+
 // NewReply makes a reply with the delivery status pending. It is due at once.
-func NewReply(id, ticketID, authorID, text string, req EmailRequest, now time.Time) TicketMessage {
+// authorType is empty and actID is nil if the author data is not known.
+func NewReply(id, ticketID, authorID string, authorType AuthorType, actID *string, text string, req EmailRequest, now time.Time) TicketMessage {
 	due := now
 	return TicketMessage{
-		ID: id, TicketID: ticketID, Kind: KindAgentReply, AuthorID: &authorID, Body: text,
+		ID: id, TicketID: ticketID, Kind: KindAgentReply, AuthorID: &authorID, AuthorType: authorType, ActID: actID, Body: text,
 		Attachments: []Attachment{}, DeliveryStatus: DeliveryPending, EmailRequest: &req,
 		NextAttemptAt: &due, CreatedAt: now, UpdatedAt: now,
 	}

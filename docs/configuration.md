@@ -38,6 +38,8 @@ The service reads its settings from environment variables with the prefix `HELPD
 | `HELPDESK_REPLIES__MAX_AGE` | `2h` | `10m` to `24h` | Age of a pending reply after which it fails with `expired`. |
 | `HELPDESK_REPLIES__LEASE` | `60s` | `30s` to `10m`, and larger than `HELPDESK_EMAIL__TIMEOUT` | Time that a claimed reply stays hidden from other instances. |
 | `HELPDESK_REPLIES__BATCH_SIZE` | `10` | `1` to `100` | Largest number of replies of one claim. |
+| `HELPDESK_SLA__POLL_INTERVAL` | `30s` | `5s` to `5m` | Time between two claims of due SLA targets by the SLA worker. A value out of range stops the start with an error that names the variable. See `sla.md`. |
+| `HELPDESK_SLA__BATCH_SIZE` | `100` | `1` to `1000` | Largest number of SLA targets of one claim. |
 | `HELPDESK_INBOUND__ADDRESSES` | empty | Comma list of email addresses, each with no name | The support addresses. An empty list turns the inbound email path off, and the consumer does not start. The service processes a message only if an envelope recipient is in the list. The compare ignores case. See `inbound-email.md`. |
 | `HELPDESK_INBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR` | `20` | `1` to `1000` | Largest number of new tickets that one sender makes in one hour. |
 | `HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR` | `200` | `1` to `100000` | Largest number of new tickets of all unverified senders in one hour. A sender is verified only if the DMARC verdict is `pass`. |
@@ -51,6 +53,10 @@ The service reads its settings from environment variables with the prefix `HELPD
 The audience of the service is the constant `helpdesk`. It is the audience for the JWT verifier and for the introspection verifier. The service does not read `HELPDESK_AUTH__AUDIENCE` or `HELPDESK_AUTH__INTROSPECT__AUDIENCE`. A value in these variables has no effect. A wrong audience would let tokens of another service in.
 
 The service stops at start with a message that names the variable when a rule fails. These checks include the 3 start checks of the inbound path: each address of `HELPDESK_INBOUND__ADDRESSES` must be one plain email address, `HELPDESK_INBOUND__CLAIM_IDLE` must be 2 times `HELPDESK_INBOUND__READ_TIMEOUT` or more, and `HELPDESK_RETENTION__INBOUND_LOG__PERIOD` must be `72h` or more (an empty period is `168h`).
+
+## The roles and the permissions
+
+The manifest of the service (`api/openapi/helpdesk-manifest.json`) has 6 permissions and 3 default roles. The role `admin` has all 6 permissions, also `helpdesk:sla_policy:write`. The role `support_agent` has the 5 permissions for the customers and the tickets. The role `viewer` has the 2 read permissions. Only an admin can replace an SLA policy.
 
 ## The Valkey user
 

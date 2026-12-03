@@ -54,17 +54,25 @@ func customerUnknown(err error) bool {
 // Unavailable tells whether err means that the store cannot serve requests.
 func (r *Tickets) Unavailable(err error) bool { return unavailable(err) }
 
-const ticketColumns = `id, number, subject, description, status, priority, channel, customer_id, created_at, updated_at`
+const ticketColumns = `id, number, subject, description, status, priority, channel, customer_id, created_at, updated_at,
+	sla_tracked, first_response_due_at, first_responded_at, first_response_breached_at, resolution_due_at, resolved_at,
+	resolution_breached_at, sla_paused_at, sla_paused_seconds`
 
 func scanTicket(row pgx.Row) (domain.Ticket, error) {
 	var t domain.Ticket
 	var status, priority, channel string
-	if err := row.Scan(&t.ID, &t.Number, &t.Subject, &t.Description, &status, &priority, &channel, &t.CustomerID, &t.CreatedAt, &t.UpdatedAt); err != nil {
+	s := &t.Sla
+	if err := row.Scan(&t.ID, &t.Number, &t.Subject, &t.Description, &status, &priority, &channel, &t.CustomerID, &t.CreatedAt, &t.UpdatedAt,
+		&s.Tracked, &s.FirstResponseDueAt, &s.FirstRespondedAt, &s.FirstResponseBreachedAt, &s.ResolutionDueAt, &s.ResolvedAt,
+		&s.ResolutionBreachedAt, &s.PausedAt, &s.PausedSeconds); err != nil {
 		return domain.Ticket{}, err
 	}
 	t.Status, t.Priority = domain.TicketStatus(status), domain.TicketPriority(priority)
 	t.Channel = domain.TicketChannel(channel)
 	t.CreatedAt, t.UpdatedAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC()
+	s.FirstResponseDueAt, s.FirstRespondedAt, s.FirstResponseBreachedAt = utcPtr(s.FirstResponseDueAt), utcPtr(s.FirstRespondedAt), utcPtr(s.FirstResponseBreachedAt)
+	s.ResolutionDueAt, s.ResolvedAt, s.ResolutionBreachedAt = utcPtr(s.ResolutionDueAt), utcPtr(s.ResolvedAt), utcPtr(s.ResolutionBreachedAt)
+	s.PausedAt = utcPtr(s.PausedAt)
 	return t, nil
 }
 
@@ -73,10 +81,14 @@ func scanTicket(row pgx.Row) (domain.Ticket, error) {
 func (r *Tickets) Insert(ctx context.Context, t domain.Ticket) (int64, error) {
 	var number int64
 	err := clientpg.Conn(ctx, r.pool).QueryRow(ctx, `
-		INSERT INTO tickets (id, subject, description, status, priority, channel, customer_id, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO tickets (id, subject, description, status, priority, channel, customer_id, created_at, updated_at,
+			sla_tracked, first_response_due_at, first_responded_at, first_response_breached_at, resolution_due_at, resolved_at,
+			resolution_breached_at, sla_paused_at, sla_paused_seconds)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		RETURNING number`,
-		t.ID, t.Subject, t.Description, string(t.Status), string(t.Priority), string(channelOrDefault(t.Channel)), t.CustomerID, t.CreatedAt, t.UpdatedAt).Scan(&number)
+		t.ID, t.Subject, t.Description, string(t.Status), string(t.Priority), string(channelOrDefault(t.Channel)), t.CustomerID, t.CreatedAt, t.UpdatedAt,
+		t.Sla.Tracked, t.Sla.FirstResponseDueAt, t.Sla.FirstRespondedAt, t.Sla.FirstResponseBreachedAt, t.Sla.ResolutionDueAt,
+		t.Sla.ResolvedAt, t.Sla.ResolutionBreachedAt, t.Sla.PausedAt, t.Sla.PausedSeconds).Scan(&number)
 	switch {
 	case err == nil:
 		return number, nil
@@ -94,13 +106,28 @@ func (r *Tickets) GetForUpdate(ctx context.Context, id string) (domain.Ticket, e
 	return ticketResult(t, err, "lock ticket")
 }
 
-// Update writes the changeable fields of a ticket.
+// Update writes the changeable fields of a ticket and its SLA state.
 func (r *Tickets) Update(ctx context.Context, t domain.Ticket) error {
 	_, err := clientpg.Conn(ctx, r.pool).Exec(ctx, `
-		UPDATE tickets SET subject = $2, description = $3, status = $4, priority = $5, updated_at = $6
+		UPDATE tickets SET subject = $2, description = $3, status = $4, priority = $5, updated_at = $6,
+			first_response_due_at = $7, first_responded_at = $8, first_response_breached_at = $9, resolution_due_at = $10,
+			resolved_at = $11, resolution_breached_at = $12, sla_paused_at = $13, sla_paused_seconds = $14
 		WHERE id = $1`,
-		t.ID, t.Subject, t.Description, string(t.Status), string(t.Priority), t.UpdatedAt)
+		t.ID, t.Subject, t.Description, string(t.Status), string(t.Priority), t.UpdatedAt,
+		t.Sla.FirstResponseDueAt, t.Sla.FirstRespondedAt, t.Sla.FirstResponseBreachedAt, t.Sla.ResolutionDueAt,
+		t.Sla.ResolvedAt, t.Sla.ResolutionBreachedAt, t.Sla.PausedAt, t.Sla.PausedSeconds)
 	return wrapTicket("update ticket", err)
+}
+
+// UpdateSla writes the SLA state of a ticket. It does not change updated_at.
+func (r *Tickets) UpdateSla(ctx context.Context, t domain.Ticket) error {
+	_, err := clientpg.Conn(ctx, r.pool).Exec(ctx, `
+		UPDATE tickets SET first_response_due_at = $2, first_responded_at = $3, first_response_breached_at = $4,
+			resolution_due_at = $5, resolved_at = $6, resolution_breached_at = $7, sla_paused_at = $8, sla_paused_seconds = $9
+		WHERE id = $1`,
+		t.ID, t.Sla.FirstResponseDueAt, t.Sla.FirstRespondedAt, t.Sla.FirstResponseBreachedAt, t.Sla.ResolutionDueAt,
+		t.Sla.ResolvedAt, t.Sla.ResolutionBreachedAt, t.Sla.PausedAt, t.Sla.PausedSeconds)
+	return wrapTicket("update ticket SLA", err)
 }
 
 // Get returns a ticket.
@@ -129,6 +156,13 @@ func (r *Tickets) List(ctx context.Context, f tickets.Filter, after *tickets.Cur
 	}
 	if f.CustomerID != "" {
 		add("customer_id = $%d", f.CustomerID)
+	}
+	if f.SlaBreached != nil {
+		if *f.SlaBreached {
+			conds = append(conds, "(first_response_breached_at IS NOT NULL OR resolution_breached_at IS NOT NULL)")
+		} else {
+			conds = append(conds, "(first_response_breached_at IS NULL AND resolution_breached_at IS NULL)")
+		}
 	}
 	if after != nil {
 		args = append(args, after.CreatedAt.UTC().Truncate(time.Microsecond), after.ID)

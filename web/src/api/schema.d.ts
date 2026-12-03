@@ -83,6 +83,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sla-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description List the 4 SLA policies. The order is `urgent`, `high`, `normal`, `low`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        get: operations["SlaPolicies_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sla-policies/{priority}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Replace the SLA policy of one priority. A target that is not in the body has no timer after the change.
+         *     A change of a policy applies only to new tickets and to later priority changes.
+         *     An update with no real change returns 200 with the current policy. It writes no event and no audit entry.
+         *     The service writes the event `helpdesk.sla_policy.updated` and the audit action `helpdesk:sla_policy:update`.
+         *     Error code of `NotFound`: `sla_policy_not_found` for a priority that is not valid. Error code of `UnprocessableContent`: `validation_failed`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        put: operations["SlaPolicies_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tickets": {
         parameters: {
             query?: never;
@@ -805,6 +851,207 @@ export interface components {
          * @description A UUID in lowercase text form. The pattern is RE2 syntax.
          */
         ResourceId: string;
+        /** @description Data of the event `helpdesk.sla.breached`. It has no free text. */
+        SlaBreachedData: {
+            /** @description ID of the ticket. */
+            ticketId: components["schemas"]["EventResourceId"];
+            /**
+             * Format: int64
+             * @description Number of the ticket.
+             */
+            number: number;
+            /** @description The target that breached. */
+            target: components["schemas"]["SlaTargetName"];
+            /** @description Priority of the ticket. */
+            priority: components["schemas"]["TicketPriority"];
+            /**
+             * Format: date-time
+             * @description Time when the target was due.
+             */
+            dueAt: string;
+        };
+        /** @description The event `helpdesk.sla.breached`. The `subject` is `tickets/<id>`. */
+        SlaBreachedEvent: {
+            /**
+             * @description CloudEvents version.
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description ID of the event. Unique for each `source`. */
+            id: string;
+            /**
+             * Format: uri-reference
+             * @description URI reference of the service that made the event, for example `/helpdesk`.
+             */
+            source: string;
+            /** @description Type of the event. */
+            type: components["schemas"]["EventType"];
+            /**
+             * Format: date-time
+             * @description Time when the event happened.
+             */
+            time: string;
+            /** @description ID of the resource, for example the ticket ID. */
+            subject?: string;
+            /**
+             * @description Media type of `data`.
+             * @enum {string}
+             */
+            datacontenttype: "application/json";
+            /**
+             * Format: uri
+             * @description URI of the schema of `data`.
+             */
+            dataschema?: string;
+            /** @description Data of the event. */
+            data: components["schemas"]["SlaBreachedData"];
+            /** @description The `sub` of the token: the ID of the principal. */
+            actor: string;
+            /** @description Type of the principal in `actor`. */
+            actortype: components["schemas"]["PrincipalType"];
+            /** @description The `act` of the token: the agent that acts for the user. */
+            act?: string;
+            /** @description Type of the principal in `act`. Set `act` and `acttype` together, or set neither. */
+            acttype?: components["schemas"]["PrincipalType"];
+            /** @description W3C trace context (CloudEvents distributed tracing extension). */
+            traceparent?: string;
+        };
+        /** @description The SLA policy of one ticket priority. A target that is not present has no timer. */
+        SlaPolicy: {
+            /** @description Priority that the policy applies to. */
+            priority: components["schemas"]["TicketPriority"];
+            /**
+             * Format: int32
+             * @description Target time of the first response, in minutes.
+             */
+            firstResponseMinutes?: number;
+            /**
+             * Format: int32
+             * @description Target time of the resolution, in minutes.
+             */
+            resolutionMinutes?: number;
+            /**
+             * Format: date-time
+             * @description Time when the policy was changed.
+             */
+            updatedAt: string;
+        };
+        /**
+         * @description Fields of an SLA policy that the event `helpdesk.sla_policy.updated` can name.
+         * @enum {string}
+         */
+        SlaPolicyChangedField: "first_response_minutes" | "resolution_minutes";
+        /** @description The 4 SLA policies. The order is `urgent`, `high`, `normal`, `low`. It is not a cursor page. */
+        SlaPolicyList: {
+            /** @description The policies. */
+            items: components["schemas"]["SlaPolicy"][];
+        };
+        /** @description Request to replace an SLA policy. A target that is not in the body has no timer after the change. */
+        SlaPolicyUpdate: {
+            /**
+             * Format: int32
+             * @description Target time of the first response, in minutes.
+             */
+            firstResponseMinutes?: number;
+            /**
+             * Format: int32
+             * @description Target time of the resolution, in minutes.
+             */
+            resolutionMinutes?: number;
+        };
+        /** @description Data of the event `helpdesk.sla_policy.updated`. It names the changed fields. It does not give their values. */
+        SlaPolicyUpdatedData: {
+            /** @description Priority of the policy. */
+            priority: components["schemas"]["TicketPriority"];
+            /** @description Names of the fields that changed. */
+            changedFields: components["schemas"]["SlaPolicyChangedField"][];
+        };
+        /** @description The event `helpdesk.sla_policy.updated`. The `subject` is `sla-policies/<priority>`. */
+        SlaPolicyUpdatedEvent: {
+            /**
+             * @description CloudEvents version.
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description ID of the event. Unique for each `source`. */
+            id: string;
+            /**
+             * Format: uri-reference
+             * @description URI reference of the service that made the event, for example `/helpdesk`.
+             */
+            source: string;
+            /** @description Type of the event. */
+            type: components["schemas"]["EventType"];
+            /**
+             * Format: date-time
+             * @description Time when the event happened.
+             */
+            time: string;
+            /** @description ID of the resource, for example the ticket ID. */
+            subject?: string;
+            /**
+             * @description Media type of `data`.
+             * @enum {string}
+             */
+            datacontenttype: "application/json";
+            /**
+             * Format: uri
+             * @description URI of the schema of `data`.
+             */
+            dataschema?: string;
+            /** @description Data of the event. */
+            data: components["schemas"]["SlaPolicyUpdatedData"];
+            /** @description The `sub` of the token: the ID of the principal. */
+            actor: string;
+            /** @description Type of the principal in `actor`. */
+            actortype: components["schemas"]["PrincipalType"];
+            /** @description The `act` of the token: the agent that acts for the user. */
+            act?: string;
+            /** @description Type of the principal in `act`. Set `act` and `acttype` together, or set neither. */
+            acttype?: components["schemas"]["PrincipalType"];
+            /** @description W3C trace context (CloudEvents distributed tracing extension). */
+            traceparent?: string;
+        };
+        /**
+         * @description The state of one SLA timer of a ticket.
+         *     A timer runs only if `completedAt`, `stoppedAt`, and `pausedAt` are not present and `breached` is `false`.
+         *     `completedAt` is the time when the target was met.
+         *     `stoppedAt` is the time when the timer stopped with no completion. It is only for `firstResponse`.
+         *     `paused` is `true` only for `resolution` while the status of the ticket is `pending`.
+         *     `pausedAt` is present only while `paused` is `true`. It is the start of the current pause.
+         *     While `paused` is `true`, `dueAt` is the due time from before the pause, and the time left is `dueAt - pausedAt`.
+         */
+        SlaTarget: {
+            /**
+             * Format: date-time
+             * @description Time when the target is due.
+             */
+            dueAt: string;
+            /**
+             * Format: date-time
+             * @description Time when the target was met.
+             */
+            completedAt?: string;
+            /**
+             * Format: date-time
+             * @description Time when the timer stopped with no completion.
+             */
+            stoppedAt?: string;
+            /** @description True if the target breached. A breach is final. */
+            breached: boolean;
+            /** @description True while the timer pauses. */
+            paused: boolean;
+            /**
+             * Format: date-time
+             * @description Start of the current pause. Only while `paused` is `true`.
+             */
+            pausedAt?: string;
+        };
+        /**
+         * @description Name of an SLA target.
+         * @enum {string}
+         */
+        SlaTargetName: "first_response" | "resolution";
         /** @description A ticket of the helpdesk. */
         Ticket: {
             /** @description ID of the ticket. A UUID in lowercase text form. */
@@ -836,6 +1083,8 @@ export interface components {
              * @description Time when the ticket was changed.
              */
             updatedAt: string;
+            /** @description SLA state of the ticket. Present when the ticket has a timer. */
+            sla?: components["schemas"]["TicketSla"];
         };
         /**
          * @description Fields of a ticket that the event `helpdesk.ticket.updated` can name.
@@ -942,6 +1191,14 @@ export interface components {
             /** @description The `sub` of the principal that wrote the reply. Only for the kind `agent_reply`. */
             authorId?: string;
             /**
+             * @description Type of the principal that wrote the reply. Only for the kind `agent_reply`.
+             *     It is `agent` if the principal is an agent or if an agent acts for the user.
+             *     A reply from before this release has no `authorType`.
+             */
+            authorType?: components["schemas"]["TicketMessageAuthorType"];
+            /** @description The `sub` of the agent that acted for the user. Only for the kind `agent_reply`. */
+            actId?: string;
+            /**
              * @description Text of the message. It is content from an unknown sender for the kind `customer_email`.
              *     If an inbound email has no text body, for example an email with only attachments, the service sets `text` to `(no text)`.
              */
@@ -975,6 +1232,12 @@ export interface components {
              */
             sizeBytes: number;
         };
+        /**
+         * @description Type of the principal that wrote a reply.
+         *     A client must accept an unknown value. A later release can add a value as a MINOR change.
+         * @enum {string}
+         */
+        TicketMessageAuthorType: "user" | "agent" | "service" | "workflow";
         /**
          * @description Delivery status of a reply.
          *     A client must accept an unknown value. A later release can add a value as a MINOR change.
@@ -1024,6 +1287,33 @@ export interface components {
          * @enum {string}
          */
         TicketReplyFailureCode: "sender_not_allowed" | "recipient_suppressed" | "rejected" | "expired";
+        /**
+         * @description The SLA state of a ticket. It is present when the ticket has a timer.
+         *     A ticket of a priority with no target, or a ticket from before the release with SLA timers, has no `sla`.
+         *
+         *     Rules of the timers:
+         *     The timers count calendar time.
+         *     The first response completes at the first `agent_reply` of the ticket.
+         *     The resolution completes at the first change to `resolved` or `closed`.
+         *     Stop rule: a change to `resolved` or `closed` before the first reply stops the first response timer.
+         *     `stoppedAt` is the time of the change, and `completedAt` is not present. A later reply does not complete a stopped target.
+         *     Pause rule: the resolution timer pauses while the status is `pending`. While it pauses, `dueAt` does not change.
+         *     At the end of the pause, `dueAt` moves by the time of the pause.
+         *     Priority change: a change of the priority applies the new policy to each target that is not complete, not stopped, and not breached.
+         *     Case 1: the new policy has no target. `sla` does not show the target, and the target has no timer.
+         *     Case 2: the ticket has no target and the new policy has one. A new target starts with `dueAt = createdAt + new target`, plus the paused time for the resolution.
+         *     This applies to the first response only if the ticket has no `agent_reply` and is not resolved or closed.
+         *     It applies to the resolution only if the ticket is not resolved or closed.
+         *     Case 3: the new `dueAt` is in the past. The target breaches at once. The service marks it and writes `helpdesk.sla.breached`.
+         *     A change of a policy applies only to new tickets and to later priority changes.
+         *     A breach is final. A ticket that opens again gets no new timer.
+         */
+        TicketSla: {
+            /** @description Timer of the first response. */
+            firstResponse?: components["schemas"]["SlaTarget"];
+            /** @description Timer of the resolution. */
+            resolution?: components["schemas"]["SlaTarget"];
+        };
         /**
          * @description Status of a ticket.
          * @enum {string}
@@ -1171,6 +1461,8 @@ export interface components {
         "TicketFilters.customerId": components["schemas"]["ResourceId"];
         /** @description Return only the tickets with this priority. */
         "TicketFilters.priority": components["schemas"]["TicketPriority"];
+        /** @description `true` returns the tickets with a breached SLA target. `false` returns the tickets with no breached target. */
+        "TicketFilters.slaBreached": boolean;
         /** @description Return only the tickets with this status. */
         "TicketFilters.status": components["schemas"]["TicketStatus"];
         /** @description Maximum number of items in the page. */
@@ -1753,6 +2045,221 @@ export interface operations {
             };
         };
     };
+    SlaPolicies_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An SLA policy list response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlaPolicyList"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    SlaPolicies_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Priority of the policy. */
+                priority: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlaPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description An SLA policy response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlaPolicy"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The request is well formed, but the service cannot process its content. The response has the no-store headers. */
+            422: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnprocessableContent"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
     Tickets_list: {
         parameters: {
             query?: {
@@ -1766,6 +2273,8 @@ export interface operations {
                 priority?: components["parameters"]["TicketFilters.priority"];
                 /** @description Return only the tickets of this customer. */
                 customerId?: components["parameters"]["TicketFilters.customerId"];
+                /** @description `true` returns the tickets with a breached SLA target. `false` returns the tickets with no breached target. */
+                slaBreached?: components["parameters"]["TicketFilters.slaBreached"];
             };
             header?: never;
             path?: never;

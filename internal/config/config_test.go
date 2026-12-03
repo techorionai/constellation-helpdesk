@@ -412,3 +412,46 @@ func TestInboundU15_Config(t *testing.T) {
 		}
 	})
 }
+
+// U12: a bad value of the SLA worker stops the start with an error that names the
+// variable.
+func TestU12_SLAConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		bad         bool
+	}{
+		{"HELPDESK_SLA__POLL_INTERVAL", "4s", true},
+		{"HELPDESK_SLA__POLL_INTERVAL", "5s", false},
+		{"HELPDESK_SLA__POLL_INTERVAL", "5m", false},
+		{"HELPDESK_SLA__POLL_INTERVAL", "301s", true},
+		{"HELPDESK_SLA__BATCH_SIZE", "0", true},
+		{"HELPDESK_SLA__BATCH_SIZE", "1", false},
+		{"HELPDESK_SLA__BATCH_SIZE", "1000", false},
+		{"HELPDESK_SLA__BATCH_SIZE", "1001", true},
+	} {
+		t.Run(tc.name+"="+tc.value, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(tc.name, tc.value)
+			_, err := config.Load()
+			if !tc.bad {
+				if err != nil {
+					t.Fatalf("error = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.name[len(config.Prefix):]) {
+				t.Fatalf("error = %v, want the variable %s", err, tc.name)
+			}
+		})
+	}
+	t.Run("defaults", func(t *testing.T) {
+		setRequired(t)
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.SLA.PollInterval != 30*time.Second || cfg.SLA.BatchSize != 100 {
+			t.Fatalf("defaults = %+v", cfg.SLA)
+		}
+	})
+}

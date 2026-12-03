@@ -39,6 +39,7 @@ type ticket struct {
 	CustomerID  string    `json:"customerId"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	SLA         *slaState `json:"sla"`
 }
 
 type ticketPage struct {

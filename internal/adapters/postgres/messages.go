@@ -53,7 +53,7 @@ func (r *Messages) LockTimeout(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == lockNotAvailable
 }
 
-const messageColumns = `id, ticket_id, kind, customer_id, author_id, body, body_truncated, sender_verified, attachments,
+const messageColumns = `id, ticket_id, kind, customer_id, author_id, author_type, act_id, body, body_truncated, sender_verified, attachments,
 	message_id_header, delivery_status, failure_code, email_message_id, email_request, accepted_at, attempts,
 	next_attempt_at, created_at, updated_at`
 
@@ -62,14 +62,18 @@ func scanMessage(row pgx.Row) (domain.TicketMessage, error) {
 		m                         domain.TicketMessage
 		kind                      string
 		status, failure           *string
+		authorType                *string
 		attachments, emailRequest []byte
 	)
-	if err := row.Scan(&m.ID, &m.TicketID, &kind, &m.CustomerID, &m.AuthorID, &m.Body, &m.BodyTruncated, &m.SenderVerified,
+	if err := row.Scan(&m.ID, &m.TicketID, &kind, &m.CustomerID, &m.AuthorID, &authorType, &m.ActID, &m.Body, &m.BodyTruncated, &m.SenderVerified,
 		&attachments, &m.MessageIDHeader, &status, &failure, &m.EmailMessageID, &emailRequest, &m.AcceptedAt,
 		&m.Attempts, &m.NextAttemptAt, &m.CreatedAt, &m.UpdatedAt); err != nil {
 		return domain.TicketMessage{}, err
 	}
 	m.Kind = domain.MessageKind(kind)
+	if authorType != nil {
+		m.AuthorType = domain.AuthorType(*authorType)
+	}
 	if status != nil {
 		m.DeliveryStatus = domain.DeliveryStatus(*status)
 	}
@@ -108,6 +112,14 @@ func statusArg(s domain.DeliveryStatus) *string {
 	return &v
 }
 
+func authorTypeArg(a domain.AuthorType) *string {
+	if a == "" {
+		return nil
+	}
+	v := string(a)
+	return &v
+}
+
 func failureArg(c domain.FailureCode) *string {
 	if c == "" {
 		return nil
@@ -129,11 +141,11 @@ func (r *Messages) Insert(ctx context.Context, m domain.TicketMessage) error {
 		}
 	}
 	_, err = clientpg.Conn(ctx, r.pool).Exec(ctx, `
-		INSERT INTO ticket_messages (id, ticket_id, kind, customer_id, author_id, body, body_truncated, sender_verified,
-			attachments, message_id_header, delivery_status, failure_code, email_message_id, email_request, accepted_at,
-			attempts, next_attempt_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
-		m.ID, m.TicketID, string(m.Kind), m.CustomerID, m.AuthorID, m.Body, m.BodyTruncated, m.SenderVerified,
+		INSERT INTO ticket_messages (id, ticket_id, kind, customer_id, author_id, author_type, act_id, body, body_truncated,
+			sender_verified, attachments, message_id_header, delivery_status, failure_code, email_message_id, email_request,
+			accepted_at, attempts, next_attempt_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
+		m.ID, m.TicketID, string(m.Kind), m.CustomerID, m.AuthorID, authorTypeArg(m.AuthorType), m.ActID, m.Body, m.BodyTruncated, m.SenderVerified,
 		attachments, m.MessageIDHeader, statusArg(m.DeliveryStatus), failureArg(m.FailureCode), m.EmailMessageID,
 		emailRequest, m.AcceptedAt, m.Attempts, m.NextAttemptAt, m.CreatedAt, m.UpdatedAt)
 	return wrapMessage("insert message", err)

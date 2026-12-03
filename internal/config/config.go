@@ -75,6 +75,11 @@ const (
 	MaxRepliesLease     = 10 * time.Minute
 	MinRepliesBatchSize = 1
 	MaxRepliesBatchSize = 100
+
+	MinSLAPoll      = 5 * time.Second
+	MaxSLAPoll      = 5 * time.Minute
+	MinSLABatchSize = 1
+	MaxSLABatchSize = 1000
 )
 
 // Limits of the inbound email path.
@@ -178,6 +183,14 @@ type Replies struct {
 	Lease time.Duration `env:"LEASE" envDefault:"60s"`
 	// BatchSize is the largest number of replies of one claim.
 	BatchSize int `env:"BATCH_SIZE" envDefault:"10"`
+}
+
+// SLA is the config of the SLA worker.
+type SLA struct {
+	// PollInterval is the time between two claims of due targets.
+	PollInterval time.Duration `env:"POLL_INTERVAL" envDefault:"30s"`
+	// BatchSize is the largest number of due targets of one claim.
+	BatchSize int `env:"BATCH_SIZE" envDefault:"100"`
 }
 
 // HTTP is the config of the public listener.
@@ -428,6 +441,7 @@ type Config struct {
 	Events        events.Config     `envPrefix:"EVENTS__"`
 	Email         Email             `envPrefix:"EMAIL__"`
 	Replies       Replies           `envPrefix:"REPLIES__"`
+	SLA           SLA               `envPrefix:"SLA__"`
 	Inbound       Inbound           `envPrefix:"INBOUND__"`
 	Audit         Audit             `envPrefix:"AUDIT__"`
 	Retention     Retention         `envPrefix:"RETENTION__"`
@@ -489,6 +503,7 @@ func (c Config) Validate() error {
 		}
 	}
 	errs = append(errs, c.validateEmail()...)
+	errs = append(errs, c.validateSLA()...)
 	errs = append(errs, c.validateInbound()...)
 	return errors.Join(errs...)
 }
@@ -557,6 +572,19 @@ func (c Config) validateEmail() []error {
 	}
 	if r.BatchSize < MinRepliesBatchSize || r.BatchSize > MaxRepliesBatchSize {
 		errs = append(errs, fmt.Errorf("%sREPLIES__BATCH_SIZE: must be from %d to %d", Prefix, MinRepliesBatchSize, MaxRepliesBatchSize))
+	}
+	return errs
+}
+
+// validateSLA checks the config of the SLA worker. Each error names the
+// variable.
+func (c Config) validateSLA() []error {
+	var errs []error
+	if p := c.SLA.PollInterval; p < MinSLAPoll || p > MaxSLAPoll {
+		errs = append(errs, fmt.Errorf("%sSLA__POLL_INTERVAL: must be from %s to %s", Prefix, MinSLAPoll, MaxSLAPoll))
+	}
+	if n := c.SLA.BatchSize; n < MinSLABatchSize || n > MaxSLABatchSize {
+		errs = append(errs, fmt.Errorf("%sSLA__BATCH_SIZE: must be from %d to %d", Prefix, MinSLABatchSize, MaxSLABatchSize))
 	}
 	return errs
 }

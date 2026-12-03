@@ -5,9 +5,23 @@
     { "key": "helpdesk:ticket:write", "description": "Create and change tickets." },
     { "key": "helpdesk:ticket:reply", "description": "Send replies to the customer of a ticket." },
     { "key": "helpdesk:customer:read", "description": "List and read customers." },
-    { "key": "helpdesk:customer:write", "description": "Create and change customers." }
+    { "key": "helpdesk:customer:write", "description": "Create and change customers." },
+    { "key": "helpdesk:sla_policy:write", "description": "Change the SLA policies." }
   ],
   "defaultRoles": [
+    {
+      "key": "admin",
+      "name": "Helpdesk admin",
+      "description": "Role that has all helpdesk permissions.",
+      "permissions": [
+        "helpdesk:ticket:read",
+        "helpdesk:ticket:write",
+        "helpdesk:ticket:reply",
+        "helpdesk:customer:read",
+        "helpdesk:customer:write",
+        "helpdesk:sla_policy:write"
+      ]
+    },
     {
       "key": "support_agent",
       "name": "Support agent",

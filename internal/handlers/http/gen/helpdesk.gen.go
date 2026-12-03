@@ -36,6 +36,30 @@ func (e TicketChannel) Valid() bool {
 	}
 }
 
+// Defines values for TicketMessageAuthorType.
+const (
+	Agent    TicketMessageAuthorType = "agent"
+	Service  TicketMessageAuthorType = "service"
+	User     TicketMessageAuthorType = "user"
+	Workflow TicketMessageAuthorType = "workflow"
+)
+
+// Valid indicates whether the value is a known member of the TicketMessageAuthorType enum.
+func (e TicketMessageAuthorType) Valid() bool {
+	switch e {
+	case Agent:
+		return true
+	case Service:
+		return true
+	case User:
+		return true
+	case Workflow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TicketMessageDeliveryStatus.
 const (
 	TicketMessageDeliveryStatusAccepted TicketMessageDeliveryStatus = "accepted"
@@ -533,6 +557,63 @@ type PermissionKey = string
 // ResourceId A UUID in lowercase text form. The pattern is RE2 syntax.
 type ResourceId = openapi_types.UUID
 
+// SlaPolicy The SLA policy of one ticket priority. A target that is not present has no timer.
+type SlaPolicy struct {
+	// FirstResponseMinutes Target time of the first response, in minutes.
+	FirstResponseMinutes *int32 `json:"firstResponseMinutes,omitempty"`
+
+	// Priority Priority that the policy applies to.
+	Priority TicketPriority `json:"priority"`
+
+	// ResolutionMinutes Target time of the resolution, in minutes.
+	ResolutionMinutes *int32 `json:"resolutionMinutes,omitempty"`
+
+	// UpdatedAt Time when the policy was changed.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// SlaPolicyList The 4 SLA policies. The order is `urgent`, `high`, `normal`, `low`. It is not a cursor page.
+type SlaPolicyList struct {
+	// Items The policies.
+	Items []SlaPolicy `json:"items"`
+}
+
+// SlaPolicyUpdate Request to replace an SLA policy. A target that is not in the body has no timer after the change.
+type SlaPolicyUpdate struct {
+	// FirstResponseMinutes Target time of the first response, in minutes.
+	FirstResponseMinutes *int32 `json:"firstResponseMinutes,omitempty"`
+
+	// ResolutionMinutes Target time of the resolution, in minutes.
+	ResolutionMinutes *int32 `json:"resolutionMinutes,omitempty"`
+}
+
+// SlaTarget The state of one SLA timer of a ticket.
+// A timer runs only if `completedAt`, `stoppedAt`, and `pausedAt` are not present and `breached` is `false`.
+// `completedAt` is the time when the target was met.
+// `stoppedAt` is the time when the timer stopped with no completion. It is only for `firstResponse`.
+// `paused` is `true` only for `resolution` while the status of the ticket is `pending`.
+// `pausedAt` is present only while `paused` is `true`. It is the start of the current pause.
+// While `paused` is `true`, `dueAt` is the due time from before the pause, and the time left is `dueAt - pausedAt`.
+type SlaTarget struct {
+	// Breached True if the target breached. A breach is final.
+	Breached bool `json:"breached"`
+
+	// CompletedAt Time when the target was met.
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+
+	// DueAt Time when the target is due.
+	DueAt time.Time `json:"dueAt"`
+
+	// Paused True while the timer pauses.
+	Paused bool `json:"paused"`
+
+	// PausedAt Start of the current pause. Only while `paused` is `true`.
+	PausedAt *time.Time `json:"pausedAt,omitempty"`
+
+	// StoppedAt Time when the timer stopped with no completion.
+	StoppedAt *time.Time `json:"stoppedAt,omitempty"`
+}
+
 // Ticket A ticket of the helpdesk.
 type Ticket struct {
 	// Channel Channel of the ticket. A ticket that the API creates has the channel `api`.
@@ -555,6 +636,9 @@ type Ticket struct {
 
 	// Priority Priority of the ticket.
 	Priority TicketPriority `json:"priority"`
+
+	// Sla SLA state of the ticket. Present when the ticket has a timer.
+	Sla *TicketSla `json:"sla,omitempty"`
 
 	// Status Status of the ticket.
 	Status TicketStatus `json:"status"`
@@ -588,11 +672,19 @@ type TicketCreate struct {
 // TicketMessage A message of a ticket: an email from the customer or a reply of an agent.
 // The model has no email address and no header value.
 type TicketMessage struct {
+	// ActId The `sub` of the agent that acted for the user. Only for the kind `agent_reply`.
+	ActId *string `json:"actId,omitempty"`
+
 	// Attachments Metadata of the attachments.
 	Attachments []TicketMessageAttachment `json:"attachments"`
 
 	// AuthorId The `sub` of the principal that wrote the reply. Only for the kind `agent_reply`.
 	AuthorId *string `json:"authorId,omitempty"`
+
+	// AuthorType Type of the principal that wrote the reply. Only for the kind `agent_reply`.
+	// It is `agent` if the principal is an agent or if an agent acts for the user.
+	// A reply from before this release has no `authorType`.
+	AuthorType *TicketMessageAuthorType `json:"authorType,omitempty"`
 
 	// CreatedAt Time when the message was created.
 	CreatedAt time.Time `json:"createdAt"`
@@ -640,6 +732,10 @@ type TicketMessageAttachment struct {
 	SizeBytes int64 `json:"sizeBytes"`
 }
 
+// TicketMessageAuthorType Type of the principal that wrote a reply.
+// A client must accept an unknown value. A later release can add a value as a MINOR change.
+type TicketMessageAuthorType string
+
 // TicketMessageDeliveryStatus Delivery status of a reply.
 // A client must accept an unknown value. A later release can add a value as a MINOR change.
 type TicketMessageDeliveryStatus string
@@ -685,6 +781,33 @@ type TicketReplyCreate struct {
 // A client must accept an unknown value. A later release can add a value as a MINOR change.
 type TicketReplyFailureCode string
 
+// TicketSla The SLA state of a ticket. It is present when the ticket has a timer.
+// A ticket of a priority with no target, or a ticket from before the release with SLA timers, has no `sla`.
+//
+// Rules of the timers:
+// The timers count calendar time.
+// The first response completes at the first `agent_reply` of the ticket.
+// The resolution completes at the first change to `resolved` or `closed`.
+// Stop rule: a change to `resolved` or `closed` before the first reply stops the first response timer.
+// `stoppedAt` is the time of the change, and `completedAt` is not present. A later reply does not complete a stopped target.
+// Pause rule: the resolution timer pauses while the status is `pending`. While it pauses, `dueAt` does not change.
+// At the end of the pause, `dueAt` moves by the time of the pause.
+// Priority change: a change of the priority applies the new policy to each target that is not complete, not stopped, and not breached.
+// Case 1: the new policy has no target. `sla` does not show the target, and the target has no timer.
+// Case 2: the ticket has no target and the new policy has one. A new target starts with `dueAt = createdAt + new target`, plus the paused time for the resolution.
+// This applies to the first response only if the ticket has no `agent_reply` and is not resolved or closed.
+// It applies to the resolution only if the ticket is not resolved or closed.
+// Case 3: the new `dueAt` is in the past. The target breaches at once. The service marks it and writes `helpdesk.sla.breached`.
+// A change of a policy applies only to new tickets and to later priority changes.
+// A breach is final. A ticket that opens again gets no new timer.
+type TicketSla struct {
+	// FirstResponse Timer of the first response.
+	FirstResponse *SlaTarget `json:"firstResponse,omitempty"`
+
+	// Resolution Timer of the resolution.
+	Resolution *SlaTarget `json:"resolution,omitempty"`
+}
+
 // TicketStatus Status of a ticket.
 type TicketStatus string
 
@@ -717,6 +840,9 @@ type TicketFiltersCustomerId = ResourceId
 
 // TicketFiltersPriority Priority of a ticket.
 type TicketFiltersPriority = TicketPriority
+
+// TicketFiltersSlaBreached defines model for TicketFilters.slaBreached.
+type TicketFiltersSlaBreached = bool
 
 // TicketFiltersStatus Status of a ticket.
 type TicketFiltersStatus = TicketStatus
@@ -752,6 +878,9 @@ type TicketsListParams struct {
 
 	// CustomerId Return only the tickets of this customer.
 	CustomerId *TicketFiltersCustomerId `form:"customerId,omitempty" json:"customerId,omitempty"`
+
+	// SlaBreached `true` returns the tickets with a breached SLA target. `false` returns the tickets with no breached target.
+	SlaBreached *TicketFiltersSlaBreached `form:"slaBreached,omitempty" json:"slaBreached,omitempty"`
 }
 
 // TicketMessagesListParams defines parameters for TicketMessagesList.
@@ -782,6 +911,9 @@ type CustomersUpdateJSONRequestBody = CustomerUpdate
 
 // CustomersLookupJSONRequestBody defines body for CustomersLookup for application/json ContentType.
 type CustomersLookupJSONRequestBody = CustomerLookup
+
+// SlaPoliciesUpdateJSONRequestBody defines body for SlaPoliciesUpdate for application/json ContentType.
+type SlaPoliciesUpdateJSONRequestBody = SlaPolicyUpdate
 
 // TicketsCreateJSONRequestBody defines body for TicketsCreate for application/json ContentType.
 type TicketsCreateJSONRequestBody = TicketCreate
@@ -871,6 +1003,12 @@ type ServerInterface interface {
 
 	// (POST /v1/customers:lookup)
 	CustomersLookup(w http.ResponseWriter, r *http.Request)
+
+	// (GET /v1/sla-policies)
+	SlaPoliciesList(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /v1/sla-policies/{priority})
+	SlaPoliciesUpdate(w http.ResponseWriter, r *http.Request, priority string)
 
 	// (GET /v1/tickets)
 	TicketsList(w http.ResponseWriter, r *http.Request, params TicketsListParams)
@@ -1026,6 +1164,46 @@ func (siw *ServerInterfaceWrapper) CustomersLookup(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// SlaPoliciesList operation middleware
+func (siw *ServerInterfaceWrapper) SlaPoliciesList(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SlaPoliciesList(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SlaPoliciesUpdate operation middleware
+func (siw *ServerInterfaceWrapper) SlaPoliciesUpdate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "priority" -------------
+	var priority string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "priority", r.PathValue("priority"), &priority, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SlaPoliciesUpdate(w, r, priority)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // TicketsList operation middleware
 func (siw *ServerInterfaceWrapper) TicketsList(w http.ResponseWriter, r *http.Request) {
 
@@ -1096,6 +1274,19 @@ func (siw *ServerInterfaceWrapper) TicketsList(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "customerId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "customerId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "slaBreached" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "slaBreached", r.URL.Query(), &params.SlaBreached, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "slaBreached"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slaBreached", Err: err})
 		}
 		return
 	}
@@ -1407,6 +1598,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/customers/{customerId}", wrapper.CustomersGet)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/customers/{customerId}", wrapper.CustomersUpdate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/customers:lookup", wrapper.CustomersLookup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/sla-policies", wrapper.SlaPoliciesList)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/sla-policies/{priority}", wrapper.SlaPoliciesUpdate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets", wrapper.TicketsList)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tickets", wrapper.TicketsCreate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets/{ticketId}", wrapper.TicketsGet)
@@ -2350,6 +2543,366 @@ type CustomersLookup503ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response CustomersLookup503ApplicationProblemPlusJSONResponse) VisitCustomersLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesListRequestObject struct {
+}
+
+type SlaPoliciesListResponseObject interface {
+	VisitSlaPoliciesListResponse(w http.ResponseWriter) error
+}
+
+type SlaPoliciesList200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesList200JSONResponse struct {
+	Body    SlaPolicyList
+	Headers SlaPoliciesList200ResponseHeaders
+}
+
+func (response SlaPoliciesList200JSONResponse) VisitSlaPoliciesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesList400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesList400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers SlaPoliciesList400ResponseHeaders
+}
+
+func (response SlaPoliciesList400ApplicationProblemPlusJSONResponse) VisitSlaPoliciesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesList401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesList401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers SlaPoliciesList401ResponseHeaders
+}
+
+func (response SlaPoliciesList401ApplicationProblemPlusJSONResponse) VisitSlaPoliciesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesList403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesList403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers SlaPoliciesList403ResponseHeaders
+}
+
+func (response SlaPoliciesList403ApplicationProblemPlusJSONResponse) VisitSlaPoliciesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesList500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesList500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers SlaPoliciesList500ResponseHeaders
+}
+
+func (response SlaPoliciesList500ApplicationProblemPlusJSONResponse) VisitSlaPoliciesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesList503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type SlaPoliciesList503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers SlaPoliciesList503ResponseHeaders
+}
+
+func (response SlaPoliciesList503ApplicationProblemPlusJSONResponse) VisitSlaPoliciesListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdateRequestObject struct {
+	Priority string `json:"priority"`
+	Body     *SlaPoliciesUpdateJSONRequestBody
+}
+
+type SlaPoliciesUpdateResponseObject interface {
+	VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error
+}
+
+type SlaPoliciesUpdate200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesUpdate200JSONResponse struct {
+	Body    SlaPolicy
+	Headers SlaPoliciesUpdate200ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate200JSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdate400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesUpdate400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers SlaPoliciesUpdate400ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate400ApplicationProblemPlusJSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdate401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesUpdate401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers SlaPoliciesUpdate401ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate401ApplicationProblemPlusJSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdate403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesUpdate403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers SlaPoliciesUpdate403ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate403ApplicationProblemPlusJSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdate404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesUpdate404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers SlaPoliciesUpdate404ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate404ApplicationProblemPlusJSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdate422ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesUpdate422ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnprocessableContent
+	Headers SlaPoliciesUpdate422ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate422ApplicationProblemPlusJSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdate500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type SlaPoliciesUpdate500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers SlaPoliciesUpdate500ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate500ApplicationProblemPlusJSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SlaPoliciesUpdate503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type SlaPoliciesUpdate503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers SlaPoliciesUpdate503ResponseHeaders
+}
+
+func (response SlaPoliciesUpdate503ApplicationProblemPlusJSONResponse) VisitSlaPoliciesUpdateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -3572,6 +4125,12 @@ type StrictServerInterface interface {
 	// (POST /v1/customers:lookup)
 	CustomersLookup(ctx context.Context, request CustomersLookupRequestObject) (CustomersLookupResponseObject, error)
 
+	// (GET /v1/sla-policies)
+	SlaPoliciesList(ctx context.Context, request SlaPoliciesListRequestObject) (SlaPoliciesListResponseObject, error)
+
+	// (PUT /v1/sla-policies/{priority})
+	SlaPoliciesUpdate(ctx context.Context, request SlaPoliciesUpdateRequestObject) (SlaPoliciesUpdateResponseObject, error)
+
 	// (GET /v1/tickets)
 	TicketsList(ctx context.Context, request TicketsListRequestObject) (TicketsListResponseObject, error)
 
@@ -3770,6 +4329,63 @@ func (sh *strictHandler) CustomersLookup(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CustomersLookupResponseObject); ok {
 		if err := validResponse.VisitCustomersLookupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SlaPoliciesList operation middleware
+func (sh *strictHandler) SlaPoliciesList(w http.ResponseWriter, r *http.Request) {
+	var request SlaPoliciesListRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SlaPoliciesList(ctx, request.(SlaPoliciesListRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SlaPoliciesList")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SlaPoliciesListResponseObject); ok {
+		if err := validResponse.VisitSlaPoliciesListResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SlaPoliciesUpdate operation middleware
+func (sh *strictHandler) SlaPoliciesUpdate(w http.ResponseWriter, r *http.Request, priority string) {
+	var request SlaPoliciesUpdateRequestObject
+
+	request.Priority = priority
+
+	var body SlaPoliciesUpdateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SlaPoliciesUpdate(ctx, request.(SlaPoliciesUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SlaPoliciesUpdate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SlaPoliciesUpdateResponseObject); ok {
+		if err := validResponse.VisitSlaPoliciesUpdateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

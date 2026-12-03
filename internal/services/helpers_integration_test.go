@@ -43,11 +43,12 @@ func TestMain(m *testing.M) {
 
 // Scopes of the contract.
 const (
-	customerRead  = "helpdesk:customer:read"
-	customerWrite = "helpdesk:customer:write"
-	ticketRead    = "helpdesk:ticket:read"
-	ticketWrite   = "helpdesk:ticket:write"
-	ticketReply   = "helpdesk:ticket:reply"
+	customerRead   = "helpdesk:customer:read"
+	customerWrite  = "helpdesk:customer:write"
+	ticketRead     = "helpdesk:ticket:read"
+	ticketWrite    = "helpdesk:ticket:write"
+	ticketReply    = "helpdesk:ticket:reply"
+	slaPolicyWrite = "helpdesk:sla_policy:write"
 )
 
 // Action keys of the audit entries.
@@ -69,6 +70,13 @@ func started(t *testing.T, opts ...testserver.Option) *testserver.Server {
 func agentToken(t *testing.T) string {
 	t.Helper()
 	return env.Token(t, "agent-svc", "helpdesk", customerRead, customerWrite, ticketRead, ticketWrite, ticketReply)
+}
+
+// adminToken is a token of the client sla-admin-svc, which has the role
+// helpdesk:admin, with all 6 scopes.
+func adminToken(t *testing.T) string {
+	t.Helper()
+	return env.Token(t, "sla-admin-svc", "helpdesk", customerRead, customerWrite, ticketRead, ticketWrite, ticketReply, slaPolicyWrite)
 }
 
 // viewerToken is a token of the client viewer-svc, which has the role

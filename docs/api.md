@@ -11,10 +11,12 @@ The API is the contract `Constellation.Helpdesk.openapi.yaml` in `api/openapi/`.
 | `helpdesk:ticket:read` | List and get tickets. |
 | `helpdesk:ticket:write` | Create and change tickets. |
 | `helpdesk:ticket:reply` | Send a reply by email to the customer of a ticket. |
+| `helpdesk:sla_policy:write` | Replace an SLA policy. |
 
 | Role | Scopes |
 | ---- | ------ |
-| `support_agent` | All 5 scopes. |
+| `admin` | All 6 scopes. |
+| `support_agent` | The 5 scopes for the customers and the tickets. It has no `helpdesk:sla_policy:write`. |
 | `viewer` | `helpdesk:customer:read` and `helpdesk:ticket:read`. |
 
 A token needs the audience `helpdesk`. A token of another audience gives 401. A token with too few scopes gives 403 with the list `missingScopes`.
@@ -46,14 +48,14 @@ A customer has `id` (UUIDv7), `name`, `email`, `phone` (optional), `createdAt`, 
 | `Tickets_get` | `GET /v1/tickets/{ticketId}` | `helpdesk:ticket:read` | 200 with the ticket. |
 | `Tickets_list` | `GET /v1/tickets` | `helpdesk:ticket:read` | 200 with a page. |
 
-A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `status`, `priority`, `channel`, `customerId`, `createdAt`, and `updatedAt`. The `channel` is `api` or `email`. A ticket that the API creates has the channel `api`. The inbound email path makes tickets with the channel `email`.
+A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `status`, `priority`, `channel`, `customerId`, `sla` (optional), `createdAt`, and `updatedAt`. `sla` has the state of the SLA timers. See `sla.md`. The `channel` is `api` or `email`. A ticket that the API creates has the channel `api`. The inbound email path makes tickets with the channel `email`.
 
 - `subject` has 1 to 200 characters and at least one character that is not a space. `description` has 1 to 10000 characters. A control character in the subject is not valid. The description can have line breaks and tabs. A field that is not valid gives 422 `validation_failed` with a JSON Pointer for each field. The error has no value of the request.
 - The status is `open`, `pending`, `resolved`, or `closed`. The priority is `low`, `normal`, `high`, or `urgent`. A new ticket has the status `open`. The default priority is `normal`. Each status can change to each other status.
 - The `number` is set by the database. It is unique. A rollback can leave a gap in the numbers.
 - A create needs the scope `helpdesk:ticket:write` only. The service checks that the customer exists. An unknown `customerId` gives 422 `customer_unknown`.
 - An update changes only the fields that are in the body. The service cannot delete the description. A body with no field gives 400 `empty_update`. An unknown ticket gives 404 `ticket_not_found`. An update with no real change gives 200 with the current ticket, and it writes no event and no audit entry. Parallel updates of one ticket run one after the other, because the update locks the row.
-- The list has the filters `status`, `priority`, and `customerId`. The filters combine with AND. A filter value that is not valid gives 400 `invalid_parameter`. The order is `createdAt` descending, then `id` descending. `pageSize` is 1 to 200 (default 50). A page token has the operation and the filters. A token of another operation, a token with other filters, a token that was changed, and a token with more than 1024 characters give 400 `invalid_page_token`.
+- The list has the filters `status`, `priority`, `customerId`, and `slaBreached`. The filters combine with AND. `slaBreached=true` returns the tickets with a breached SLA target. `slaBreached=false` returns the tickets with no breached target. A filter value that is not valid gives 400 `invalid_parameter`. The order is `createdAt` descending, then `id` descending. `pageSize` is 1 to 200 (default 50). A page token has the operation and the filters. A token of another operation, a token with other filters, a token that was changed, and a token with more than 1024 characters give 400 `invalid_page_token`.
 
 ## Ticket messages and replies
 
@@ -62,7 +64,7 @@ A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `stat
 | `TicketMessages_list` | `GET /v1/tickets/{ticketId}/messages` | `helpdesk:ticket:read` | 200 with a page. |
 | `TicketMessages_reply` | `POST /v1/tickets/{ticketId}/replies` | `helpdesk:ticket:reply` | 202 with the new message. |
 
-A message has `id`, `ticketId`, `kind` (`customer_email` or `agent_reply`), `text`, `textTruncated`, `attachments`, and `createdAt`. The model has no email address and no header value. A message of the kind `customer_email` also has `customerId` and `senderVerified`. The service always sends `senderVerified` for this kind. A client shows a warning unless the value is `true`. The `text` of an email with no text body is `(no text)`. The `text` of a customer message is content from an unknown sender. A message of the kind `agent_reply` has `authorId` (the `sub` of the principal), `deliveryStatus`, and `failureCode` (only for the status `failed`).
+A message has `id`, `ticketId`, `kind` (`customer_email` or `agent_reply`), `text`, `textTruncated`, `attachments`, and `createdAt`. The model has no email address and no header value. A message of the kind `customer_email` also has `customerId` and `senderVerified`. The service always sends `senderVerified` for this kind. A client shows a warning unless the value is `true`. The `text` of an email with no text body is `(no text)`. The `text` of a customer message is content from an unknown sender. A message of the kind `agent_reply` has `authorId` (the `sub` of the principal), `authorType` (`user`, `agent`, `service`, or `workflow`), `actId` (the `sub` of the agent that acted for the user), `deliveryStatus`, and `failureCode` (only for the status `failed`).
 
 - The list order is `createdAt` ascending, then `id` ascending. `pageSize` is 1 to 50 (default 20), because each text can have 262144 characters. A page token has the operation and the ticket ID. A token of another operation or of another ticket gives 400 `invalid_page_token`. An unknown ticket gives 404 `ticket_not_found`.
 - A reply has the text `text` with 1 to 65536 characters. A control character is not valid, but line breaks and tabs are valid. A text that is not valid gives 422 `validation_failed`. A reply to a ticket with the status `closed` gives 409 `ticket_closed`. A reply does not change the status of the ticket.
@@ -72,6 +74,15 @@ A message has `id`, `ticketId`, `kind` (`customer_email` or `agent_reply`), `tex
 - After the provider accepted the email, the worker reads the `Message-ID` header that the provider sent, and keeps it for the thread of the next replies. If the provider gives no header, the reply is `sent` with no header, and a `warn` log record names the reply ID.
 - The header `Idempotency-Key` is optional (1 to 255 printable ASCII characters). The service keeps a key for each principal (the `sub` of the token) for 24 hours. The same key with the same ticket and body returns the first 202 response, also when the ticket is `closed` now. The same key with another ticket or another body gives 422 `idempotency_key_reused`. A request with the same key while the first request runs gives 409 `idempotency_request_in_progress` with `Retry-After: 1` after the lock timeout of 5 seconds. A lock timeout on the ticket row gives 503 `unavailable` with `Retry-After: 1`.
 
+## SLA policy operations
+
+| Operation | Route | Scope | Result |
+| --------- | ----- | ----- | ------ |
+| `SlaPolicies_list` | `GET /v1/sla-policies` | `helpdesk:ticket:read` | 200 with the 4 policies in the order `urgent`, `high`, `normal`, `low`. |
+| `SlaPolicies_update` | `PUT /v1/sla-policies/{priority}` | `helpdesk:sla_policy:write` | 200 with the policy. |
+
+A policy has `priority`, `firstResponseMinutes` (optional), `resolutionMinutes` (optional), and `updatedAt`. A target is 1 to 525600 minutes. A target that is not present has no timer. The update replaces the policy: a target that is not in the body has no timer after the change. A priority that is not valid gives 404 `sla_policy_not_found`. A target out of range gives 422 `validation_failed`. An update with no real change gives 200 with the current policy, and it writes no event and no audit entry. A change applies only to new tickets and to later priority changes. See `sla.md`.
+
 ## Errors
 
 Each error is a Problem document (`application/problem+json`) with a stable `code`.
@@ -79,7 +90,7 @@ Each error is a Problem document (`application/problem+json`) with a stable `cod
 | Status | Code | Case |
 | ------ | ---- | ---- |
 | 400 | `invalid_request` | The body is not JSON, a path or query value has the wrong type, or the address of a lookup is not a plain address. |
-| 400 | `invalid_parameter` | A `pageSize` that is not valid, a filter value of the ticket list that is not valid, or an `Idempotency-Key` that is not valid. |
+| 400 | `invalid_parameter` | A `pageSize` that is not valid, a filter value of the ticket list that is not valid (also `slaBreached`), or an `Idempotency-Key` that is not valid. |
 | 400 | `invalid_page_token` | A page token that is not valid. |
 | 400 | `empty_update` | An update with no field. |
 | 401 | `unauthorized` | The token is missing or not valid, or it has another audience. |
@@ -87,6 +98,7 @@ Each error is a Problem document (`application/problem+json`) with a stable `cod
 | 403 | `insufficient_scope` | The token lacks a scope. The body has `missingScopes`. |
 | 404 | `customer_not_found` | The customer does not exist. |
 | 404 | `ticket_not_found` | The ticket does not exist. |
+| 404 | `sla_policy_not_found` | The priority of an SLA policy is not valid. |
 | 409 | `customer_email_taken` | Another customer has the address. |
 | 409 | `ticket_closed` | A reply to a ticket with the status `closed`. The response has no `Retry-After`. |
 | 409 | `idempotency_request_in_progress` | A request with the same `Idempotency-Key` is in progress. The response has `Retry-After: 1`. |

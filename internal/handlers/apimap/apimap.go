@@ -37,8 +37,52 @@ func Ticket(t domain.Ticket) (gen.Ticket, error) {
 	return gen.Ticket{
 		Id: id, Number: t.Number, Subject: t.Subject, Description: t.Description,
 		Status: gen.TicketStatus(t.Status), Priority: gen.TicketPriority(t.Priority), Channel: gen.TicketChannel(t.Channel),
-		CustomerId: customerID, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		CustomerId: customerID, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Sla: ticketSla(t.Sla.View()),
 	}, nil
+}
+
+// ticketSla maps the SLA view of a ticket. It returns nil if the ticket has no
+// timer.
+func ticketSla(v *domain.SlaView) *gen.TicketSla {
+	if v == nil {
+		return nil
+	}
+	return &gen.TicketSla{FirstResponse: slaTarget(v.FirstResponse), Resolution: slaTarget(v.Resolution)}
+}
+
+func slaTarget(v *domain.SlaTargetView) *gen.SlaTarget {
+	if v == nil {
+		return nil
+	}
+	return &gen.SlaTarget{
+		DueAt: v.DueAt, CompletedAt: v.CompletedAt, StoppedAt: v.StoppedAt, Breached: v.Breached,
+		Paused: v.Paused, PausedAt: v.PausedAt,
+	}
+}
+
+// SlaPolicy maps an SLA policy to the type of the contract.
+func SlaPolicy(p domain.SlaPolicy) gen.SlaPolicy {
+	return gen.SlaPolicy{
+		Priority: gen.TicketPriority(p.Priority), FirstResponseMinutes: minutes(p.FirstResponseMinutes),
+		ResolutionMinutes: minutes(p.ResolutionMinutes), UpdatedAt: p.UpdatedAt,
+	}
+}
+
+// SlaPolicyList maps the SLA policies to the list of the contract.
+func SlaPolicyList(items []domain.SlaPolicy) gen.SlaPolicyList {
+	out := gen.SlaPolicyList{Items: make([]gen.SlaPolicy, 0, len(items))}
+	for _, p := range items {
+		out.Items = append(out.Items, SlaPolicy(p))
+	}
+	return out
+}
+
+func minutes(v *int) *int32 {
+	if v == nil {
+		return nil
+	}
+	m := int32(*v) //nolint:gosec // The store limits the value to 525600.
+	return &m
 }
 
 // TicketMessage maps a ticket message to the type of the contract. The model has
@@ -76,6 +120,11 @@ func TicketMessage(m domain.TicketMessage) (gen.TicketMessage, error) {
 		out.SenderVerified = &verified
 	case domain.KindAgentReply:
 		out.AuthorId = m.AuthorID
+		if m.AuthorType != "" {
+			at := gen.TicketMessageAuthorType(m.AuthorType)
+			out.AuthorType = &at
+		}
+		out.ActId = m.ActID
 		status := gen.TicketMessageDeliveryStatus(m.DeliveryStatus)
 		out.DeliveryStatus = &status
 		if m.FailureCode != "" {

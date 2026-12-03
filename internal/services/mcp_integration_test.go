@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -153,6 +154,7 @@ func TestMCP_I1_ListTools(t *testing.T) {
 		"create_customer": customerWrite, "update_customer": customerWrite,
 		"list_tickets": ticketRead, "get_ticket": ticketRead, "create_ticket": ticketWrite, "update_ticket": ticketWrite,
 		"list_ticket_messages": ticketRead, "reply_to_ticket": ticketReply,
+		"list_sla_policies": ticketRead, "update_sla_policy": slaPolicyWrite,
 	}
 	if len(list.Tools) != len(want) {
 		t.Fatalf("tools = %d, want %d", len(list.Tools), len(want))
@@ -246,7 +248,7 @@ func TestMCP_I4_ReadTools(t *testing.T) {
 	rest := srv.Do(t, http.MethodGet, "/v1/tickets?status=open", viewerToken(t), nil)
 	var restList ticketPage
 	rest.JSON(t, &restList)
-	if len(list.Items) != 1 || len(restList.Items) != 1 || list.Items[0] != restList.Items[0] {
+	if len(list.Items) != 1 || len(restList.Items) != 1 || !reflect.DeepEqual(list.Items[0], restList.Items[0]) {
 		t.Fatalf("list = %+v, REST list = %+v", list, restList)
 	}
 	var got ticket
@@ -254,7 +256,7 @@ func TestMCP_I4_ReadTools(t *testing.T) {
 	restGet := srv.Do(t, http.MethodGet, "/v1/tickets/"+tk.ID, viewerToken(t), nil)
 	var restTicket ticket
 	restGet.JSON(t, &restTicket)
-	if got != restTicket {
+	if !reflect.DeepEqual(got, restTicket) {
 		t.Fatalf("get = %+v, REST get = %+v", got, restTicket)
 	}
 	var cs customerPage

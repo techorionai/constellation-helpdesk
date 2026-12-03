@@ -155,6 +155,9 @@ func (e *Env) StartE(t testing.TB, opts ...Option) (*Server, error) {
 			URL: e.EmailURL, Timeout: 10 * time.Second, AllowInsecureHTTP: true, From: HelpdeskFrom, FromName: "Support",
 		},
 		Replies: config.Replies{PollInterval: 200 * time.Millisecond, MaxAge: 2 * time.Hour, Lease: time.Minute, BatchSize: 10},
+		// The SLA worker polls slowly by default. A test that needs a fast worker
+		// sets a short interval with WithConfigure.
+		SLA: config.SLA{PollInterval: config.MaxSLAPoll, BatchSize: 100},
 	}
 	e.EnsureSenderRule(t, HelpdeskFrom)
 	cfg.Audit.RefusedLimitPerMinute = config.DefaultRefusedLimitPerMinute

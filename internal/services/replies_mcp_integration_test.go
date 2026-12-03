@@ -36,7 +36,7 @@ func TestReplies_I15_MCP(t *testing.T) {
 		t.Fatalf("the description of list_ticket_messages = %q", listDesc)
 	}
 
-	before := counterValue(t, "constellation.helpdesk.replies.created", attribute.String("channel", "mcp"))
+	before := counterValue(t, "constellation.helpdesk.replies.created", attribute.String("channel", "mcp"), attribute.String("author_type", "service"))
 	var reply message
 	mcpOK(t, mcpCall(t, s, "reply_to_ticket", map[string]any{"ticketId": f.ticket.ID, "text": replySecret, "idempotencyKey": "mcp-key-1"}), &reply)
 	if reply.Kind != "agent_reply" || reply.TicketID != f.ticket.ID || reply.Text != replySecret || *reply.DeliveryStatus != "pending" ||
@@ -48,7 +48,7 @@ func TestReplies_I15_MCP(t *testing.T) {
 	if again.ID != reply.ID {
 		t.Fatalf("the repeat gave the reply %s, want %s", again.ID, reply.ID)
 	}
-	if got := counterValue(t, "constellation.helpdesk.replies.created", attribute.String("channel", "mcp")) - before; got != 1 {
+	if got := counterValue(t, "constellation.helpdesk.replies.created", attribute.String("channel", "mcp"), attribute.String("author_type", "service")) - before; got != 1 {
 		t.Fatalf("mcp replies counted = %d, want 1", got)
 	}
 

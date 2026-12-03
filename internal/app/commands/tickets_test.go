@@ -22,12 +22,14 @@ import (
 const ticketID = "0192f2c4-7b1e-7c3a-9d4e-5a6b7c8d9e10"
 
 type ticketFixture struct {
-	repo   *mock.Tickets
-	tx     *platformmock.Transactor
-	events *platformmock.OutboxWriter
-	audit  *platformmock.AuditWriter
-	create *commands.CreateTicketHandler
-	update *commands.UpdateTicketHandler
+	sla      *mock.SLA
+	refusals *commands.Refusals
+	repo     *mock.Tickets
+	tx       *platformmock.Transactor
+	events   *platformmock.OutboxWriter
+	audit    *platformmock.AuditWriter
+	create   *commands.CreateTicketHandler
+	update   *commands.UpdateTicketHandler
 }
 
 func newTicketFixture(t *testing.T) *ticketFixture {
@@ -44,8 +46,9 @@ func newTicketFixture(t *testing.T) *ticketFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.sla, f.refusals = &mock.SLA{}, refusals
 	deps := commands.TicketDeps{
-		Repo: f.repo, Tx: f.tx, Events: f.events, Audit: f.audit, Refusals: refusals, Log: log, Now: now,
+		Repo: f.repo, SLA: f.sla, ClientID: "helpdesk", Tx: f.tx, Events: f.events, Audit: f.audit, Refusals: refusals, Log: log, Now: now,
 		NewID: func() (string, error) { return ticketID, nil },
 	}
 	if f.create, err = commands.NewCreateTicket(deps); err != nil {

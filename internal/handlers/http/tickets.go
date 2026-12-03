@@ -43,7 +43,7 @@ func stringPtr[T ~string](v *T) *string {
 func (s *Server) TicketsList(ctx context.Context, req gen.TicketsListRequestObject) (gen.TicketsListResponseObject, error) {
 	q := queries.ListTickets{
 		Status:   stringPtr(req.Params.Status),
-		Priority: stringPtr(req.Params.Priority),
+		Priority: stringPtr(req.Params.Priority), SlaBreached: req.Params.SlaBreached,
 	}
 	if req.Params.CustomerId != nil {
 		id := req.Params.CustomerId.String()

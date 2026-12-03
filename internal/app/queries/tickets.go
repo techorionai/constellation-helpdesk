@@ -58,6 +58,8 @@ type ListTickets struct {
 	Status     *string
 	Priority   *string
 	CustomerID *string
+	// SlaBreached is the filter slaBreached. A nil value is no filter.
+	SlaBreached *bool
 }
 
 // ListTicketsResult is a page of tickets. NextPageToken is empty on the last
@@ -100,6 +102,7 @@ func (h *ListTicketsHandler) Execute(ctx context.Context, q ListTickets) (ListTi
 		}
 		f.CustomerID = *q.CustomerID
 	}
+	f.SlaBreached = q.SlaBreached
 	size := DefaultPageSize
 	if q.PageSize != nil {
 		size = *q.PageSize

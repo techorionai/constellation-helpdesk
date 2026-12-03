@@ -48,6 +48,9 @@ type ReplyDeps struct {
 	Audit audit.Writer
 	// Refusals writes the audit entries of refused requests. It is required.
 	Refusals *Refusals
+	// ClientID is the client ID of the service. It is the actor of the event
+	// helpdesk.sla.breached. It is required.
+	ClientID string
 	// NotifyEvents, NotifyAudit, and NotifyReply tell the event relay, the audit
 	// relay, and the reply worker that new data exists. They run after the
 	// commit. They can be nil.
@@ -63,8 +66,8 @@ type ReplyDeps struct {
 }
 
 func (d *ReplyDeps) check() error {
-	if d.Tickets == nil || d.Customers == nil || d.Messages == nil || d.Tx == nil || d.Events == nil || d.Audit == nil || d.Refusals == nil {
-		return errors.New("make the reply command: the stores, the transactor, the event writer, the audit writer, and the refusals writer are required")
+	if d.Tickets == nil || d.Customers == nil || d.Messages == nil || d.Tx == nil || d.Events == nil || d.Audit == nil || d.Refusals == nil || d.ClientID == "" {
+		return errors.New("make the reply command: the stores, the transactor, the event writer, the audit writer, the refusals writer, and the client ID are required")
 	}
 	if d.Log == nil {
 		d.Log = slog.Default()
@@ -98,6 +101,7 @@ type ReplyToTicket struct {
 type ReplyToTicketHandler struct {
 	d       ReplyDeps
 	created metric.Int64Counter
+	sla     *SlaMetrics
 }
 
 // NewReplyToTicket makes the handler.
@@ -111,7 +115,11 @@ func NewReplyToTicket(d ReplyDeps) (*ReplyToTicketHandler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("make the reply counter: %w", err)
 	}
-	return &ReplyToTicketHandler{d: d, created: created}, nil
+	slaMetrics, err := NewSlaMetrics()
+	if err != nil {
+		return nil, err
+	}
+	return &ReplyToTicketHandler{d: d, created: created, sla: slaMetrics}, nil
 }
 
 // Steps of the transaction. They tell the error handling which step failed.
@@ -153,13 +161,19 @@ func (h *ReplyToTicketHandler) Execute(ctx context.Context, cmd ReplyToTicket) (
 	}
 	now := timestamp(h.d.Now)
 	var (
-		result domain.TicketMessage
-		replay bool
-		step   replyStep
+		result   domain.TicketMessage
+		replay   bool
+		step     replyStep
+		ticket   domain.Ticket
+		breaches []domain.SlaBreach
+		// first is true when this reply is the first response of a ticket with
+		// timers.
+		first bool
 	)
+	authorType, actID := replyAuthor(cmd.Principal)
 	err = h.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		// A retry of the function starts clean.
-		result, replay, step = domain.TicketMessage{}, false, stepKey
+		result, replay, step, ticket, breaches, first = domain.TicketMessage{}, false, stepKey, domain.Ticket{}, nil, false
 		if err := h.d.Messages.SetLockTimeout(ctx, ReplyLockTimeout); err != nil {
 			return err
 		}
@@ -177,11 +191,11 @@ func (h *ReplyToTicketHandler) Execute(ctx context.Context, cmd ReplyToTicket) (
 				if !bytes.Equal(row.RequestHash, hash) {
 					return errKeyReused
 				}
-				first, err := h.d.Messages.Get(ctx, row.ReplyID)
+				previous, err := h.d.Messages.Get(ctx, row.ReplyID)
 				if err != nil {
 					return err
 				}
-				result, replay = first, true
+				result, replay = previous, true
 				return nil
 			}
 		}
@@ -203,10 +217,20 @@ func (h *ReplyToTicketHandler) Execute(ctx context.Context, cmd ReplyToTicket) (
 			return err
 		}
 		req := domain.NewEmailRequest(c.Email, t.Subject, t.Number, headers)
-		reply := domain.NewReply(id, t.ID, cmd.Principal.ID, cmd.Input.Text, req, now)
+		reply := domain.NewReply(id, t.ID, cmd.Principal.ID, authorType, actID, cmd.Input.Text, req, now)
 		if err := h.d.Messages.Insert(ctx, reply); err != nil {
 			return err
 		}
+		// The first reply completes the first response timer (D4). A reply after the
+		// due time also marks the breach (D9).
+		first = t.Sla.Tracked && t.Sla.FirstRespondedAt == nil && t.Sla.ResolvedAt == nil
+		breaches = t.CompleteFirstResponse(now)
+		if first {
+			if err := h.d.Tickets.UpdateSla(ctx, t); err != nil {
+				return err
+			}
+		}
+		ticket = t
 		if err := h.d.Events.Write(ctx, outbox.Event{
 			Type:    domain.EventReplyCreated,
 			Subject: domain.TicketSubject(t.ID),
@@ -224,6 +248,9 @@ func (h *ReplyToTicketHandler) Execute(ctx context.Context, cmd ReplyToTicket) (
 			Time:    now,
 		}); err != nil {
 			return &writeError{what: "audit entry", err: err}
+		}
+		if err := writeSlaBreaches(ctx, h.d.Events, h.d.ClientID, t, breaches); err != nil {
+			return err
 		}
 		h.d.Tx.AfterCommit(ctx, func(context.Context) {
 			h.d.NotifyEvents()
@@ -255,8 +282,16 @@ func (h *ReplyToTicketHandler) Execute(ctx context.Context, cmd ReplyToTicket) (
 		return domain.TicketMessage{}, h.failure(ctx, err)
 	}
 	if !replay {
-		h.created.Add(context.WithoutCancel(ctx), 1,
-			metric.WithAttributes(attribute.String("channel", channelValue(ctx))))
+		author := string(result.AuthorType)
+		if author == "" {
+			author = "unknown"
+		}
+		h.created.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(
+			attribute.String("channel", channelValue(ctx)), attribute.String("author_type", author)))
+		h.sla.Breaches(ctx, h.d.Log, ticket, breaches)
+		if first {
+			h.sla.FirstResponse(ctx, ticket, *ticket.Sla.FirstRespondedAt, result.AuthorType)
+		}
 	}
 	return result, nil
 }
@@ -272,6 +307,18 @@ func (h *ReplyToTicketHandler) failure(ctx context.Context, err error) error {
 		return apperrors.NewUnavailable()
 	}
 	return fmt.Errorf("reply to ticket: %w", err)
+}
+
+// replyAuthor returns the author type and the act ID of a reply (plan 012 D12).
+func replyAuthor(p auth.Principal) (domain.AuthorType, *string) {
+	var actType string
+	var actID *string
+	if p.Act != nil {
+		actType = string(p.Act.Type)
+		id := p.Act.ID
+		actID = &id
+	}
+	return domain.ReplyAuthorType(string(p.Type), actType), actID
 }
 
 // channelValue returns the channel of the call: mcp for a tool call, api for a

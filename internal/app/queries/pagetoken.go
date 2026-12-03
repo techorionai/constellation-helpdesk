@@ -38,6 +38,9 @@ type pageTokenBody struct {
 	Status   string `json:"s,omitempty"`
 	Priority string `json:"p,omitempty"`
 	Customer string `json:"u,omitempty"`
+	// Sla is the filter slaBreached of a list of tickets: "true" or "false". It is
+	// empty if the request has no filter.
+	Sla string `json:"b,omitempty"`
 	// Ticket is the ticket of a list of messages. A token works for this ticket only.
 	Ticket string `json:"t,omitempty"`
 }
@@ -55,8 +58,20 @@ func EncodePageToken(op string, c customers.Cursor) string {
 func encodeTicketPageToken(f tickets.Filter, c tickets.Cursor) string {
 	return encodeToken(pageTokenBody{
 		Op: OpTicketsList, Created: c.CreatedAt.UTC().Format(time.RFC3339Nano), ID: c.ID,
-		Status: string(f.Status), Priority: string(f.Priority), Customer: f.CustomerID,
+		Status: string(f.Status), Priority: string(f.Priority), Customer: f.CustomerID, Sla: slaFilterText(f.SlaBreached),
 	})
+}
+
+// slaFilterText returns the value of the filter slaBreached for a token.
+func slaFilterText(v *bool) string {
+	switch {
+	case v == nil:
+		return ""
+	case *v:
+		return "true"
+	default:
+		return "false"
+	}
 }
 
 func encodeToken(b pageTokenBody) string {
@@ -74,7 +89,7 @@ func encodeToken(b pageTokenBody) string {
 // changed.
 func decodePageToken(op, token string) (customers.Cursor, error) {
 	b, err := decodeToken(op, token)
-	if err != nil || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Ticket != "" {
+	if err != nil || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Ticket != "" || b.Sla != "" {
 		return customers.Cursor{}, errPageToken
 	}
 	created, err := time.Parse(time.RFC3339Nano, b.Created)
@@ -89,7 +104,7 @@ func decodePageToken(op, token string) (customers.Cursor, error) {
 // other filters than f, or that was changed.
 func decodeTicketPageToken(f tickets.Filter, token string) (tickets.Cursor, error) {
 	b, err := decodeToken(OpTicketsList, token)
-	if err != nil || b.Status != string(f.Status) || b.Priority != string(f.Priority) || b.Customer != f.CustomerID || b.Ticket != "" {
+	if err != nil || b.Status != string(f.Status) || b.Priority != string(f.Priority) || b.Customer != f.CustomerID || b.Ticket != "" || b.Sla != slaFilterText(f.SlaBreached) {
 		return tickets.Cursor{}, errPageToken
 	}
 	created, err := time.Parse(time.RFC3339Nano, b.Created)
@@ -112,7 +127,7 @@ func encodeMessagePageToken(ticketID string, c messages.Cursor) string {
 // operation or another ticket, or that was changed.
 func decodeMessagePageToken(ticketID, token string) (messages.Cursor, error) {
 	b, err := decodeToken(OpTicketMessagesList, token)
-	if err != nil || b.Ticket != ticketID || b.Status != "" || b.Priority != "" || b.Customer != "" {
+	if err != nil || b.Ticket != ticketID || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Sla != "" {
 		return messages.Cursor{}, errPageToken
 	}
 	created, err := time.Parse(time.RFC3339Nano, b.Created)

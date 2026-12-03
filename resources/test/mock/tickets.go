@@ -16,6 +16,7 @@ type Tickets struct {
 	InsertFunc         func(ctx context.Context, t domain.Ticket) (int64, error)
 	GetForUpdateFunc   func(ctx context.Context, id string) (domain.Ticket, error)
 	UpdateFunc         func(ctx context.Context, t domain.Ticket) error
+	UpdateSlaFunc      func(ctx context.Context, t domain.Ticket) error
 	GetFunc            func(ctx context.Context, id string) (domain.Ticket, error)
 	ListFunc           func(ctx context.Context, f tickets.Filter, after *tickets.Cursor, limit int) ([]domain.Ticket, error)
 	UnavailableMatches func(err error) bool
@@ -23,6 +24,7 @@ type Tickets struct {
 	mu       sync.Mutex
 	inserted []domain.Ticket
 	updated  []domain.Ticket
+	slaWrote []domain.Ticket
 }
 
 // Inserted returns the tickets of the Insert calls.
@@ -37,6 +39,13 @@ func (m *Tickets) Updated() []domain.Ticket {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]domain.Ticket(nil), m.updated...)
+}
+
+// SlaUpdated returns the tickets of the UpdateSla calls.
+func (m *Tickets) SlaUpdated() []domain.Ticket {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]domain.Ticket(nil), m.slaWrote...)
 }
 
 // Insert records the ticket and calls InsertFunc. Without it, the number is 1.
@@ -65,6 +74,17 @@ func (m *Tickets) Update(ctx context.Context, t domain.Ticket) error {
 	m.mu.Unlock()
 	if m.UpdateFunc != nil {
 		return m.UpdateFunc(ctx, t)
+	}
+	return nil
+}
+
+// UpdateSla records the ticket and calls UpdateSlaFunc.
+func (m *Tickets) UpdateSla(ctx context.Context, t domain.Ticket) error {
+	m.mu.Lock()
+	m.slaWrote = append(m.slaWrote, t)
+	m.mu.Unlock()
+	if m.UpdateSlaFunc != nil {
+		return m.UpdateSlaFunc(ctx, t)
 	}
 	return nil
 }
