@@ -37,6 +37,21 @@ describe('Root', () => {
 });
 
 describe('Root at /support', () => {
+  // R9
+  it('R9 shows the public form at /support/ with a trailing slash', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
+    window.history.pushState({}, '', '/support/');
+    try {
+      const load = vi.fn().mockRejectedValue(new Error('down'));
+      renderWithTheme(<Root load={load} />);
+      expect(await screen.findByRole('heading', { name: 'Contact support' })).toBeInTheDocument();
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      window.history.pushState({}, '', '/');
+    }
+  });
+
   // U2
   it('U2 shows the public form with no config, no login, and no Authorization header', async () => {
     const seen: Request[] = [];

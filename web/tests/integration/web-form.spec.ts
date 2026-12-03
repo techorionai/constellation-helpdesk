@@ -24,7 +24,9 @@ test.describe('web form', () => {
     await page.getByLabel('Name').fill('Vera Visitor');
     await page.getByLabel('Email').fill(`visitor-${stamp}@example.com`);
     await page.getByLabel('Subject').fill(subject);
-    await page.getByLabel('Request').fill('The printer on the second floor does not work.');
+    await page
+      .getByRole('textbox', { name: 'Request' })
+      .fill('The printer on the second floor does not work.');
     const [response] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -34,7 +36,7 @@ test.describe('web form', () => {
     ]);
     expect(response.status()).toBe(202);
     await expect(page.getByText(SUCCESS)).toBeVisible();
-    await expect(page.getByLabel('Request')).toHaveValue('');
+    await expect(page.getByRole('textbox', { name: 'Request' })).toHaveValue('');
 
     for (const request of requests) {
       expect(request.headers['authorization']).toBeUndefined();

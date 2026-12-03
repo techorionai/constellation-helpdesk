@@ -21,7 +21,7 @@ import { runSolver } from '../workers/runSolver';
 import type { SolverInput } from '../workers/solve';
 
 /** Finds the `number` of a challenge. The default runs in a Web Worker. */
-export type Solver = (input: SolverInput) => Promise<number>;
+export type Solver = (input: SolverInput, signal?: AbortSignal) => Promise<number>;
 
 interface Prepared {
   challenge: WebFormChallenge;
@@ -31,7 +31,7 @@ interface Prepared {
 type Preparation = { ok: true; prepared: Prepared } | { ok: false; text: string; closed: boolean };
 
 /** Ask for a challenge and start the solver (D2). */
-async function prepare(api: Api, solver: Solver): Promise<Preparation> {
+async function prepare(api: Api, solver: Solver, signal: AbortSignal): Promise<Preparation> {
   if (!canDigest()) return { ok: false, text: SERVICE_DOWN_TEXT, closed: false };
   const result = await fetchChallenge(api);
   if (!result.ok) {
@@ -45,7 +45,7 @@ async function prepare(api: Api, solver: Solver): Promise<Preparation> {
   if (challenge.algorithm !== ALGORITHM) {
     return { ok: false, text: NOT_AVAILABLE_LATER_TEXT, closed: false };
   }
-  const solved = solver(challenge);
+  const solved = solver(challenge, signal);
   // The send awaits the result. This line stops an unhandled rejection before that.
   solved.catch(() => {});
   return { ok: true, prepared: { challenge, solved } };
@@ -76,8 +76,14 @@ export function SupportFormPage({ api, solver = runSolver }: { api: Api; solver?
   const [closed, setClosed] = useState<string | null>(null);
   const slot = useRef<Promise<Preparation> | null>(null);
 
+  const stop = useRef<AbortController | null>(null);
+
   function renew(): Promise<Preparation> {
-    const next = prepare(api, solver);
+    // Stop the solver of the replaced challenge (R5).
+    stop.current?.abort();
+    const controller = new AbortController();
+    stop.current = controller;
+    const next = prepare(api, solver, controller.signal);
     slot.current = next;
     return next;
   }
@@ -90,6 +96,12 @@ export function SupportFormPage({ api, solver = runSolver }: { api: Api; solver?
       if (result.closed) setClosed(result.text);
       else setErrors({ fields: {}, text: result.text });
     });
+    return () => {
+      // Stop the worker when the page unmounts. Clear the slot, so StrictMode asks again.
+      stop.current?.abort();
+      stop.current = null;
+      slot.current = null;
+    };
     // The page asks one time, when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

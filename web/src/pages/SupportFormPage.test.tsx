@@ -202,6 +202,23 @@ describe('SupportFormPage', () => {
     expect(submissionsOf(requests)).toHaveLength(0);
   });
 
+  // R5
+  it('R5 stops the solver when the page unmounts', async () => {
+    const { api, requests } = server(ACCEPTED);
+    const signals: AbortSignal[] = [];
+    const solve = vi.fn((_input: unknown, signal?: AbortSignal) => {
+      if (signal) signals.push(signal);
+      return new Promise<number>(() => {});
+    });
+    const { unmount } = renderWithTheme(<SupportFormPage api={api} solver={solve} />);
+    await waitFor(() => expect(challengeCount(requests)).toBe(1));
+    await waitFor(() => expect(signals.length).toBeGreaterThan(0));
+    const last = signals[signals.length - 1]!;
+    expect(last.aborted).toBe(false);
+    unmount();
+    expect(last.aborted).toBe(true);
+  });
+
   // U10
   it('U10 an algorithm that the page cannot compute starts no worker', async () => {
     const { api } = server(ACCEPTED, (n) => challengeOf(n, { algorithm: 'SHA-512' }));
