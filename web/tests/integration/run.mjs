@@ -155,6 +155,7 @@ try {
       env: {
         ...process.env,
         HELPDESK_ORIGIN: stack.origin,
+        HELPDESK_DISABLED_ORIGIN: stack.disabledOrigin,
         HELPDESK_ISSUER: stack.issuer,
         HELPDESK_PASSWORD: PASSWORD,
         HELPDESK_USERS: JSON.stringify(Object.fromEntries(USERS.map((u) => [u.key, u.email]))),

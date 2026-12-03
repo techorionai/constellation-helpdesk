@@ -4,6 +4,7 @@ import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 
 export const ORIGIN = process.env.HELPDESK_ORIGIN ?? '';
+export const DISABLED_ORIGIN = process.env.HELPDESK_DISABLED_ORIGIN ?? '';
 export const ISSUER = process.env.HELPDESK_ISSUER ?? '';
 export const PASSWORD = process.env.HELPDESK_PASSWORD ?? '';
 export const USERS = JSON.parse(process.env.HELPDESK_USERS ?? '{}') as Record<string, string>;

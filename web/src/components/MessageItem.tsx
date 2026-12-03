@@ -11,6 +11,7 @@ export const TEXT_LIMIT = 2000;
 
 export const TRUNCATED_TEXT = 'The message is longer. The full message is not stored.';
 export const UNVERIFIED_TEXT = 'The email checks found no proof of the sender address.';
+export const WEB_UNVERIFIED_TEXT = 'The sender address is not verified.';
 
 /** The texts of the failure codes of a reply (D4). Another code gets the last text. */
 const FAILURE_TEXTS: Record<string, string> = {
@@ -34,7 +35,7 @@ export function deliveryLabel(status: string): string {
 
 /** The author label of a message. An unknown kind gets "Message" (D12). */
 export function kindLabel(kind: string): string {
-  if (kind === 'customer_email') return 'Customer';
+  if (kind === 'customer_email' || kind === 'customer_web') return 'Customer';
   if (kind === 'agent_reply') return 'Agent reply';
   return 'Message';
 }
@@ -54,7 +55,9 @@ export function MessageItem({ message }: { message: TicketMessage }) {
   const characters = [...message.text];
   const cut = !showAll && characters.length > TEXT_LIMIT;
   const text = cut ? characters.slice(0, TEXT_LIMIT).join('') : message.text;
-  const unverified = message.kind === 'customer_email' && message.senderVerified !== true;
+  const unverified =
+    (message.kind === 'customer_email' || message.kind === 'customer_web') &&
+    message.senderVerified !== true;
   const failed = message.deliveryStatus === 'failed' || message.failureCode !== undefined;
 
   return (
@@ -90,7 +93,7 @@ export function MessageItem({ message }: { message: TicketMessage }) {
         </Group>
         {unverified ? (
           <Text size="sm" c="orange">
-            {UNVERIFIED_TEXT}
+            {message.kind === 'customer_web' ? WEB_UNVERIFIED_TEXT : UNVERIFIED_TEXT}
           </Text>
         ) : null}
         <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</Text>

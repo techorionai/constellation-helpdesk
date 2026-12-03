@@ -35,3 +35,56 @@ describe('Root', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('Root at /support', () => {
+  // R9
+  it('R9 shows the public form at /support/ with a trailing slash', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
+    window.history.pushState({}, '', '/support/');
+    try {
+      const load = vi.fn().mockRejectedValue(new Error('down'));
+      renderWithTheme(<Root load={load} />);
+      expect(await screen.findByRole('heading', { name: 'Contact support' })).toBeInTheDocument();
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      window.history.pushState({}, '', '/');
+    }
+  });
+
+  // U2
+  it('U2 shows the public form with no config, no login, and no Authorization header', async () => {
+    const seen: Request[] = [];
+    vi.stubGlobal('fetch', async (input: Request) => {
+      seen.push(input);
+      return new Response(
+        JSON.stringify({
+          algorithm: 'SHA-256',
+          challenge: 'a'.repeat(64),
+          maxnumber: 10,
+          salt: 'x?expires=4102444800',
+          signature: 'b'.repeat(64),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    window.history.pushState({}, '', '/support');
+    try {
+      const load = vi.fn().mockRejectedValue(new Error('down'));
+      renderWithTheme(<Root load={load} />);
+      expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Contact support' })).toBeInTheDocument();
+      expect(load).not.toHaveBeenCalled();
+      expect(screen.queryByText('The app cannot start')).not.toBeInTheDocument();
+      expect(screen.queryByText('The app')).not.toBeInTheDocument();
+      expect(seen.length).toBeGreaterThan(0);
+      for (const request of seen) {
+        expect(request.headers.get('authorization')).toBeNull();
+        expect(new URL(request.url).pathname).toBe('/v1/public/web-form/challenges');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      window.history.pushState({}, '', '/');
+    }
+  });
+});

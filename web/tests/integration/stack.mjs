@@ -312,35 +312,57 @@ export async function startStack(helpdeskImage) {
       .start();
     started.push(email);
 
-    const helpdeskPort = await freePort();
-    const helpdesk = await new GenericContainer(helpdeskImage)
-      .withNetwork(network)
-      .withNetworkAliases('helpdesk')
-      .withEnvironment({
-        ...clientEnv('HELPDESK', byId.helpdesk),
-        HELPDESK_DATABASE__URL: 'postgres://helpdesk:hdpass@pg:5432/helpdesk?sslmode=disable',
-        HELPDESK_DATABASE__NAME: 'helpdesk',
-        HELPDESK_VALKEY__KEY_PREFIX: 'helpdesk',
-        HELPDESK_AUTH__INTROSPECT__URL: 'http://identity:8080/oauth/introspect',
-        HELPDESK_AUTH__INTROSPECT__ALLOW_INSECURE_HTTP: 'true',
-        HELPDESK_EVENTS__URL: 'http://events:8080',
-        HELPDESK_EVENTS__ALLOW_INSECURE_HTTP: 'true',
-        HELPDESK_EMAIL__URL: 'http://email:8080',
-        HELPDESK_EMAIL__ALLOW_INSECURE_HTTP: 'true',
-        HELPDESK_EMAIL__FROM: HELPDESK_FROM,
-        // The shortest poll interval that the service accepts (MinSLAPoll is 5s) keeps the wait for an SLA breach short.
-        HELPDESK_SLA__POLL_INTERVAL: '5s',
-        HELPDESK_PUBLIC_BASE_URL: `http://localhost:${helpdeskPort}`,
-      })
-      .withExposedPorts({ container: 8080, host: helpdeskPort }, 9090)
-      .withWaitStrategy(Wait.forHttp('/readyz', 9090).forStatusCode(200))
-      .withStartupTimeout(180_000)
-      .start();
-    started.push(helpdesk);
+    // One helpdesk container has the web form on (plan 015, D8). A second container uses the same
+    // database and Valkey with the web form off, so that a test sees the off state with no mock.
+    const startHelpdesk = async (alias, webForm) => {
+      const port = await freePort();
+      const container = await new GenericContainer(helpdeskImage)
+        .withNetwork(network)
+        .withNetworkAliases(alias)
+        .withEnvironment({
+          ...clientEnv('HELPDESK', byId.helpdesk),
+          HELPDESK_DATABASE__URL: 'postgres://helpdesk:hdpass@pg:5432/helpdesk?sslmode=disable',
+          HELPDESK_DATABASE__NAME: 'helpdesk',
+          HELPDESK_VALKEY__KEY_PREFIX: 'helpdesk',
+          HELPDESK_AUTH__INTROSPECT__URL: 'http://identity:8080/oauth/introspect',
+          HELPDESK_AUTH__INTROSPECT__ALLOW_INSECURE_HTTP: 'true',
+          HELPDESK_EVENTS__URL: 'http://events:8080',
+          HELPDESK_EVENTS__ALLOW_INSECURE_HTTP: 'true',
+          HELPDESK_EMAIL__URL: 'http://email:8080',
+          HELPDESK_EMAIL__ALLOW_INSECURE_HTTP: 'true',
+          HELPDESK_EMAIL__FROM: HELPDESK_FROM,
+          // The shortest poll interval that the service accepts (MinSLAPoll is 5s) keeps the wait for an SLA breach short.
+          HELPDESK_SLA__POLL_INTERVAL: '5s',
+          HELPDESK_PUBLIC_BASE_URL: `http://localhost:${port}`,
+          ...(webForm
+            ? {
+                HELPDESK_WEBFORM__ENABLED: 'true',
+                HELPDESK_WEBFORM__CHALLENGE_KEY: randomBytes(32).toString('hex'),
+                // A small maxnumber makes the solve fast. All browser tests use one client IP
+                // address, so the limits are high.
+                HELPDESK_WEBFORM__CHALLENGE_MAX_NUMBER: '1000',
+                HELPDESK_WEBFORM__CHALLENGE_IP_LIMIT_PER_MINUTE: '1000',
+                HELPDESK_WEBFORM__SUBMIT_IP_LIMIT_PER_HOUR: '1000',
+                HELPDESK_WEBFORM__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR: '1000',
+              }
+            : { HELPDESK_WEBFORM__ENABLED: 'false' }),
+        })
+        .withExposedPorts({ container: 8080, host: port }, 9090)
+        .withWaitStrategy(Wait.forHttp('/readyz', 9090).forStatusCode(200))
+        .withStartupTimeout(180_000)
+        .start();
+      started.push(container);
+      return { container, origin: `http://127.0.0.1:${port}` };
+    };
+    const { container: helpdesk, origin: helpdeskOrigin } = await startHelpdesk('helpdesk', true);
+    // The second container starts after the first, so the two do not run the migrations together.
+    const { origin: disabledOrigin } = await startHelpdesk('helpdesk-disabled', false);
 
     return {
       issuer,
-      origin: `http://127.0.0.1:${helpdeskPort}`,
+      origin: helpdeskOrigin,
+      // The helpdesk with the web form off (E3).
+      disabledOrigin,
       clients: byId,
       // The browser tests read the audit stream with the valkey-cli of this container.
       valkey: { containerId: valkey.getId(), password: VK_PASSWORD },

@@ -1,8 +1,12 @@
 # Web form
 
-The web form lets a person on the internet send a request to the helpdesk with no account. The service makes a ticket with the channel `web`. The hosted page and the Compose settings are in other repositories. This page describes the 2 public operations of the service.
+The web form lets a person on the internet send a request to the helpdesk with no account. The service makes a ticket with the channel `web`. The hosted page is part of the web UI of this service. The Compose settings are in another repository. This page describes the 2 public operations of the service.
 
 The web form is off by default. See `configuration.md` for the variables.
+
+## The hosted page
+
+The web UI serves the public page `<HELPDESK_PUBLIC_BASE_URL>/support`. It needs no login and calls the 2 operations on the same origin. See the section "The public request form" in `web-ui.md`. The page shows "The request form is not available." if the web form is off.
 
 ## The operations
 
