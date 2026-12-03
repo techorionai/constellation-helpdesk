@@ -402,7 +402,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	if cfg.Inbound.Enabled() {
 		inboundDeps := inboundStartDeps{
 			group: o.inboundGroup, startID: o.inboundStart,
-			tokens: tokens, tx: tx, events: eventWriter, customers: repo, tickets: ticketRepo, messages: messageRepo,
+			tokens: tokens, tx: tx, events: eventWriter, customers: repo, tickets: ticketRepo, messages: messageRepo, sla: slaStore,
 			eventsRelay: eventsRelay, auditRelay: auditRelay, clock: o.clock,
 		}
 		if err := a.startInbound(inboundDeps); err != nil {
@@ -562,6 +562,9 @@ type inboundStartDeps struct {
 // an event stays pending while PostgreSQL is not available (plan 033 D2). The
 // consumer stops with the other background jobs.
 func (a *App) startInbound(d inboundStartDeps) error {
+	if d.sla == nil {
+		return errors.New("start the inbound email: the SLA store is required")
+	}
 	cfg := a.cfg
 	addresses, err := cfg.Inbound.AddressList()
 	if err != nil {

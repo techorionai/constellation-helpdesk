@@ -82,7 +82,7 @@ var clientSpecs = []Client{
 	{ID: "admin-svc", App: "admin", Roles: []string{"email:admin"}},
 	{ID: "agent-svc", App: "agent", Roles: []string{"helpdesk:support_agent"}},
 	{ID: "viewer-svc", App: "viewer", Roles: []string{"helpdesk:viewer"}},
-	{ID: "sla-admin-svc", App: "sla-admin", Roles: []string{"helpdesk:admin"}},
+	{ID: "sla-admin-svc", App: "sla_admin", Roles: []string{"helpdesk:admin"}},
 	{ID: "reader-svc", App: "reader", Roles: []string{"events:reader"}},
 	{ID: "noroles-svc", App: "noroles"},
 }

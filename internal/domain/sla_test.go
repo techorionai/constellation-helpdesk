@@ -125,6 +125,34 @@ func TestSlaU4_Pause(t *testing.T) {
 	at(t, tk.Sla.FirstResponseDueAt, slaStart.Add(8*time.Hour))
 }
 
+// R6: a pause that ends with a move to resolved or closed. The end of the pause
+// moves the due time before the breach check, so the ticket does not breach for
+// the time of the pause.
+func TestSlaPauseEndsWithResolve(t *testing.T) {
+	for _, to := range []domain.TicketStatus{domain.StatusResolved, domain.StatusClosed} {
+		t.Run(string(to), func(t *testing.T) {
+			tk := newTracked(t, domain.PriorityNormal)
+			due := *tk.Sla.ResolutionDueAt
+			t1 := due.Add(-time.Hour)
+			first := slaStart
+			tk.Sla.FirstRespondedAt = &first
+			if b := tk.ApplyStatusChange(domain.StatusOpen, domain.StatusPending, t1); len(b) != 0 {
+				t.Fatalf("breaches = %+v", b)
+			}
+			// The end of the pause is after the original due time.
+			end := due.Add(30 * time.Minute)
+			if b := tk.ApplyStatusChange(domain.StatusPending, to, end); len(b) != 0 {
+				t.Fatalf("breaches = %+v", b)
+			}
+			if tk.Sla.ResolutionBreachedAt != nil || tk.Sla.PausedAt != nil {
+				t.Fatalf("breached at = %v, paused at = %v", tk.Sla.ResolutionBreachedAt, tk.Sla.PausedAt)
+			}
+			at(t, tk.Sla.ResolutionDueAt, due.Add(90*time.Minute))
+			at(t, tk.Sla.ResolvedAt, end)
+		})
+	}
+}
+
 // U5: a change to pending after a breach mark, and after the due time with no
 // mark.
 func TestSlaU5_PendingAfterDue(t *testing.T) {
