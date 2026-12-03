@@ -118,6 +118,18 @@ func TicketMessage(m domain.TicketMessage) (gen.TicketMessage, error) {
 		// The service always sends the value. A missing value means not verified.
 		verified := m.SenderVerified != nil && *m.SenderVerified
 		out.SenderVerified = &verified
+	case domain.KindCustomerWeb:
+		// The contract (plan 014 D17): customerId, senderVerified false, and no
+		// delivery fields. The address of a web form is never verified.
+		if m.CustomerID != nil {
+			cid, err := uuid.Parse(*m.CustomerID)
+			if err != nil {
+				return gen.TicketMessage{}, fmt.Errorf("the customer ID of a message is not a UUID: %w", err)
+			}
+			out.CustomerId = &cid
+		}
+		verified := false
+		out.SenderVerified = &verified
 	case domain.KindAgentReply:
 		out.AuthorId = m.AuthorID
 		if m.AuthorType != "" {

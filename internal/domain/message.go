@@ -42,6 +42,8 @@ type MessageKind string
 const (
 	KindCustomerEmail MessageKind = "customer_email"
 	KindAgentReply    MessageKind = "agent_reply"
+	// KindCustomerWeb is a message that a person sent with the web form.
+	KindCustomerWeb MessageKind = "customer_web"
 )
 
 // DeliveryStatus is the delivery status of a reply.

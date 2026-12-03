@@ -121,6 +121,54 @@ type Inbound struct {
 	ClaimIdle time.Duration `env:"CLAIM_IDLE" envDefault:"10m"`
 }
 
+// Limits of the web form (plan 014).
+const (
+	MinWebFormKeyLength        = 32
+	MinWebFormMaxNumber        = 1000
+	MaxWebFormMaxNumber        = 10000000
+	MinWebFormChallengeTTL     = time.Minute
+	MaxWebFormChallengeTTL     = time.Hour
+	MinWebFormIPLimit          = 1
+	MaxWebFormIPLimit          = 10000
+	MinWebFormSenderLimit      = 1
+	MaxWebFormSenderLimit      = 1000
+	MinWebFormGlobalLimit      = 1
+	MaxWebFormGlobalLimit      = 100000
+	DefaultWebFormMaxNumber    = 100000
+	DefaultWebFormChallengeTTL = 10 * time.Minute
+)
+
+// WebForm is the config of the public web form (plan 014). The web form is off
+// by default.
+type WebForm struct {
+	Enabled bool `env:"ENABLED" envDefault:"false"`
+	// ChallengeKey is the key of the HMAC of the challenges. All instances use the
+	// same key. It is required when the web form is on.
+	ChallengeKey platformconfig.Secret `env:"CHALLENGE_KEY" envFile:"true"`
+	// ChallengeMaxNumber is the highest number of a challenge.
+	ChallengeMaxNumber int `env:"CHALLENGE_MAX_NUMBER" envDefault:"100000"`
+	// ChallengeTTL is the life of a challenge.
+	ChallengeTTL time.Duration `env:"CHALLENGE_TTL" envDefault:"10m"`
+	// ChallengeIPLimitPerMinute is the limit of the challenges of one client IP.
+	ChallengeIPLimitPerMinute int `env:"CHALLENGE_IP_LIMIT_PER_MINUTE" envDefault:"30"`
+	// SubmitIPLimitPerHour is the limit of the submissions of one client IP.
+	SubmitIPLimitPerHour int `env:"SUBMIT_IP_LIMIT_PER_HOUR" envDefault:"10"`
+	// MaxNewTicketsPerSenderPerHour is the limit of the new web tickets of one
+	// email address in one hour.
+	MaxNewTicketsPerSenderPerHour int `env:"MAX_NEW_TICKETS_PER_SENDER_PER_HOUR" envDefault:"5"`
+	// MaxNewTicketsPerHour is the limit of all new web tickets in one hour.
+	MaxNewTicketsPerHour int `env:"MAX_NEW_TICKETS_PER_HOUR" envDefault:"200"`
+	// AllowedOrigins is a comma list of the origins for CORS. The default is
+	// empty.
+	AllowedOrigins string `env:"ALLOWED_ORIGINS"`
+}
+
+// OriginList parses AllowedOrigins with the rules of the origin list of the MCP
+// endpoint.
+func (w WebForm) OriginList() ([]string, error) {
+	return MCP{AllowedOrigins: w.AllowedOrigins}.OriginList()
+}
+
 // AddressList parses Addresses. Each address is lower case and has no display
 // name. An empty value gives an empty list.
 func (i Inbound) AddressList() ([]string, error) {
@@ -443,6 +491,7 @@ type Config struct {
 	Replies       Replies           `envPrefix:"REPLIES__"`
 	SLA           SLA               `envPrefix:"SLA__"`
 	Inbound       Inbound           `envPrefix:"INBOUND__"`
+	WebForm       WebForm           `envPrefix:"WEBFORM__"`
 	Audit         Audit             `envPrefix:"AUDIT__"`
 	Retention     Retention         `envPrefix:"RETENTION__"`
 }
@@ -505,7 +554,42 @@ func (c Config) Validate() error {
 	errs = append(errs, c.validateEmail()...)
 	errs = append(errs, c.validateSLA()...)
 	errs = append(errs, c.validateInbound()...)
+	errs = append(errs, c.validateWebForm()...)
 	return errors.Join(errs...)
+}
+
+// validateWebForm checks the config of the web form. Each error names the
+// variable. The checks of the numbers run also when the web form is off, so a
+// wrong value does not wait for the day of the switch.
+func (c Config) validateWebForm() []error {
+	var errs []error
+	w := c.WebForm
+	if _, err := w.OriginList(); err != nil {
+		errs = append(errs, fmt.Errorf("%sWEBFORM__ALLOWED_ORIGINS: %w", Prefix, err))
+	}
+	if w.Enabled && len(w.ChallengeKey.Reveal()) < MinWebFormKeyLength {
+		errs = append(errs, fmt.Errorf("%sWEBFORM__CHALLENGE_KEY: must have %d bytes or more when the web form is on", Prefix, MinWebFormKeyLength))
+	}
+	ranges := []struct {
+		name     string
+		v        int
+		min, max int
+	}{
+		{"CHALLENGE_MAX_NUMBER", w.ChallengeMaxNumber, MinWebFormMaxNumber, MaxWebFormMaxNumber},
+		{"CHALLENGE_IP_LIMIT_PER_MINUTE", w.ChallengeIPLimitPerMinute, MinWebFormIPLimit, MaxWebFormIPLimit},
+		{"SUBMIT_IP_LIMIT_PER_HOUR", w.SubmitIPLimitPerHour, MinWebFormIPLimit, MaxWebFormIPLimit},
+		{"MAX_NEW_TICKETS_PER_SENDER_PER_HOUR", w.MaxNewTicketsPerSenderPerHour, MinWebFormSenderLimit, MaxWebFormSenderLimit},
+		{"MAX_NEW_TICKETS_PER_HOUR", w.MaxNewTicketsPerHour, MinWebFormGlobalLimit, MaxWebFormGlobalLimit},
+	}
+	for _, r := range ranges {
+		if r.v < r.min || r.v > r.max {
+			errs = append(errs, fmt.Errorf("%sWEBFORM__%s: must be from %d to %d", Prefix, r.name, r.min, r.max))
+		}
+	}
+	if w.ChallengeTTL < MinWebFormChallengeTTL || w.ChallengeTTL > MaxWebFormChallengeTTL {
+		errs = append(errs, fmt.Errorf("%sWEBFORM__CHALLENGE_TTL: must be from %s to %s", Prefix, MinWebFormChallengeTTL, MaxWebFormChallengeTTL))
+	}
+	return errs
 }
 
 // validateInbound checks the config of the inbound email path. Each error names
