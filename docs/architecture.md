@@ -10,19 +10,20 @@ The code follows the hexagonal architecture guide of the planner repository.
 | ------ | ------- |
 | `cmd/helpdesk/` | `main.go` (`serve`) and `healthcheck.go`. |
 | `api/openapi/` | Copy of the OpenAPI file, of the permission manifest, and of the event type file from `constellation-contracts`. `CONTRACTS_VERSION` gives the release tag. |
-| `internal/domain/` | The rules of a customer, of a ticket, and of a message (the reply checks, the subject and the thread rules, and the delivery rules), the rules of an inbound email (`inbound.go`: the sender checks, the thread search, the limits, and the body rules), the converter from HTML to text (`htmltext.go`), the changed fields, and the event data. It imports the standard library and the HTML tokenizer of `golang.org/x/net/html`. |
+| `internal/domain/` | The rules of a customer, of a ticket, and of a message (the reply checks, the subject and the thread rules, and the delivery rules), the rules of an inbound email (`inbound.go`: the sender checks, the thread search, the limits, and the body rules), the converter from HTML to text (`htmltext.go`), the SLA rules (`sla.go`), the changed fields, and the event data. It imports the standard library and the HTML tokenizer of `golang.org/x/net/html`. |
 | `internal/ports/customers/` | The port of the customer store. |
 | `internal/ports/tickets/` | The port of the ticket store. |
+| `internal/ports/sla/` | The port of the store of the SLA policies and of the claim of the due SLA targets. |
 | `internal/ports/messages/` | The port of the store of the messages and of the idempotency keys of the replies. |
 | `internal/ports/inboundmail/` | The port that reads an inbound message of the email service (`Get`) and its errors. |
 | `internal/ports/inbound/` | The port of the store of the inbound path: the processed log, the thread lookups, and the counts of the limits. |
 | `internal/ports/mailer/` | The port of the email service (`Send` and `Get`). The domain does not import the email client. |
-| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port, the ticket port, the message port, and the inbound store. |
+| `internal/adapters/postgres/` | The PostgreSQL adapter of the customer port, the ticket port, the message port, the SLA store, and the inbound store. |
 | `internal/adapters/emailservice/` | The adapter of the mailer port. It uses two clients of `clients/email` of platform-go: one with the scope `email:message:send` and one with the scope `email:message:read`. A reader of inbound messages (`inbound.go`) implements the port `inboundmail` with a third client that has only the scope `email:inbound:read`. |
-| `internal/app/commands/` | The use cases `CreateCustomer`, `UpdateCustomer`, `CreateTicket`, `UpdateTicket`, and `ReplyToTicket`, and `ReceiveInboundEmail`, and the writer of the audit entries of refused requests. |
-| `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, `ListTickets`, and `ListTicketMessages`, and the page token. |
+| `internal/app/commands/` | The use cases `CreateCustomer`, `UpdateCustomer`, `CreateTicket`, `UpdateTicket`, `ReplyToTicket`, `UpdateSlaPolicy`, and `ReceiveInboundEmail`, and the writer of the audit entries of refused requests. |
+| `internal/app/queries/` | The use cases `GetCustomer`, `LookupCustomer`, `ListCustomers`, `GetTicket`, `ListTickets`, `ListTicketMessages`, and `ListSlaPolicies`, and the page token. |
 | `internal/handlers/worker/inbound/` | The handler of the consumer of the stream of the email service. It decodes the event `email.inbound.received`, calls `ReceiveInboundEmail`, and maps the errors of the read. |
-| `internal/app/workers/` | The reply worker. It sends the pending replies through the email service and reads the `Message-ID` of the sent emails. |
+| `internal/app/workers/` | The reply worker. It sends the pending replies through the email service and reads the `Message-ID` of the sent emails. The SLA worker (`sla.go`) marks the SLA targets that are late and writes the event `helpdesk.sla.breached`. See `sla.md`. |
 | `internal/handlers/http/` | The HTTP handlers, the scope table, and the error map. |
 | `internal/handlers/http/gen/` | The generated server code. |
 | `internal/handlers/web/` | The handler that serves the web UI: the files, the fallback to `index.html`, `/config.json`, and the security headers. It does not call the application layer. |
@@ -50,10 +51,12 @@ The depguard rules of `.golangci.yml` check the layers. The lint test in `resour
 | `PATCH /v1/tickets/{ticketId}` | `Tickets_update` | `helpdesk:ticket:write` |
 | `GET /v1/tickets/{ticketId}/messages` | `TicketMessages_list` | `helpdesk:ticket:read` |
 | `POST /v1/tickets/{ticketId}/replies` | `TicketMessages_reply` | `helpdesk:ticket:reply` |
+| `GET /v1/sla-policies` | `SlaPolicies_list` | `helpdesk:ticket:read` |
+| `PUT /v1/sla-policies/{priority}` | `SlaPolicies_update` | `helpdesk:sla_policy:write` |
 
 The public listener has these other routes: `/mcp` and `/.well-known/oauth-protected-resource/mcp` (MCP), and `/` (the web UI). The REST handler owns `/v1/` and `/v1`. A path under `/.well-known/` that has no handler gives a 404 of the UI handler, not HTML. See `web-ui.md`.
 
-The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed). A route that changes data is a route with a scope of the write scope list: `helpdesk:ticket:write`, `helpdesk:customer:write`, and `helpdesk:ticket:reply`. Each such route has audit data. The start fails if one has none.
+The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed). A route that changes data is a route with a scope of the write scope list: `helpdesk:ticket:write`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, and `helpdesk:sla_policy:write`. Each such route has audit data. The start fails if one has none.
 
 ## The MCP route
 
@@ -77,7 +80,7 @@ The service does not wait for identity, for the events service, or for the email
 
 ## Data model
 
-Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`. Migration `0003_ticket_messages` adds the column `tickets.channel` and the tables `ticket_messages` and `reply_idempotency_keys`. Migration `0004_inbound_emails` adds the table `inbound_emails`.
+Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`. Migration `0003_ticket_messages` adds the column `tickets.channel` and the tables `ticket_messages` and `reply_idempotency_keys`. Migration `0004_inbound_emails` adds the table `inbound_emails`. Migration `0005_sla` adds the table `sla_policies`, the SLA columns of `tickets`, and the columns `author_type` and `act_id` of `ticket_messages`. It only adds tables, nullable columns, columns with a default, check constraints on the new columns, and indexes, so the previous version of the service runs with it. See `sla.md`.
 
 | Column of `tickets` | Type | Note |
 | ------------------- | ---- | ---- |
@@ -90,8 +93,15 @@ Migration `0001_customers` makes the table `customers`. Migration `0002_tickets`
 | `channel` | `text` | `api` or `email`. The default is `api`. A check constraint keeps the values. |
 | `customer_id` | `uuid` | Not null. Foreign key to `customers(id)`. |
 | `created_at`, `updated_at` | `timestamptz` | Not null. |
+| `sla_tracked` | `boolean` | Not null, default `false`. `true` only for a ticket that was created with the timers. |
+| `first_response_due_at`, `first_responded_at`, `first_response_breached_at` | `timestamptz` | Null until the event happens. The state of the first response timer. |
+| `resolution_due_at`, `resolved_at`, `resolution_breached_at` | `timestamptz` | Null until the event happens. The state of the resolution timer. |
+| `sla_paused_at` | `timestamptz` | Start of the current pause of the resolution timer, or null. |
+| `sla_paused_seconds` | `bigint` | Not null, default 0. The sum of the ended pauses. |
 
 The table `ticket_messages` has a message of a ticket: a `customer_email` (written by the inbound path) or an `agent_reply`. A reply has the delivery state (`delivery_status`, `failure_code`, `email_message_id`, `message_id_header`, `accepted_at`, `attempts`, and `next_attempt_at`) and the data of the email request (`email_request`: `to`, `subject`, `inReplyTo`, and `references`). Check constraints keep the columns of each kind. The index `(ticket_id, created_at, id)` serves the list. The partial index on `next_attempt_at` serves the worker. The partial index on `message_id_header` serves the inbound path. The table `reply_idempotency_keys` has the principal, the key, the hash of the ticket ID and the text, the reply ID, and the time. The migration only adds, so the previous version of the service runs with it.
+
+The table `sla_policies` has one row for each priority (`priority`, `first_response_minutes`, `resolution_minutes`, and `updated_at`). The partial indexes `tickets_first_response_due_idx` and `tickets_resolution_due_idx` serve the SLA worker. The partial index `tickets_sla_breached_created_at_id_idx` serves the filter `slaBreached`. The columns `ticket_messages.author_type` (`user`, `agent`, `service`, or `workflow`) and `ticket_messages.act_id` have the author data of a reply. They are null for a reply from before the release.
 
 The indexes of `tickets` are `(created_at desc, id desc)`, `(status, created_at desc, id desc)`, `(priority, created_at desc, id desc)`, and `(customer_id, created_at desc, id desc)`. They serve the list and its filters.
 
@@ -107,9 +117,15 @@ A reply runs in one transaction with `lock_timeout` of 5 seconds. The steps are 
 
 The reply worker claims due rows with `FOR UPDATE SKIP LOCKED` and a lease (`next_attempt_at` is the time plus `HELPDESK_REPLIES__LEASE`), so more instances can run. For a `pending` row it calls `Messages_send` of the email service with `Idempotency-Key` equal to the reply ID. A second call after a crash gives the first message and no second email. For an `accepted` row it calls `Messages_get` until the status is final, and keeps the `Message-ID` header. A temporary error retries with a backoff of 5 seconds to 5 minutes with full jitter, or with the `Retry-After` value of the email service (a maximum of 5 minutes). A pending row that is older than `HELPDESK_REPLIES__MAX_AGE` fails with `expired`. An accepted row fails with `expired` 24 hours after its first accepted send. A stop of the service gives the claimed rows back. The loop of the worker also deletes the key rows that are older than 24 hours. The status changes of the worker write no event and no audit entry. They write a log record with the reply ID and the result. The email service writes its own audit entry and events. The logs have no address, no subject, and no text.
 
+The reply command also sets the first response of the ticket (`first_responded_at`) in the same transaction, if the ticket has a timer and no first response, and it writes the event `helpdesk.sla.breached` if the reply is after the due time. The reply row has `author_type` and `act_id`. See `sla.md`.
+
 A refused request has no change. A refused write (`denied` or `invalid`) writes its audit entry in a short transaction of its own with a time limit of 2 seconds. See `events-and-audit.md`.
 
 The database pool has 8 or more connections. The migrations take 2 connections. Each retention tick takes 2. The two relays, the API, and the checks need others.
+
+## The SLA data
+
+The commands `CreateTicket`, `UpdateTicket`, `ReplyToTicket`, and `ReceiveInboundEmail` change the SLA state of a ticket in the transaction that already locks the ticket row. A new ticket reads the policy of its priority. An update that changes the status or the priority applies the rules of `sla.md`. The SLA worker claims the due targets with `FOR UPDATE SKIP LOCKED`, sets the mark, and writes the event in one transaction for each batch. `UpdateSlaPolicy` locks the policy row, and writes the row, the event `helpdesk.sla_policy.updated`, and the audit entry `helpdesk:sla_policy:update` in one transaction. A refused update writes the refused entry with the same action and the target `{type: "sla_policy", id: <priority>}`. A priority that is not valid never goes into the audit trail.
 
 ## The inbound email
 
@@ -134,7 +150,7 @@ The locks have this order: the customer row, the ticket row, and the advisory lo
 
 - Spans for each request and each command. The MCP server makes the span `mcp.tool` for each tool call. The decorators of platform-go make the spans of the commands and the queries.
 - Logs have no email, no phone, no name, and no token.
-- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attributes `priority` and `channel`: `api` or `email`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.replies.created` (counter, attribute `channel`: `api` or `mcp`). Metric `constellation.helpdesk.replies.delivery` (counter, attribute `result`: `accepted`, `sent`, or `failed`). Metric `constellation.helpdesk.replies.failed` (counter, attribute `code`). Metric `constellation.helpdesk.inbound.messages` (counter, attribute `outcome`) counts the inbound messages by outcome. Metric `constellation.helpdesk.inbound.read_errors` (counter, attribute `kind`: `denied`, `rejected`, `invalid`, or `conflict`) counts the reads that fail with an error that an operator must fix. The counters `customers.created`, `tickets.created`, and `tickets.status_changed` also count the changes of an inbound email. Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
+- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attributes `priority` and `channel`: `api` or `email`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.replies.created` (counter, attributes `channel`: `api` or `mcp`, and `author_type`: `user`, `agent`, `service`, `workflow`, or `unknown`). Metric `constellation.helpdesk.tickets.first_response_time` and metric `constellation.helpdesk.tickets.resolution_time` (histograms, unit `s`, see `sla.md`). Metric `constellation.helpdesk.sla.breaches` (counter, attributes `target` and `priority`). Metric `constellation.helpdesk.replies.delivery` (counter, attribute `result`: `accepted`, `sent`, or `failed`). Metric `constellation.helpdesk.replies.failed` (counter, attribute `code`). Metric `constellation.helpdesk.inbound.messages` (counter, attribute `outcome`) counts the inbound messages by outcome. Metric `constellation.helpdesk.inbound.read_errors` (counter, attribute `kind`: `denied`, `rejected`, `invalid`, or `conflict`) counts the reads that fail with an error that an operator must fix. The counters `customers.created`, `tickets.created`, and `tickets.status_changed` also count the changes of an inbound email. Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
 
 ## Response headers
 
@@ -144,4 +160,4 @@ The UI handler sets its own headers: the cache headers of each file kind, the CS
 
 ## The cursor of a list
 
-The list order is `createdAt` descending, then `id` descending. A page token has the operation, the filters of the request, the position of the last item, and a short check value. A token of another operation, a token with other filters, or a token that was changed, gives 400 `invalid_page_token`. The check value finds an error in a token. It is no protection against a caller that makes a token of its own. Such a token moves the position in the list that the caller can already read.
+The list order is `createdAt` descending, then `id` descending. A page token has the operation, the filters of the request (also `slaBreached`), the position of the last item, and a short check value. A token of another operation, a token with other filters, or a token that was changed, gives 400 `invalid_page_token`. The check value finds an error in a token. It is no protection against a caller that makes a token of its own. Such a token moves the position in the list that the caller can already read.
