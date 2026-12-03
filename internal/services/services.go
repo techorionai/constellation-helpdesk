@@ -49,6 +49,7 @@ import (
 	"github.com/techorionai/constellation-helpdesk/api/openapi"
 	"github.com/techorionai/constellation-helpdesk/internal/adapters/emailservice"
 	"github.com/techorionai/constellation-helpdesk/internal/adapters/postgres"
+	valkeyadapter "github.com/techorionai/constellation-helpdesk/internal/adapters/valkey"
 	"github.com/techorionai/constellation-helpdesk/internal/app/commands"
 	"github.com/techorionai/constellation-helpdesk/internal/app/queries"
 	"github.com/techorionai/constellation-helpdesk/internal/app/workers"
@@ -250,6 +251,10 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	if err != nil {
 		return nil, fmt.Errorf("%sMCP__ALLOWED_ORIGINS: %w", config.Prefix, err)
 	}
+	webOrigins, err := cfg.WebForm.OriginList()
+	if err != nil {
+		return nil, fmt.Errorf("%sWEBFORM__ALLOWED_ORIGINS: %w", config.Prefix, err)
+	}
 
 	// 2. Connect to PostgreSQL and Valkey. Start the admin server. /livez is
 	// 200. /readyz is 503.
@@ -409,6 +414,14 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 			return nil, err
 		}
 	}
+	var webFormUC httpapi.WebFormService
+	if cfg.WebForm.Enabled {
+		webForm, err := a.makeWebForm(tx, eventWriter, repo, ticketRepo, messageRepo, slaStore, eventsRelay, auditRelay, o.clock)
+		if err != nil {
+			return nil, err
+		}
+		webFormUC = webForm
+	}
 	a.verify.Start(context.WithoutCancel(ctx))
 	observe := []decorators.Option{decorators.WithLogger(log), decorators.WithErrorLevel(errorLevel)}
 	createCustomerUC := decorators.ApplyTracing(decorators.ApplyLogging(createCustomer, "CreateCustomer", observe...), "CreateCustomer")
@@ -441,6 +454,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		Verifier: verifier,
 		Scopes:   scopes,
 		Log:      log,
+		WebForm:  webFormUC, WebFormEnabled: cfg.WebForm.Enabled, WebFormOrigins: webOrigins,
 		AuditDenied: func(ctx context.Context, p auth.Principal, action, targetType, targetID string) {
 			refusals.Write(ctx, p, commands.Refused{
 				Action: action, Result: audit.Denied, TargetType: targetType, TargetID: targetID,
@@ -529,6 +543,34 @@ func (a *App) startSLA(w *workers.SLAWorker) {
 		defer a.backgroundWG.Done()
 		_ = w.Run(a.bgCtx)
 	}()
+}
+
+// makeWebForm makes the use cases of the public web form. The audit actor of
+// its entries is system (plan 014 D10).
+func (a *App) makeWebForm(tx *txpg.Transactor, events outbox.Writer, customerRepo *postgres.Customers, ticketRepo *postgres.Tickets,
+	messageRepo *postgres.Messages, slaStore *postgres.SLA, eventsRelay, auditRelay *outbox.Relay, clock func() time.Time) (*commands.WebForm, error) {
+	w := a.cfg.WebForm
+	systemAudit, err := audit.New(auditpg.NewInserter(), audit.Config{App: appName, ClientID: SystemActor})
+	if err != nil {
+		return nil, fmt.Errorf("make the system audit writer: %w", err)
+	}
+	limiter, err := valkeyadapter.NewLimiter(a.kv.Raw, a.kv.Keys.Key)
+	if err != nil {
+		return nil, err
+	}
+	used, err := valkeyadapter.NewChallenges(a.kv.Raw, a.kv.Keys.Key)
+	if err != nil {
+		return nil, err
+	}
+	return commands.NewWebForm(commands.WebFormDeps{
+		Key: []byte(w.ChallengeKey.Reveal()), MaxNumber: w.ChallengeMaxNumber, TTL: w.ChallengeTTL,
+		ChallengeIPLimit: w.ChallengeIPLimitPerMinute, SubmitIPLimit: w.SubmitIPLimitPerHour,
+		MaxNewTicketsPerSender: w.MaxNewTicketsPerSenderPerHour, MaxNewTickets: w.MaxNewTicketsPerHour,
+		Limiter: limiter, Challenges: used, Store: postgres.NewWebForm(a.db.Pool),
+		Customers: customerRepo, Tickets: ticketRepo, Messages: messageRepo, SLA: slaStore,
+		Tx: tx, Events: events, Audit: systemAudit, ClientID: a.cfg.Client.ID,
+		NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify, Log: a.log, Now: clock,
+	})
 }
 
 // SystemActor is the client ID of the audit writer of the inbound email path. A

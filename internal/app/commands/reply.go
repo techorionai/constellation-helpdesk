@@ -216,7 +216,7 @@ func (h *ReplyToTicketHandler) Execute(ctx context.Context, cmd ReplyToTicket) (
 		if err != nil {
 			return err
 		}
-		req := domain.NewEmailRequest(c.Email, t.Subject, t.Number, headers)
+		req := domain.NewEmailRequest(c.Email, t.ReplyBaseSubject(), t.Number, headers)
 		reply := domain.NewReply(id, t.ID, cmd.Principal.ID, authorType, actID, cmd.Input.Text, req, now)
 		if err := h.d.Messages.Insert(ctx, reply); err != nil {
 			return err

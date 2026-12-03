@@ -75,7 +75,7 @@ type Ticket struct {
 	Description *string
 	Status      TicketStatus
 	Priority    TicketPriority
-	// Channel tells how the ticket came in: api or email.
+	// Channel tells how the ticket came in: api, email, or web.
 	Channel    TicketChannel
 	CustomerID string
 	CreatedAt  time.Time
@@ -87,10 +87,12 @@ type Ticket struct {
 // TicketChannel is the channel of a ticket.
 type TicketChannel string
 
-// The channels of a ticket. Only idea 033 makes a ticket with the channel email.
+// The channels of a ticket. The inbound email path makes a ticket with the channel
+// email. The web form makes a ticket with the channel web.
 const (
 	ChannelAPI   TicketChannel = "api"
 	ChannelEmail TicketChannel = "email"
+	ChannelWeb   TicketChannel = "web"
 )
 
 // NewTicketInput is the input to create a ticket.

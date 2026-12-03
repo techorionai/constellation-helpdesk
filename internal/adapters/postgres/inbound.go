@@ -73,13 +73,20 @@ func nullable(s string) *string {
 // InsertCustomerIfAbsent adds a customer unless the email key exists. A unique
 // violation would abort the transaction, so the insert skips the conflict.
 func (r *Inbound) InsertCustomerIfAbsent(ctx context.Context, c domain.Customer) (bool, error) {
-	tag, err := clientpg.Conn(ctx, r.pool).Exec(ctx, `
+	ok, err := insertCustomerIfAbsent(ctx, r.pool, c)
+	return ok, wrapInbound("insert customer", err)
+}
+
+// insertCustomerIfAbsent adds a customer unless the email key exists. It
+// returns true if it added the customer.
+func insertCustomerIfAbsent(ctx context.Context, pool *pgxpool.Pool, c domain.Customer) (bool, error) {
+	tag, err := clientpg.Conn(ctx, pool).Exec(ctx, `
 		INSERT INTO customers (id, name, email, email_lower, phone, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (email_lower) DO NOTHING`,
 		c.ID, c.Name, c.Email, domain.EmailKey(c.Email), c.Phone, c.CreatedAt, c.UpdatedAt)
 	if err != nil {
-		return false, wrapInbound("insert customer", err)
+		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
 }

@@ -47,6 +47,12 @@ func NewScopeTable(spec []byte) (ScopeTable, error) {
 			if id == "" {
 				id = strings.ToUpper(method) + " " + path
 			}
+			if public, _ := op["x-public-operation"].(bool); public {
+				if err := checkPublicOperation(id, path, op); err != nil {
+					errs = append(errs, err)
+				}
+				continue
+			}
 			list, present := op["x-required-scopes"]
 			items, isList := list.([]any)
 			switch {
@@ -73,4 +79,32 @@ func NewScopeTable(spec []byte) (ScopeTable, error) {
 		return nil, errors.Join(errs...)
 	}
 	return table, nil
+}
+
+// checkPublicOperation checks an operation with x-public-operation. The ID must
+// be in the list of the code, the path must be under /v1/public/, and the
+// operation must have no x-required-scopes and no security requirement (plan 014
+// D11, D18). An empty requirement object (`{}`) means no scheme.
+func checkPublicOperation(id, path string, op map[string]any) error {
+	if !publicOperations[id] {
+		return fmt.Errorf("scope table: operation %s has x-public-operation, but the code does not list it as a public operation", id)
+	}
+	if !strings.HasPrefix(path, "/v1/public/") {
+		return fmt.Errorf("scope table: public operation %s is not under /v1/public/", id)
+	}
+	if _, has := op["x-required-scopes"]; has {
+		return fmt.Errorf("scope table: public operation %s has x-required-scopes", id)
+	}
+	if sec, has := op["security"]; has {
+		list, ok := sec.([]any)
+		if !ok {
+			return fmt.Errorf("scope table: public operation %s has a security value that is not a list", id)
+		}
+		for _, item := range list {
+			if m, ok := item.(map[string]any); !ok || len(m) > 0 {
+				return fmt.Errorf("scope table: public operation %s has a security requirement", id)
+			}
+		}
+	}
+	return nil
 }

@@ -58,6 +58,17 @@ The public listener has these other routes: `/mcp` and `/.well-known/oauth-prote
 
 The scope table reads the `x-required-scopes` value of each operation from the embedded OpenAPI file. A `/v1` route with no entry gives 500 (fail closed). A route that changes data is a route with a scope of the write scope list: `helpdesk:ticket:write`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, and `helpdesk:sla_policy:write`. Each such route has audit data. The start fails if one has none.
 
+## The public routes
+
+The 2 operations of the web form have no token. The REST handler gives them a route of their own, `/v1/public/web-form/`, before the token check. See `web-form.md`.
+
+| Route | Operation |
+| ----- | --------- |
+| `POST /v1/public/web-form/challenges` | `WebForm_createChallenge` |
+| `POST /v1/public/web-form/submissions` | `WebForm_submit` |
+
+These operations are not in the scope table and not in the audit routes. The scope table skips an operation with `x-public-operation: true` only if its ID is in a list in the code (`WebForm_createChallenge` and `WebForm_submit`). The start fails for another operation with the extension. The start also fails for an operation with `x-public-operation` and `x-required-scopes`, or with `x-public-operation` and a security requirement (an empty requirement `{}` is allowed), or with a path that is not under `/v1/public/`. All other `/v1/` routes keep the token check. The chain of the public route is `otelhttp`, `requestid`, and `clientinfo`, then the security headers (`Cache-Control: no-store`, `Pragma: no-cache`, `X-Content-Type-Options: nosniff`), then CORS, then the handler. The IP limit and the audit entries use the client IP address of `clientinfo`. The operations have no MCP tool.
+
 ## The MCP route
 
 The route `/mcp` and the route `/.well-known/oauth-protected-resource/mcp` are on the public listener. They are outside the scope table of the REST server. The package `mcpserver` of platform-go checks the token and the scopes of each tool. Each tool calls the same command or query as the REST handler. The chain is `otelhttp`, `requestid`, `clientinfo`, and then the `mcpserver` handler. See `mcp.md`.
@@ -82,6 +93,8 @@ The service does not wait for identity, for the events service, or for the email
 
 Migration `0001_customers` makes the table `customers`. Migration `0002_tickets` makes the table `tickets`. Migration `0003_ticket_messages` adds the column `tickets.channel` and the tables `ticket_messages` and `reply_idempotency_keys`. Migration `0004_inbound_emails` adds the table `inbound_emails`. Migration `0005_sla` adds the table `sla_policies`, the SLA columns of `tickets`, and the columns `author_type` and `act_id` of `ticket_messages`. It only adds tables, nullable columns, columns with a default, check constraints on the new columns, and indexes, so the previous version of the service runs with it. See `sla.md`.
 
+Migration `0006_web_form` (expand only) adds the value `web` to the check constraint `tickets_channel_check`, and the value `customer_web` to the check constraint `ticket_messages_kind_check`. It adds the check constraint `ticket_messages_customer_web_check` (a `customer_web` message has a customer, `sender_verified` `false`, and no delivery data, no author, and no act ID). It adds the index `tickets_channel_created_at_idx` on `(channel, created_at)` for the limits of the web form. The earlier version of the service reads a `web` ticket and a `customer_web` message through the open unions of the contract.
+
 | Column of `tickets` | Type | Note |
 | ------------------- | ---- | ---- |
 | `id` | `uuid` | Primary key. A UUIDv7. |
@@ -90,7 +103,7 @@ Migration `0001_customers` makes the table `customers`. Migration `0002_tickets`
 | `description` | `text` | Null if the ticket has no description. |
 | `status` | `text` | `open`, `pending`, `resolved`, or `closed`. A check constraint keeps the values. |
 | `priority` | `text` | `low`, `normal`, `high`, or `urgent`. A check constraint keeps the values. |
-| `channel` | `text` | `api` or `email`. The default is `api`. A check constraint keeps the values. |
+| `channel` | `text` | `api`, `email`, or `web`. The default is `api`. A check constraint keeps the values. |
 | `customer_id` | `uuid` | Not null. Foreign key to `customers(id)`. |
 | `created_at`, `updated_at` | `timestamptz` | Not null. |
 | `sla_tracked` | `boolean` | Not null, default `false`. `true` only for a ticket that was created with the timers. |
@@ -99,7 +112,7 @@ Migration `0001_customers` makes the table `customers`. Migration `0002_tickets`
 | `sla_paused_at` | `timestamptz` | Start of the current pause of the resolution timer, or null. |
 | `sla_paused_seconds` | `bigint` | Not null, default 0. The sum of the ended pauses. |
 
-The table `ticket_messages` has a message of a ticket: a `customer_email` (written by the inbound path) or an `agent_reply`. A reply has the delivery state (`delivery_status`, `failure_code`, `email_message_id`, `message_id_header`, `accepted_at`, `attempts`, and `next_attempt_at`) and the data of the email request (`email_request`: `to`, `subject`, `inReplyTo`, and `references`). Check constraints keep the columns of each kind. The index `(ticket_id, created_at, id)` serves the list. The partial index on `next_attempt_at` serves the worker. The partial index on `message_id_header` serves the inbound path. The table `reply_idempotency_keys` has the principal, the key, the hash of the ticket ID and the text, the reply ID, and the time. The migration only adds, so the previous version of the service runs with it.
+The table `ticket_messages` has a message of a ticket: a `customer_email` (written by the inbound path), a `customer_web` (written by the web form), or an `agent_reply`. A reply has the delivery state (`delivery_status`, `failure_code`, `email_message_id`, `message_id_header`, `accepted_at`, `attempts`, and `next_attempt_at`) and the data of the email request (`email_request`: `to`, `subject`, `inReplyTo`, and `references`). Check constraints keep the columns of each kind. The index `(ticket_id, created_at, id)` serves the list. The partial index on `next_attempt_at` serves the worker. The partial index on `message_id_header` serves the inbound path. The table `reply_idempotency_keys` has the principal, the key, the hash of the ticket ID and the text, the reply ID, and the time. The migration only adds, so the previous version of the service runs with it.
 
 The table `sla_policies` has one row for each priority (`priority`, `first_response_minutes`, `resolution_minutes`, and `updated_at`). The partial indexes `tickets_first_response_due_idx` and `tickets_resolution_due_idx` serve the SLA worker. The partial index `tickets_sla_breached_created_at_id_idx` serves the filter `slaBreached`. The columns `ticket_messages.author_type` (`user`, `agent`, `service`, or `workflow`) and `ticket_messages.act_id` have the author data of a reply. They are null for a reply from before the release.
 
@@ -146,11 +159,35 @@ The steps of one message (the command `ReceiveInboundEmail`):
 
 The locks have this order: the customer row, the ticket row, and the advisory lock of the unverified limit (only for an unverified sender). The unverified limit takes `pg_advisory_xact_lock` with a fixed key before it counts, so 2 instances cannot pass the limit at the same time. A close of a ticket and an inbound message to the same ticket lock the same ticket row, so a closed ticket never gets a customer message.
 
+## The web form
+
+The use cases are in `internal/app/commands/webform.go`. The handlers are in `internal/handlers/http/webform.go`. The Valkey adapters are in `internal/adapters/valkey/`. The PostgreSQL store is `internal/adapters/postgres/webform.go`.
+
+The Valkey keys (with the key prefix `helpdesk`):
+
+| Key | Use |
+| --- | --- |
+| `helpdesk:rl:webform_challenge:<SHA-256 of the client key>` | The counter of the challenge limit. A fixed window of 1 minute (`INCR`, `PEXPIRE NX`, and `PTTL` in `MULTI`/`EXEC`). |
+| `helpdesk:rl:webform_submit:<SHA-256 of the client key>` | The counter of the submit limit. A fixed window of 1 hour. |
+| `helpdesk:webform:used:<challenge>` | The mark of a used challenge. `SET ... NX PX <time left>`. The key expires with the challenge. |
+
+The client key is the IPv4 address, or the `/64` prefix of an IPv6 address. The key in Valkey has the hash only, so Valkey keeps no address. If Valkey does not answer, the 2 operations give 503 `unavailable` (fail closed).
+
+The transaction of a request (the command `WebForm.Submit`) does these steps after the proof and the hidden field:
+
+1. Find the customer by `email_lower`. If none exists, `INSERT ... ON CONFLICT DO NOTHING` with the name of the form, and read it again. A new customer writes `helpdesk.customer.created` and the audit entry `helpdesk:customer:create`.
+2. Lock the customer row with `SELECT ... FOR UPDATE`. Count the `web` tickets of the customer in the last hour. A count at the limit gives 429.
+3. Take `pg_advisory_xact_lock` with the fixed key of the web form. Count all `web` tickets in the last hour. A count at the limit gives 429. A 429 rolls back the transaction, so it leaves no customer.
+4. Read the policy `normal`, and make the ticket with the channel `web`, the priority `normal`, `sla_tracked` `true`, and the due times. Write the message of the kind `customer_web`.
+5. Write `helpdesk.ticket.created`, `helpdesk.message.received` (`channel` `web`, `ticketCreated` `true`), and the audit entry `helpdesk:ticket:create`. The actor of the events is the service client. The audit actor is `system`. The audit entry has the client IP address and the user agent of the request.
+
+The lock order is the customer row, then the advisory lock of the web form. The inbound email path takes the advisory lock of the unverified limit before the customer row, and it never takes the lock of the web form.
+
 ## Telemetry
 
 - Spans for each request and each command. The MCP server makes the span `mcp.tool` for each tool call. The decorators of platform-go make the spans of the commands and the queries.
 - Logs have no email, no phone, no name, and no token.
-- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attributes `priority` and `channel`: `api` or `email`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.replies.created` (counter, attributes `channel`: `api` or `mcp`, and `author_type`: `user`, `agent`, `service`, `workflow`, or `unknown`). Metric `constellation.helpdesk.tickets.first_response_time` and metric `constellation.helpdesk.tickets.resolution_time` (histograms, unit `s`, see `sla.md`). Metric `constellation.helpdesk.sla.breaches` (counter, attributes `target` and `priority`). Metric `constellation.helpdesk.replies.delivery` (counter, attribute `result`: `accepted`, `sent`, or `failed`). Metric `constellation.helpdesk.replies.failed` (counter, attribute `code`). Metric `constellation.helpdesk.inbound.messages` (counter, attribute `outcome`) counts the inbound messages by outcome. Metric `constellation.helpdesk.inbound.read_errors` (counter, attribute `kind`: `denied`, `rejected`, `invalid`, or `conflict`) counts the reads that fail with an error that an operator must fix. The counters `customers.created`, `tickets.created`, and `tickets.status_changed` also count the changes of an inbound email. Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
+- Metric `constellation.helpdesk.customers.created` (counter). Metric `constellation.helpdesk.tickets.created` (counter, attributes `priority` and `channel`: `api`, `email`, or `web`). Metric `constellation.helpdesk.tickets.status_changed` (counter, attributes `from` and `to`). Metric `constellation.helpdesk.replies.created` (counter, attributes `channel`: `api` or `mcp`, and `author_type`: `user`, `agent`, `service`, `workflow`, or `unknown`). Metric `constellation.helpdesk.tickets.first_response_time` and metric `constellation.helpdesk.tickets.resolution_time` (histograms, unit `s`, see `sla.md`). Metric `constellation.helpdesk.sla.breaches` (counter, attributes `target` and `priority`). The histograms `first_response_time` and `resolution_time` have the attribute `channel` with the value `web` for a web ticket. Metric `constellation.helpdesk.webform.challenges` (counter, attribute `outcome`: `issued` or `limited`). Metric `constellation.helpdesk.webform.submissions` (counter, attribute `outcome`: `created`, `honeypot`, `invalid_proof`, `invalid`, `limited_ip`, `limited_sender`, or `limited_global`). The logs of the web form have no address, no name, no subject, no text, and no proof. Metric `constellation.helpdesk.replies.delivery` (counter, attribute `result`: `accepted`, `sent`, or `failed`). Metric `constellation.helpdesk.replies.failed` (counter, attribute `code`). Metric `constellation.helpdesk.inbound.messages` (counter, attribute `outcome`) counts the inbound messages by outcome. Metric `constellation.helpdesk.inbound.read_errors` (counter, attribute `kind`: `denied`, `rejected`, `invalid`, or `conflict`) counts the reads that fail with an error that an operator must fix. The counters `customers.created`, `tickets.created`, and `tickets.status_changed` also count the changes of an inbound email and of a web form request. Metric `constellation.helpdesk.audit.refused_dropped` (counter) counts the audit entries that the limit of each principal dropped. The `mcpserver` package makes the counter `constellation.mcp.tool.calls` with the attributes `tool` and `outcome`.
 
 ## Response headers
 

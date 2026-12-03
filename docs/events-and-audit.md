@@ -81,6 +81,17 @@ The inbound email path (see `inbound-email.md`) has no request principal. The ac
 
 An email with an outcome that has no ticket (`ignored_*`, `rejected_*`, `limited`, `duplicate`, and `expired`) writes no event and no audit entry. It writes one row in the processed log and counts the metric `constellation.helpdesk.inbound.messages`.
 
+## Web form
+
+A request of the public web form (see `web-form.md`) has no principal. The actor of its events is the service client (`helpdesk`, type `service`). Its audit writer has the actor `system`. Each entry has the details `channel` with the value `web`. The entry `helpdesk:ticket:create` also has `messageId`. Each entry has the client IP address and the user agent of the request.
+
+| Case | Events | Audit entries |
+| ---- | ------ | ------------- |
+| A new address | `helpdesk.customer.created`, `helpdesk.ticket.created`, and `helpdesk.message.received` (`channel` `web`, `ticketCreated` is `true`) | `helpdesk:customer:create` and `helpdesk:ticket:create` |
+| The address of an existing customer | `helpdesk.ticket.created` and `helpdesk.message.received` | `helpdesk:ticket:create` |
+
+A request with a filled hidden field, a request over a limit, and a request with a proof that is not valid write no event and no audit entry. A request never adds a message to an existing ticket.
+
 ## The Valkey streams
 
 The relay of the outbox writes the events to `events.stream:helpdesk`. The relay of the audit outbox writes the entries to `audit.stream:helpdesk`. See `configuration.md` for the ACL of the Valkey user and for `audit.apps`.
