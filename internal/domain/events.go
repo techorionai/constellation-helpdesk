@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // Types of the events of a customer. They are the types of the contract.
 const (
 	EventCustomerCreated = "helpdesk.customer.created"
@@ -81,4 +83,31 @@ type MessageReceivedData struct {
 	MessageID     string `json:"messageId"`
 	Channel       string `json:"channel"`
 	TicketCreated bool   `json:"ticketCreated"`
+}
+
+// Types of the events of the SLA timers and of the SLA policies. They are the
+// types of the contract.
+const (
+	EventSlaBreached      = "helpdesk.sla.breached"
+	EventSlaPolicyUpdated = "helpdesk.sla_policy.updated"
+)
+
+// SlaPolicySubject returns the subject of the events of an SLA policy.
+func SlaPolicySubject(priority TicketPriority) string { return "sla-policies/" + string(priority) }
+
+// SlaBreachedData is the data of the event helpdesk.sla.breached. It has no free
+// text.
+type SlaBreachedData struct {
+	TicketID string         `json:"ticketId"`
+	Number   int64          `json:"number"`
+	Target   SlaTarget      `json:"target"`
+	Priority TicketPriority `json:"priority"`
+	DueAt    time.Time      `json:"dueAt"`
+}
+
+// SlaPolicyUpdatedData is the data of the event helpdesk.sla_policy.updated. It
+// names the changed fields and gives no value.
+type SlaPolicyUpdatedData struct {
+	Priority      TicketPriority `json:"priority"`
+	ChangedFields []string       `json:"changedFields"`
 }

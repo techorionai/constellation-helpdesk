@@ -31,6 +31,9 @@ type Filter struct {
 	Status     domain.TicketStatus
 	Priority   domain.TicketPriority
 	CustomerID string
+	// SlaBreached is nil for no filter. True returns the tickets with a breached
+	// SLA target. False returns the tickets with no breached target.
+	SlaBreached *bool
 }
 
 // Repository stores the tickets. A method that changes data joins the
@@ -43,8 +46,11 @@ type Repository interface {
 	// returns ErrNotFound if the ticket does not exist.
 	GetForUpdate(ctx context.Context, id string) (domain.Ticket, error)
 	// Update writes the fields subject, description, status, priority, and
-	// updated_at of a ticket.
+	// updated_at of a ticket, and its SLA state.
 	Update(ctx context.Context, t domain.Ticket) error
+	// UpdateSla writes the SLA state of a ticket only. It does not change
+	// updated_at.
+	UpdateSla(ctx context.Context, t domain.Ticket) error
 	// Get returns a ticket, or ErrNotFound.
 	Get(ctx context.Context, id string) (domain.Ticket, error)
 	// List returns at most limit tickets that match the filter, newest first,

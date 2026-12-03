@@ -80,6 +80,8 @@ type Ticket struct {
 	CustomerID string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// Sla is the state of the SLA timers of the ticket.
+	Sla SlaState
 }
 
 // TicketChannel is the channel of a ticket.
