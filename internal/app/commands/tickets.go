@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/techorionai/constellation-platform-go/audit"
@@ -17,6 +18,7 @@ import (
 
 	apperrors "github.com/techorionai/constellation-helpdesk/internal/common/errors"
 	"github.com/techorionai/constellation-helpdesk/internal/domain"
+	"github.com/techorionai/constellation-helpdesk/internal/ports/sla"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/tickets"
 )
 
@@ -24,6 +26,11 @@ import (
 // fields of Deps, with the ticket store in place of the customer store.
 type TicketDeps struct {
 	Repo tickets.Repository
+	// SLA reads the SLA policies. It is required.
+	SLA sla.Store
+	// ClientID is the client ID of the service. It is the actor of the event
+	// helpdesk.sla.breached. It is required.
+	ClientID string
 	// Tx runs a change in a transaction.
 	Tx transaction.Transactor
 	// Events writes the events in the transaction of the context.
@@ -48,8 +55,8 @@ type TicketDeps struct {
 // check sets the default values. It returns an error if a required dependency
 // is missing.
 func (d *TicketDeps) check() error {
-	if d.Repo == nil || d.Tx == nil || d.Events == nil || d.Audit == nil || d.Refusals == nil {
-		return errors.New("make the ticket command: the repository, the transactor, the event writer, the audit writer, and the refusals writer are required")
+	if d.Repo == nil || d.SLA == nil || d.Tx == nil || d.Events == nil || d.Audit == nil || d.Refusals == nil || d.ClientID == "" {
+		return errors.New("make the ticket command: the repository, the SLA store, the transactor, the event writer, the audit writer, the refusals writer, and the client ID are required")
 	}
 	if d.Log == nil {
 		d.Log = slog.Default()
@@ -76,7 +83,7 @@ func ticketFailure(ctx context.Context, d TicketDeps, err error) error {
 	if mapped := writeFailure(ctx, d.Log, err); mapped != nil {
 		return mapped
 	}
-	if errors.Is(err, tickets.ErrUnavailable) || d.Repo.Unavailable(err) {
+	if errors.Is(err, tickets.ErrUnavailable) || errors.Is(err, sla.ErrUnavailable) || d.Repo.Unavailable(err) {
 		return apperrors.NewUnavailable()
 	}
 	return fmt.Errorf("ticket change: %w", err)
@@ -132,6 +139,12 @@ func (h *CreateTicketHandler) Execute(ctx context.Context, cmd CreateTicket) (do
 	now := timestamp(h.d.Now)
 	t := domain.NewTicket(id, cmd.Input, now)
 	err = h.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		// The policy at the time of the create applies (D3).
+		policy, err := policyOf(ctx, h.d.SLA, t.Priority)
+		if err != nil {
+			return err
+		}
+		t.StartSla(policy)
 		number, err := h.d.Repo.Insert(ctx, t)
 		if err != nil {
 			return err
@@ -194,6 +207,7 @@ type UpdateTicket struct {
 type UpdateTicketHandler struct {
 	d             TicketDeps
 	statusChanged metric.Int64Counter
+	sla           *SlaMetrics
 }
 
 // NewUpdateTicket makes the handler.
@@ -207,7 +221,11 @@ func NewUpdateTicket(d TicketDeps) (*UpdateTicketHandler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("make the status counter: %w", err)
 	}
-	return &UpdateTicketHandler{d: d, statusChanged: changed}, nil
+	slaMetrics, err := NewSlaMetrics()
+	if err != nil {
+		return nil, err
+	}
+	return &UpdateTicketHandler{d: d, statusChanged: changed, sla: slaMetrics}, nil
 }
 
 // Execute checks the input, then changes the ticket, writes the events, and
@@ -230,12 +248,16 @@ func (h *UpdateTicketHandler) Execute(ctx context.Context, cmd UpdateTicket) (do
 		return domain.Ticket{}, validationError(errs)
 	}
 	var (
-		result  domain.Ticket
-		changes domain.TicketChanges
+		result   domain.Ticket
+		changes  domain.TicketChanges
+		breaches []domain.SlaBreach
+		// resolvedAt is set when this update is the first resolution of a ticket
+		// with timers.
+		resolvedAt *time.Time
 	)
 	err := h.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		// A retry of the function starts with no change.
-		changes = domain.TicketChanges{}
+		changes, breaches, resolvedAt = domain.TicketChanges{}, nil, nil
 		current, err := h.d.Repo.GetForUpdate(ctx, cmd.ID)
 		if err != nil {
 			return err
@@ -247,6 +269,21 @@ func (h *UpdateTicketHandler) Execute(ctx context.Context, cmd UpdateTicket) (do
 		}
 		updated := current.Apply(cmd.Input)
 		updated.UpdatedAt = timestamp(h.d.Now)
+		// The status change acts on the timers first, then the priority change
+		// (D6, D7).
+		if changes.StatusChanged {
+			breaches = append(breaches, updated.ApplyStatusChange(changes.From, changes.To, updated.UpdatedAt)...)
+			if current.Sla.ResolvedAt == nil && updated.Sla.ResolvedAt != nil {
+				resolvedAt = updated.Sla.ResolvedAt
+			}
+		}
+		if slices.Contains(changes.Fields, domain.FieldPriority) && updated.Sla.Tracked {
+			policy, err := policyOf(ctx, h.d.SLA, updated.Priority)
+			if err != nil {
+				return err
+			}
+			breaches = append(breaches, updated.ApplyPriorityChange(policy, updated.UpdatedAt)...)
+		}
 		if err := h.d.Repo.Update(ctx, updated); err != nil {
 			return err
 		}
@@ -274,6 +311,9 @@ func (h *UpdateTicketHandler) Execute(ctx context.Context, cmd UpdateTicket) (do
 			}); err != nil {
 				return &writeError{what: "event", err: err}
 			}
+		}
+		if err := writeSlaBreaches(ctx, h.d.Events, h.d.ClientID, updated, breaches); err != nil {
+			return err
 		}
 		details := map[string]any{"changedFields": changes.AllFields()}
 		if changes.StatusChanged {
@@ -306,6 +346,10 @@ func (h *UpdateTicketHandler) Execute(ctx context.Context, cmd UpdateTicket) (do
 	if changes.StatusChanged {
 		h.statusChanged.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(
 			attribute.String("from", string(changes.From)), attribute.String("to", string(changes.To))))
+	}
+	h.sla.Breaches(ctx, h.d.Log, result, breaches)
+	if resolvedAt != nil {
+		h.sla.Resolution(ctx, result, *resolvedAt)
 	}
 	return result, nil
 }

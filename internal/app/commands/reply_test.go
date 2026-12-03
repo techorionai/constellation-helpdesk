@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/techorionai/constellation-platform-go/audit"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
@@ -76,7 +75,7 @@ func newReplyFixture(t *testing.T) *replyFixture {
 	}
 	f.reply, err = commands.NewReplyToTicket(commands.ReplyDeps{
 		Tickets: f.tickets, Customers: f.customers, Messages: f.messages, Tx: f.tx, Events: f.events, Audit: f.audit,
-		Refusals: refusals, NotifyReply: func() { f.notified++ }, Log: log, Now: now,
+		Refusals: refusals, ClientID: "helpdesk", NotifyReply: func() { f.notified++ }, Log: log, Now: now,
 		NewID: func() (string, error) { return replyID, nil },
 	})
 	if err != nil {
@@ -265,7 +264,6 @@ func replyCreated(t *testing.T, channel string) int64 {
 	if err := metricReader.Collect(context.Background(), &rm); err != nil {
 		t.Fatal(err)
 	}
-	want := attribute.NewSet(attribute.String("channel", channel))
 	var total int64
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
@@ -274,7 +272,7 @@ func replyCreated(t *testing.T, channel string) int64 {
 				continue
 			}
 			for _, dp := range sum.DataPoints {
-				if dp.Attributes.Equals(&want) {
+				if v, ok := dp.Attributes.Value("channel"); ok && v.AsString() == channel {
 					total += dp.Value
 				}
 			}

@@ -17,6 +17,7 @@ import (
 	"github.com/techorionai/constellation-helpdesk/internal/domain"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/mailer"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/messages"
+	"github.com/techorionai/constellation-helpdesk/internal/ports/sla"
 )
 
 // Limits of the worker.
@@ -133,7 +134,7 @@ func (w *RepliesWorker) Run(ctx context.Context) error {
 // database error can have data.
 func errorType(err error) string {
 	switch {
-	case errors.Is(err, messages.ErrUnavailable):
+	case errors.Is(err, messages.ErrUnavailable), errors.Is(err, sla.ErrUnavailable):
 		return "unavailable"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"

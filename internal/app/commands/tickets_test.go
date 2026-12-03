@@ -45,7 +45,7 @@ func newTicketFixture(t *testing.T) *ticketFixture {
 		t.Fatal(err)
 	}
 	deps := commands.TicketDeps{
-		Repo: f.repo, Tx: f.tx, Events: f.events, Audit: f.audit, Refusals: refusals, Log: log, Now: now,
+		Repo: f.repo, SLA: &mock.SLA{}, ClientID: "helpdesk", Tx: f.tx, Events: f.events, Audit: f.audit, Refusals: refusals, Log: log, Now: now,
 		NewID: func() (string, error) { return ticketID, nil },
 	}
 	if f.create, err = commands.NewCreateTicket(deps); err != nil {

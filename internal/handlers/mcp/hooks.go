@@ -11,6 +11,7 @@ import (
 	"github.com/techorionai/constellation-platform-go/mcpserver"
 
 	"github.com/techorionai/constellation-helpdesk/internal/app/commands"
+	"github.com/techorionai/constellation-helpdesk/internal/domain"
 )
 
 // RefusalWriter writes the audit entry of a refused request. The Write method of
@@ -59,7 +60,18 @@ func target(def toolDef, arguments json.RawMessage) (targetType, targetID string
 		return def.TargetType, ""
 	}
 	var raw string
-	if json.Unmarshal(args[def.IDProp], &raw) != nil || len(raw) != 36 {
+	if json.Unmarshal(args[def.IDProp], &raw) != nil {
+		return def.TargetType, ""
+	}
+	if def.PriorityID {
+		// The ID is a priority. A value that is not a priority never goes into
+		// the audit trail.
+		if p := domain.TicketPriority(raw); p.Valid() {
+			return def.TargetType, string(p)
+		}
+		return def.TargetType, ""
+	}
+	if len(raw) != 36 {
 		return def.TargetType, ""
 	}
 	id, err := uuid.Parse(raw)

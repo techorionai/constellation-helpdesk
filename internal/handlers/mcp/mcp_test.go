@@ -262,7 +262,10 @@ func TestU2_ToolSchemas(t *testing.T) {
 			{"Customers_update", []string{"customerId", "name", "email", "phone"}},
 			{"Tickets_get", []string{"ticketId"}},
 			{"Tickets_update", []string{"ticketId", "subject", "description", "priority", "status"}},
-			{"Tickets_list", []string{"status", "priority", "customerId", "pageToken", "pageSize"}},
+			// U11: the filter slaBreached and the SLA policy arguments.
+			{"Tickets_list", []string{"status", "priority", "customerId", "slaBreached", "pageToken", "pageSize"}},
+			{"SlaPolicies_update", []string{"priority", "firstResponseMinutes", "resolutionMinutes"}},
+			{"SlaPolicies_list", []string{}},
 			{"Customers_list", []string{"pageToken", "pageSize"}},
 			{"Customers_create", []string{"name", "email", "phone"}},
 			{"Tickets_create", []string{"subject", "description", "priority", "customerId"}},
@@ -294,8 +297,8 @@ func TestU3_ToolScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(toolDefs) != 11 {
-		t.Fatalf("tools = %d, want 11", len(toolDefs))
+	if len(toolDefs) != 13 {
+		t.Fatalf("tools = %d, want 13", len(toolDefs))
 	}
 	seen := map[string]bool{}
 	for _, def := range toolDefs {

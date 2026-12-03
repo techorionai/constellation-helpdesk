@@ -36,6 +36,9 @@ const (
 	ToolUpdateTicket   = "update_ticket"
 	ToolListMessages   = "list_ticket_messages"
 	ToolReplyToTicket  = "reply_to_ticket"
+	// ToolListSlaPolicies and ToolUpdateSlaPolicy are the tools of the SLA policies.
+	ToolListSlaPolicies = "list_sla_policies"
+	ToolUpdateSlaPolicy = "update_sla_policy"
 )
 
 // toolDef is the fixed data of a tool. The write tools have the audit data of
@@ -51,6 +54,8 @@ type toolDef struct {
 	Action     string
 	TargetType string
 	IDProp     string
+	// PriorityID is true if the argument IDProp is a priority and not a UUID.
+	PriorityID bool
 }
 
 func (d toolDef) write() bool { return d.Action != "" }
@@ -61,6 +66,7 @@ const (
 	scopeTicketRead    = "helpdesk:ticket:read"
 	scopeTicketWrite   = "helpdesk:ticket:write"
 	scopeTicketReply   = "helpdesk:ticket:reply"
+	scopeSlaPolicy     = "helpdesk:sla_policy:write"
 )
 
 const invalidNote = " A bad argument gives the error code invalid_arguments."
@@ -90,7 +96,7 @@ var toolDefs = []toolDef{
 	},
 	{
 		Name: ToolListTickets, Operation: "Tickets_list", Scopes: []string{scopeTicketRead},
-		Description: "List the tickets, newest first, one page at a time. The filters status, priority, and customerId combine with AND. Scope: helpdesk:ticket:read. Error codes: invalid_page_token, invalid_parameter, unavailable." + invalidNote,
+		Description: "List the tickets, newest first, one page at a time. The filters status, priority, customerId, and slaBreached combine with AND. A ticket has the field sla if it has an SLA timer. Scope: helpdesk:ticket:read. Error codes: invalid_page_token, invalid_parameter, unavailable." + invalidNote,
 	},
 	{
 		Name: ToolGetTicket, Operation: "Tickets_get", Scopes: []string{scopeTicketRead},
@@ -114,6 +120,15 @@ var toolDefs = []toolDef{
 		Name: ToolReplyToTicket, Operation: "TicketMessages_reply", Scopes: []string{scopeTicketReply},
 		Description: "Send a reply by email to the customer of a ticket. The service sends the email in the background, so the result has the delivery status pending. The optional idempotencyKey makes a retry safe: the same key with the same ticket and text returns the first result. Scope: helpdesk:ticket:reply. Error codes: ticket_not_found, ticket_closed, validation_failed, idempotency_key_reused, idempotency_request_in_progress, unavailable." + invalidNote,
 		Action:      commands.ActionTicketReply, TargetType: commands.TargetTicket, IDProp: "ticketId",
+	},
+	{
+		Name: ToolListSlaPolicies, Operation: "SlaPolicies_list", Scopes: []string{scopeTicketRead},
+		Description: "List the 4 SLA policies in the order urgent, high, normal, low. A policy gives the first response target and the resolution target in minutes. A target that is not present has no timer. Scope: helpdesk:ticket:read. Error codes: unavailable." + invalidNote,
+	},
+	{
+		Name: ToolUpdateSlaPolicy, Operation: "SlaPolicies_update", Scopes: []string{scopeSlaPolicy},
+		Description: "Replace the SLA policy of one priority. A target that is not in the arguments has no timer after the change. A change applies only to new tickets and to later priority changes. Scope: helpdesk:sla_policy:write. Error codes: sla_policy_not_found, validation_failed, unavailable." + invalidNote,
+		Action:      commands.ActionSlaPolicyUpdate, TargetType: commands.TargetSlaPolicy, IDProp: "priority", PriorityID: true,
 	},
 }
 
@@ -139,6 +154,9 @@ type Deps struct {
 	ListTickets    executor.ExecutorWithReturn[queries.ListTickets, queries.ListTicketsResult]
 	ListMessages   executor.ExecutorWithReturn[queries.ListTicketMessages, queries.ListTicketMessagesResult]
 	ReplyToTicket  executor.ExecutorWithReturn[commands.ReplyToTicket, domain.TicketMessage]
+	// ListSlaPolicies and UpdateSlaPolicy are the use cases of the SLA policy tools.
+	ListSlaPolicies executor.ExecutorWithReturn[queries.ListSlaPolicies, []domain.SlaPolicy]
+	UpdateSlaPolicy executor.ExecutorWithReturn[commands.UpdateSlaPolicy, domain.SlaPolicy]
 }
 
 // Input types of the tools. The schemas come from the OpenAPI file.
@@ -148,11 +166,18 @@ type (
 		PageSize  *int    `json:"pageSize,omitempty"`
 	}
 	listTicketsIn struct {
-		PageToken  *string `json:"pageToken,omitempty"`
-		PageSize   *int    `json:"pageSize,omitempty"`
-		Status     *string `json:"status,omitempty"`
-		Priority   *string `json:"priority,omitempty"`
-		CustomerID *string `json:"customerId,omitempty"`
+		PageToken   *string `json:"pageToken,omitempty"`
+		PageSize    *int    `json:"pageSize,omitempty"`
+		Status      *string `json:"status,omitempty"`
+		Priority    *string `json:"priority,omitempty"`
+		CustomerID  *string `json:"customerId,omitempty"`
+		SlaBreached *bool   `json:"slaBreached,omitempty"`
+	}
+	listSlaPoliciesIn struct{}
+	updateSlaPolicyIn struct {
+		Priority             string `json:"priority"`
+		FirstResponseMinutes *int   `json:"firstResponseMinutes,omitempty"`
+		ResolutionMinutes    *int   `json:"resolutionMinutes,omitempty"`
 	}
 	getCustomerIn struct {
 		CustomerID string `json:"customerId"`
@@ -199,7 +224,7 @@ type (
 	}
 )
 
-// Register adds the 11 tools to the server. The schemas come from the OpenAPI
+// Register adds the 13 tools to the server. The schemas come from the OpenAPI
 // file of the service.
 func Register(s *mcpserver.Server, d Deps) error {
 	ops, err := loadOperations(openapi.Spec)
@@ -242,6 +267,8 @@ func Register(s *mcpserver.Server, d Deps) error {
 	add(ToolUpdateTicket, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.updateTicket) })
 	add(ToolListMessages, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.listMessages) })
 	add(ToolReplyToTicket, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.replyToTicket) })
+	add(ToolListSlaPolicies, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.listSlaPolicies) })
+	add(ToolUpdateSlaPolicy, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.updateSlaPolicy) })
 	return errors.Join(errs...)
 }
 
@@ -322,7 +349,7 @@ func (d Deps) updateCustomer(ctx context.Context, p auth.Principal, in updateCus
 }
 
 func (d Deps) listTickets(ctx context.Context, _ auth.Principal, in listTicketsIn) (gen.TicketPage, error) {
-	q := queries.ListTickets{PageSize: in.PageSize, Status: in.Status, Priority: in.Priority}
+	q := queries.ListTickets{PageSize: in.PageSize, Status: in.Status, Priority: in.Priority, SlaBreached: in.SlaBreached}
 	if in.CustomerID != nil {
 		id, err := canonicalID("customerId", *in.CustomerID)
 		if err != nil {
@@ -443,6 +470,26 @@ func (d Deps) replyToTicket(ctx context.Context, p auth.Principal, in replyIn) (
 		return gen.TicketMessage{}, toolError(ToolReplyToTicket, err)
 	}
 	return apimap.TicketMessage(m)
+}
+
+func (d Deps) listSlaPolicies(ctx context.Context, _ auth.Principal, _ listSlaPoliciesIn) (gen.SlaPolicyList, error) {
+	items, err := d.ListSlaPolicies.Execute(mcpCtx(ctx), queries.ListSlaPolicies{})
+	if err != nil {
+		return gen.SlaPolicyList{}, toolError(ToolListSlaPolicies, err)
+	}
+	return apimap.SlaPolicyList(items), nil
+}
+
+func (d Deps) updateSlaPolicy(ctx context.Context, p auth.Principal, in updateSlaPolicyIn) (gen.SlaPolicy, error) {
+	policy, err := d.UpdateSlaPolicy.Execute(mcpCtx(ctx), commands.UpdateSlaPolicy{
+		Priority:  in.Priority,
+		Input:     domain.SlaPolicyInput{FirstResponseMinutes: in.FirstResponseMinutes, ResolutionMinutes: in.ResolutionMinutes},
+		Principal: p,
+	})
+	if err != nil {
+		return gen.SlaPolicy{}, toolError(ToolUpdateSlaPolicy, err)
+	}
+	return apimap.SlaPolicy(policy), nil
 }
 
 // canonicalID returns an ID in lower case text form. The schema pattern lets only

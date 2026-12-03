@@ -48,6 +48,8 @@ var writeScopes = map[string]bool{
 	"helpdesk:ticket:write":   true,
 	"helpdesk:customer:write": true,
 	"helpdesk:ticket:reply":   true,
+	// The SLA policy scope is a write scope of the policy routes.
+	"helpdesk:sla_policy:write": true,
 }
 
 // RouteClass tells if a route changes data.
@@ -80,6 +82,8 @@ type auditRoute struct {
 	// idParam is the name of the path parameter with the ID of the target. It
 	// is empty if the route has no target.
 	idParam string
+	// priorityID is true if the target ID is a priority and not a UUID.
+	priorityID bool
 }
 
 // auditRoutes are the audit data of the routes that change data, by route
@@ -91,6 +95,9 @@ var auditRoutes = map[string]auditRoute{
 	"POST /v1/tickets":                    {action: commands.ActionTicketCreate},
 	"PATCH /v1/tickets/{ticketId}":        {action: commands.ActionTicketUpdate, targetType: commands.TargetTicket, idParam: "ticketId"},
 	"POST /v1/tickets/{ticketId}/replies": {action: commands.ActionTicketReply, targetType: commands.TargetTicket, idParam: "ticketId"},
+	"PUT /v1/sla-policies/{priority}": {
+		action: commands.ActionSlaPolicyUpdate, targetType: commands.TargetSlaPolicy, idParam: "priority", priorityID: true,
+	},
 }
 
 // CheckAuditRoutes checks that each route of class ClassWrite in the scope table
@@ -132,6 +139,8 @@ type Deps struct {
 	GetCustomer        executor.ExecutorWithReturn[queries.GetCustomer, domain.Customer]
 	LookupCustomer     executor.ExecutorWithReturn[queries.LookupCustomer, domain.Customer]
 	ListCustomers      executor.ExecutorWithReturn[queries.ListCustomers, queries.ListCustomersResult]
+	ListSlaPolicies    executor.ExecutorWithReturn[queries.ListSlaPolicies, []domain.SlaPolicy]
+	UpdateSlaPolicy    executor.ExecutorWithReturn[commands.UpdateSlaPolicy, domain.SlaPolicy]
 	CreateTicket       executor.ExecutorWithReturn[commands.CreateTicket, domain.Ticket]
 	UpdateTicket       executor.ExecutorWithReturn[commands.UpdateTicket, domain.Ticket]
 	GetTicket          executor.ExecutorWithReturn[queries.GetTicket, domain.Ticket]
@@ -247,9 +256,17 @@ func (s *Server) auditDenied(route auditRoute, scopes []string, next http.Handle
 }
 
 // targetID returns the ID of the target of a route in lower case text form, or
-// an empty text if the route has no target or the ID is not a UUID.
+// an empty text if the route has no target or the ID is not a UUID. For a route
+// of an SLA policy, the ID is a priority, and a value that is not a priority
+// gives an empty text.
 func targetID(route auditRoute, r *http.Request) string {
 	if route.idParam == "" {
+		return ""
+	}
+	if route.priorityID {
+		if p := domain.TicketPriority(r.PathValue(route.idParam)); p.Valid() {
+			return string(p)
+		}
 		return ""
 	}
 	id, err := uuid.Parse(r.PathValue(route.idParam))
@@ -279,8 +296,8 @@ func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error)
 		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The "+paramErr.ParamName+" is not valid.")
 		return
 	}
-	if r.Pattern == "GET /v1/tickets" && errors.As(err, &paramErr) && paramErr.ParamName == "customerId" {
-		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The customerId is not valid.")
+	if r.Pattern == "GET /v1/tickets" && errors.As(err, &paramErr) && (paramErr.ParamName == "customerId" || paramErr.ParamName == "slaBreached") {
+		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The "+paramErr.ParamName+" is not valid.")
 		return
 	}
 	if route, ok := auditRoutes[r.Pattern]; ok && s.d.AuditInvalid != nil {

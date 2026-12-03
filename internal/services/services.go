@@ -340,6 +340,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		return nil, err
 	}
 	ticketRepo := postgres.NewTickets(a.db.Pool)
+	slaStore := postgres.NewSLA(a.db.Pool)
 	deps := commands.Deps{
 		Repo: repo, Tx: tx, Events: eventWriter, Audit: auditWriter, Refusals: refusals,
 		NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify, Log: log, Now: o.clock,
@@ -353,7 +354,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		return nil, err
 	}
 	ticketDeps := commands.TicketDeps{
-		Repo: ticketRepo, Tx: tx, Events: eventWriter, Audit: auditWriter, Refusals: refusals,
+		Repo: ticketRepo, SLA: slaStore, ClientID: cfg.Client.ID, Tx: tx, Events: eventWriter, Audit: auditWriter, Refusals: refusals,
 		NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify, Log: log, Now: o.clock,
 	}
 	createTicket, err := commands.NewCreateTicket(ticketDeps)
@@ -376,13 +377,28 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	}
 	replyToTicket, err := commands.NewReplyToTicket(commands.ReplyDeps{
 		Tickets: ticketRepo, Customers: repo, Messages: messageRepo, Tx: tx, Events: eventWriter, Audit: auditWriter,
-		Refusals: refusals, NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify,
+		Refusals: refusals, ClientID: cfg.Client.ID, NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify,
 		NotifyReply: repliesWorker.Notify, Log: log, Now: o.clock,
 	})
 	if err != nil {
 		return nil, err
 	}
 	a.startReplies(repliesWorker)
+	slaWorker, err := workers.NewSLAWorker(workers.SLADeps{
+		Store: slaStore, Tx: tx, Events: eventWriter, ClientID: cfg.Client.ID, NotifyEvents: eventsRelay.Notify,
+		PollInterval: cfg.SLA.PollInterval, BatchSize: cfg.SLA.BatchSize, Log: log, Now: o.clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	a.startSLA(slaWorker)
+	updateSlaPolicy, err := commands.NewUpdateSlaPolicy(commands.SlaPolicyDeps{
+		Store: slaStore, Tx: tx, Events: eventWriter, Audit: auditWriter, Refusals: refusals,
+		NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify, Log: log, Now: o.clock,
+	})
+	if err != nil {
+		return nil, err
+	}
 	if cfg.Inbound.Enabled() {
 		inboundDeps := inboundStartDeps{
 			group: o.inboundGroup, startID: o.inboundStart,
@@ -412,8 +428,12 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	replyToTicketUC := decorators.ApplyTracing(decorators.ApplyLogging(replyToTicket, "ReplyToTicket", observe...), "ReplyToTicket")
 	listTicketMessagesUC := decorators.ApplyTracing(decorators.ApplyLogging(
 		queries.NewListTicketMessages(ticketRepo, messageRepo), "ListTicketMessages", observe...), "ListTicketMessages")
+	listSlaPoliciesUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewListSlaPolicies(slaStore), "ListSlaPolicies", observe...), "ListSlaPolicies")
+	updateSlaPolicyUC := decorators.ApplyTracing(decorators.ApplyLogging(updateSlaPolicy, "UpdateSlaPolicy", observe...), "UpdateSlaPolicy")
 	verifier := auth.ByFormat(a.verify, apiVerifier)
 	api := httpapi.New(httpapi.Deps{
+		ListSlaPolicies: listSlaPoliciesUC, UpdateSlaPolicy: updateSlaPolicyUC,
 		CreateCustomer: createCustomerUC, UpdateCustomer: updateCustomerUC, GetCustomer: getCustomerUC,
 		LookupCustomer: lookupCustomerUC, ListCustomers: listCustomersUC,
 		CreateTicket: createTicketUC, UpdateTicket: updateTicketUC, GetTicket: getTicketUC, ListTickets: listTicketsUC,
@@ -451,6 +471,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		LookupCustomer: lookupCustomerUC, ListCustomers: listCustomersUC,
 		CreateTicket: createTicketUC, UpdateTicket: updateTicketUC, GetTicket: getTicketUC, ListTickets: listTicketsUC,
 		ListMessages: listTicketMessagesUC, ReplyToTicket: replyToTicketUC,
+		ListSlaPolicies: listSlaPoliciesUC, UpdateSlaPolicy: updateSlaPolicyUC,
 	}); err != nil {
 		return nil, fmt.Errorf("add the MCP tools: %w", err)
 	}
@@ -501,6 +522,15 @@ func (a *App) startReplies(w *workers.RepliesWorker) {
 	}()
 }
 
+// startSLA starts the SLA worker. It stops with the other background jobs.
+func (a *App) startSLA(w *workers.SLAWorker) {
+	a.backgroundWG.Add(1)
+	go func() {
+		defer a.backgroundWG.Done()
+		_ = w.Run(a.bgCtx)
+	}()
+}
+
 // SystemActor is the client ID of the audit writer of the inbound email path. A
 // change that an inbound email makes has no principal.
 const SystemActor = "system"
@@ -517,6 +547,7 @@ type inboundStartDeps struct {
 	customers   *postgres.Customers
 	tickets     *postgres.Tickets
 	messages    *postgres.Messages
+	sla         *postgres.SLA
 	eventsRelay *outbox.Relay
 	auditRelay  *outbox.Relay
 	clock       func() time.Time
@@ -548,7 +579,7 @@ func (a *App) startInbound(d inboundStartDeps) error {
 	}
 	cmd, err := commands.NewReceiveInboundEmail(commands.InboundDeps{
 		Reader: emailservice.NewInboundReader(emailInbound), Store: postgres.NewInbound(a.db.Pool),
-		Customers: d.customers, Tickets: d.tickets, Messages: d.messages, Tx: d.tx, Events: d.events, Audit: systemAudit,
+		Customers: d.customers, Tickets: d.tickets, Messages: d.messages, SLA: d.sla, Tx: d.tx, Events: d.events, Audit: systemAudit,
 		ClientID: cfg.Client.ID, Policy: domain.InboundPolicy{Addresses: addresses, FromAddress: cfg.Email.From},
 		MaxNewTicketsPerSender: cfg.Inbound.MaxNewTicketsPerSenderPerHour, MaxNewUnverifiedTickets: cfg.Inbound.MaxNewUnverifiedTicketsPerHour,
 		NotifyEvents: d.eventsRelay.Notify, NotifyAudit: d.auditRelay.Notify, Log: a.log, Now: d.clock,

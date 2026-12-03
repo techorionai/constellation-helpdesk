@@ -19,6 +19,7 @@ import (
 	"github.com/techorionai/constellation-helpdesk/internal/ports/inbound"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/inboundmail"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/messages"
+	"github.com/techorionai/constellation-helpdesk/internal/ports/sla"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/tickets"
 )
 
@@ -40,6 +41,8 @@ type InboundDeps struct {
 	Customers customers.Repository
 	Tickets   tickets.Repository
 	Messages  messages.Repository
+	// SLA reads the SLA policies for a new ticket.
+	SLA sla.Store
 	// Tx runs a change in a transaction.
 	Tx transaction.Transactor
 	// Events writes the events in the transaction of the context.
@@ -66,9 +69,9 @@ type InboundDeps struct {
 }
 
 func (d *InboundDeps) check() error {
-	if d.Reader == nil || d.Store == nil || d.Customers == nil || d.Tickets == nil || d.Messages == nil ||
+	if d.Reader == nil || d.Store == nil || d.Customers == nil || d.Tickets == nil || d.Messages == nil || d.SLA == nil ||
 		d.Tx == nil || d.Events == nil || d.Audit == nil || d.ClientID == "" {
-		return errors.New("make the inbound email command: the reader, the stores, the transactor, the event writer, the audit writer, and the client ID are required")
+		return errors.New("make the inbound email command: the reader, the stores, the SLA store, the transactor, the event writer, the audit writer, and the client ID are required")
 	}
 	if d.MaxNewTicketsPerSender < 1 || d.MaxNewUnverifiedTickets < 1 {
 		return errors.New("make the inbound email command: the limits must be 1 or more")
@@ -477,6 +480,9 @@ func (h *ReceiveInboundEmailHandler) addToTicket(ctx context.Context, cmd Receiv
 	if !m.AutoSubmitted && (t.Status == domain.StatusPending || t.Status == domain.StatusResolved) {
 		updated := t
 		updated.Status, updated.UpdatedAt = domain.StatusOpen, now
+		// A ticket that opens again ends a pause of the resolution timer (D6). A
+		// ticket that was resolved keeps its resolution time (D5).
+		updated.ApplyStatusChange(t.Status, domain.StatusOpen, now)
 		if err := h.d.Tickets.Update(ctx, updated); err != nil {
 			return err
 		}
@@ -534,6 +540,11 @@ func (h *ReceiveInboundEmailHandler) createTicket(ctx context.Context, cmd Recei
 		ID: id, Subject: domain.InboundTicketSubject(m.Subject), Status: domain.StatusOpen, Priority: domain.PriorityNormal,
 		Channel: domain.ChannelEmail, CustomerID: cust.ID, CreatedAt: now, UpdatedAt: now,
 	}
+	policy, err := policyOf(ctx, h.d.SLA, t.Priority)
+	if err != nil {
+		return err
+	}
+	t.StartSla(policy)
 	if t.Number, err = h.d.Tickets.Insert(ctx, t); err != nil {
 		return err
 	}
