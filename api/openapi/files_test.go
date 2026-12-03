@@ -41,8 +41,8 @@ func TestContractsVersion(t *testing.T) {
 	if !strings.HasPrefix(v, "v") || strings.Count(v, ".") != 2 {
 		t.Fatalf("CONTRACTS_VERSION = %q", v)
 	}
-	// U1: the copies are the files of the release v0.20.0.
-	if v != "v0.20.0" {
-		t.Fatalf("CONTRACTS_VERSION = %q, want v0.20.0", v)
+	// U1: the copies are the files of the release v0.21.0.
+	if v != "v0.21.0" {
+		t.Fatalf("CONTRACTS_VERSION = %q, want v0.21.0", v)
 	}
 }

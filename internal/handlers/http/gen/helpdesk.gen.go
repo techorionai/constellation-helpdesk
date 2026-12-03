@@ -22,6 +22,7 @@ import (
 const (
 	Api   TicketChannel = "api"
 	Email TicketChannel = "email"
+	Web   TicketChannel = "web"
 )
 
 // Valid indicates whether the value is a known member of the TicketChannel enum.
@@ -30,6 +31,8 @@ func (e TicketChannel) Valid() bool {
 	case Api:
 		return true
 	case Email:
+		return true
+	case Web:
 		return true
 	default:
 		return false
@@ -88,6 +91,7 @@ func (e TicketMessageDeliveryStatus) Valid() bool {
 const (
 	AgentReply    TicketMessageKind = "agent_reply"
 	CustomerEmail TicketMessageKind = "customer_email"
+	CustomerWeb   TicketMessageKind = "customer_web"
 )
 
 // Valid indicates whether the value is a known member of the TicketMessageKind enum.
@@ -96,6 +100,8 @@ func (e TicketMessageKind) Valid() bool {
 	case AgentReply:
 		return true
 	case CustomerEmail:
+		return true
+	case CustomerWeb:
 		return true
 	default:
 		return false
@@ -168,6 +174,21 @@ func (e TicketStatus) Valid() bool {
 	case TicketStatusPending:
 		return true
 	case TicketStatusResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebFormChallengeAlgorithm0.
+const (
+	SHA256 WebFormChallengeAlgorithm0 = "SHA-256"
+)
+
+// Valid indicates whether the value is a known member of the WebFormChallengeAlgorithm0 enum.
+func (e WebFormChallengeAlgorithm0) Valid() bool {
+	switch e {
+	case SHA256:
 		return true
 	default:
 		return false
@@ -279,6 +300,36 @@ type HelpdeskBadRequest struct {
 
 // HelpdeskConflict The request conflicts with the state of the resource. The response has the no-store headers.
 type HelpdeskConflict struct {
+	// Code Stable code that a machine can read, for example `ticket_not_found`.
+	Code string `json:"code"`
+
+	// Detail Explanation of this occurrence of the problem. It contains no internal data.
+	Detail *string `json:"detail,omitempty"`
+
+	// Errors Field errors. Only for validation errors.
+	Errors *[]FieldError `json:"errors,omitempty"`
+
+	// Instance URI reference of this occurrence. It contains no personal data and no secret.
+	Instance *string `json:"instance,omitempty"`
+
+	// RequestId ID of the request. An operator uses it to find the error in the logs.
+	RequestId *string `json:"requestId,omitempty"`
+
+	// Status HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title Short summary of the problem. It contains no internal data.
+	Title string `json:"title"`
+
+	// TraceId ID of the trace. An operator uses it to find the error in the traces.
+	TraceId *string `json:"traceId,omitempty"`
+
+	// Type URI reference that identifies the problem type.
+	Type string `json:"type"`
+}
+
+// HelpdeskContentTooLarge The request body is too large. The response has the no-store headers.
+type HelpdeskContentTooLarge struct {
 	// Code Stable code that a machine can read, for example `ticket_not_found`.
 	Code string `json:"code"`
 
@@ -550,6 +601,36 @@ type HelpdeskUnprocessableContent struct {
 	Type string `json:"type"`
 }
 
+// HelpdeskUnsupportedMediaType The media type of the request is not supported. The response has the no-store headers.
+type HelpdeskUnsupportedMediaType struct {
+	// Code Stable code that a machine can read, for example `ticket_not_found`.
+	Code string `json:"code"`
+
+	// Detail Explanation of this occurrence of the problem. It contains no internal data.
+	Detail *string `json:"detail,omitempty"`
+
+	// Errors Field errors. Only for validation errors.
+	Errors *[]FieldError `json:"errors,omitempty"`
+
+	// Instance URI reference of this occurrence. It contains no personal data and no secret.
+	Instance *string `json:"instance,omitempty"`
+
+	// RequestId ID of the request. An operator uses it to find the error in the logs.
+	RequestId *string `json:"requestId,omitempty"`
+
+	// Status HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title Short summary of the problem. It contains no internal data.
+	Title string `json:"title"`
+
+	// TraceId ID of the trace. An operator uses it to find the error in the traces.
+	TraceId *string `json:"traceId,omitempty"`
+
+	// Type URI reference that identifies the problem type.
+	Type string `json:"type"`
+}
+
 // PermissionKey Key of a permission in the form `<app>:<resource>:<action>`, for example `helpdesk:ticket:write`.
 // The only exception is `identity:admin`, the permission of full administration of the identity service.
 type PermissionKey = string
@@ -669,7 +750,8 @@ type TicketCreate struct {
 	Subject string `json:"subject"`
 }
 
-// TicketMessage A message of a ticket: an email from the customer or a reply of an agent.
+// TicketMessage A message of a ticket: a message from the customer by email or by the web form, or a reply of an agent.
+// The email address of a web form message is not verified. A person can type any address.
 // The model has no email address and no header value.
 type TicketMessage struct {
 	// ActId The `sub` of the agent that acted for the user. Only for the kind `agent_reply`.
@@ -689,7 +771,7 @@ type TicketMessage struct {
 	// CreatedAt Time when the message was created.
 	CreatedAt time.Time `json:"createdAt"`
 
-	// CustomerId ID of the customer. Only for the kind `customer_email`.
+	// CustomerId ID of the customer. Only for the kinds `customer_email` and `customer_web`.
 	CustomerId *ResourceId `json:"customerId,omitempty"`
 
 	// DeliveryStatus Delivery status of the reply. Only for the kind `agent_reply`.
@@ -704,11 +786,11 @@ type TicketMessage struct {
 	// Kind Kind of the message.
 	Kind TicketMessageKind `json:"kind"`
 
-	// SenderVerified True if the email checks of the helpdesk verified the sender. Only for the kind `customer_email`.
-	// For the kind `customer_email`, the service always sends `senderVerified`. A client must show a warning unless the value is `true`.
+	// SenderVerified True if the email checks of the helpdesk verified the sender. Only for the kinds `customer_email` and `customer_web`.
+	// For these kinds, the service always sends `senderVerified`. For the kind `customer_web`, the value is always `false`. A client must show a warning unless the value is `true`.
 	SenderVerified *bool `json:"senderVerified,omitempty"`
 
-	// Text Text of the message. It is content from an unknown sender for the kind `customer_email`.
+	// Text Text of the message. It is content from an unknown sender for the kinds `customer_email` and `customer_web`.
 	// If an inbound email has no text body, for example an email with only attachments, the service sets `text` to `(no text)`.
 	Text string `json:"text"`
 
@@ -826,6 +908,63 @@ type TicketUpdate struct {
 	Subject *string `json:"subject,omitempty"`
 }
 
+// WebFormChallenge A proof-of-work challenge in the ALTCHA format. The client finds the integer `number` from 0 to `maxnumber`
+// with `SHA-256(salt + number) = challenge`. The `salt` has the expiry time of the challenge.
+type WebFormChallenge struct {
+	// Algorithm Algorithm of the challenge.
+	Algorithm WebFormChallengeAlgorithm `json:"algorithm"`
+
+	// Challenge The hash that the client must find, as 64 lowercase hexadecimal characters.
+	Challenge string `json:"challenge"`
+
+	// Maxnumber The highest value of `number` that the client tries.
+	// The minimum is only for tests. A production deployment must use a much higher value.
+	Maxnumber int32 `json:"maxnumber"`
+
+	// Salt The salt of the challenge. It has the expiry time of the challenge.
+	Salt string `json:"salt"`
+
+	// Signature The signature of the helpdesk, as 64 lowercase hexadecimal characters.
+	Signature string `json:"signature"`
+}
+
+// WebFormChallengeAlgorithm Algorithm of a web form challenge.
+// The helpdesk sends `SHA-256` in this release.
+// A client must accept an unknown value. A client that cannot compute the value cannot solve the challenge and shows an error.
+// A later release can add a value as a MINOR change.
+type WebFormChallengeAlgorithm struct {
+	union json.RawMessage
+}
+
+// WebFormChallengeAlgorithm0 defines model for WebFormChallengeAlgorithm.0.
+type WebFormChallengeAlgorithm0 string
+
+// WebFormChallengeAlgorithm1 defines model for WebFormChallengeAlgorithm.1.
+type WebFormChallengeAlgorithm1 = string
+
+// WebFormSubmission A request from the public web form.
+// The email address is not verified. A person can type any address.
+type WebFormSubmission struct {
+	// Email Email address that the person typed. The helpdesk does not verify it.
+	Email string `json:"email"`
+
+	// Name Name of the person.
+	Name string `json:"name"`
+
+	// Proof The solved challenge. It is the base64 of the JSON object with the fields
+	// `algorithm`, `challenge`, `number`, `salt`, and `signature`.
+	Proof string `json:"proof"`
+
+	// Subject Subject of the request.
+	Subject string `json:"subject"`
+
+	// Text Text of the request. It is content from an unknown sender.
+	Text string `json:"text"`
+
+	// Website Hidden field of the form. A person leaves it empty. A bot fills it.
+	Website *string `json:"website,omitempty"`
+}
+
 // CursorPageParamsPageSize defines model for CursorPageParams.pageSize.
 type CursorPageParamsPageSize = int32
 
@@ -912,6 +1051,9 @@ type CustomersUpdateJSONRequestBody = CustomerUpdate
 // CustomersLookupJSONRequestBody defines body for CustomersLookup for application/json ContentType.
 type CustomersLookupJSONRequestBody = CustomerLookup
 
+// WebFormSubmitJSONRequestBody defines body for WebFormSubmit for application/json ContentType.
+type WebFormSubmitJSONRequestBody = WebFormSubmission
+
 // SlaPoliciesUpdateJSONRequestBody defines body for SlaPoliciesUpdate for application/json ContentType.
 type SlaPoliciesUpdateJSONRequestBody = SlaPolicyUpdate
 
@@ -923,6 +1065,68 @@ type TicketsUpdateJSONRequestBody = TicketUpdate
 
 // TicketMessagesReplyJSONRequestBody defines body for TicketMessagesReply for application/json ContentType.
 type TicketMessagesReplyJSONRequestBody = TicketReplyCreate
+
+// AsWebFormChallengeAlgorithm0 returns the union data inside the WebFormChallengeAlgorithm as a WebFormChallengeAlgorithm0
+func (t WebFormChallengeAlgorithm) AsWebFormChallengeAlgorithm0() (WebFormChallengeAlgorithm0, error) {
+	var body WebFormChallengeAlgorithm0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFormChallengeAlgorithm0 overwrites any union data inside the WebFormChallengeAlgorithm as the provided WebFormChallengeAlgorithm0
+func (t *WebFormChallengeAlgorithm) FromWebFormChallengeAlgorithm0(v WebFormChallengeAlgorithm0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFormChallengeAlgorithm0 performs a merge with any union data inside the WebFormChallengeAlgorithm, using the provided WebFormChallengeAlgorithm0
+func (t *WebFormChallengeAlgorithm) MergeWebFormChallengeAlgorithm0(v WebFormChallengeAlgorithm0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFormChallengeAlgorithm1 returns the union data inside the WebFormChallengeAlgorithm as a WebFormChallengeAlgorithm1
+func (t WebFormChallengeAlgorithm) AsWebFormChallengeAlgorithm1() (WebFormChallengeAlgorithm1, error) {
+	var body WebFormChallengeAlgorithm1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFormChallengeAlgorithm1 overwrites any union data inside the WebFormChallengeAlgorithm as the provided WebFormChallengeAlgorithm1
+func (t *WebFormChallengeAlgorithm) FromWebFormChallengeAlgorithm1(v WebFormChallengeAlgorithm1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFormChallengeAlgorithm1 performs a merge with any union data inside the WebFormChallengeAlgorithm, using the provided WebFormChallengeAlgorithm1
+func (t *WebFormChallengeAlgorithm) MergeWebFormChallengeAlgorithm1(v WebFormChallengeAlgorithm1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t WebFormChallengeAlgorithm) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *WebFormChallengeAlgorithm) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // AsHelpdeskConflict returns the union data inside the TicketMessagesReply409ApplicationProblemPlusJSONResponseBody as a HelpdeskConflict
 func (t TicketMessagesReply409ApplicationProblemPlusJSONResponseBody) AsHelpdeskConflict() (HelpdeskConflict, error) {
@@ -1003,6 +1207,12 @@ type ServerInterface interface {
 
 	// (POST /v1/customers:lookup)
 	CustomersLookup(w http.ResponseWriter, r *http.Request)
+
+	// (POST /v1/public/web-form/challenges)
+	WebFormCreateChallenge(w http.ResponseWriter, r *http.Request)
+
+	// (POST /v1/public/web-form/submissions)
+	WebFormSubmit(w http.ResponseWriter, r *http.Request)
 
 	// (GET /v1/sla-policies)
 	SlaPoliciesList(w http.ResponseWriter, r *http.Request)
@@ -1155,6 +1365,34 @@ func (siw *ServerInterfaceWrapper) CustomersLookup(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CustomersLookup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WebFormCreateChallenge operation middleware
+func (siw *ServerInterfaceWrapper) WebFormCreateChallenge(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WebFormCreateChallenge(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WebFormSubmit operation middleware
+func (siw *ServerInterfaceWrapper) WebFormSubmit(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WebFormSubmit(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1598,6 +1836,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/customers/{customerId}", wrapper.CustomersGet)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/customers/{customerId}", wrapper.CustomersUpdate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/customers:lookup", wrapper.CustomersLookup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/public/web-form/challenges", wrapper.WebFormCreateChallenge)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/public/web-form/submissions", wrapper.WebFormSubmit)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/sla-policies", wrapper.SlaPoliciesList)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/sla-policies/{priority}", wrapper.SlaPoliciesUpdate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets", wrapper.TicketsList)
@@ -2543,6 +2783,337 @@ type CustomersLookup503ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response CustomersLookup503ApplicationProblemPlusJSONResponse) VisitCustomersLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormCreateChallengeRequestObject struct {
+}
+
+type WebFormCreateChallengeResponseObject interface {
+	VisitWebFormCreateChallengeResponse(w http.ResponseWriter) error
+}
+
+type WebFormCreateChallenge200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormCreateChallenge200JSONResponse struct {
+	Body    WebFormChallenge
+	Headers WebFormCreateChallenge200ResponseHeaders
+}
+
+func (response WebFormCreateChallenge200JSONResponse) VisitWebFormCreateChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormCreateChallenge404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormCreateChallenge404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers WebFormCreateChallenge404ResponseHeaders
+}
+
+func (response WebFormCreateChallenge404ApplicationProblemPlusJSONResponse) VisitWebFormCreateChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormCreateChallenge429ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   int32
+}
+
+type WebFormCreateChallenge429ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskTooManyRequests
+	Headers WebFormCreateChallenge429ResponseHeaders
+}
+
+func (response WebFormCreateChallenge429ApplicationProblemPlusJSONResponse) VisitWebFormCreateChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormCreateChallenge500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormCreateChallenge500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers WebFormCreateChallenge500ResponseHeaders
+}
+
+func (response WebFormCreateChallenge500ApplicationProblemPlusJSONResponse) VisitWebFormCreateChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormCreateChallenge503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type WebFormCreateChallenge503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers WebFormCreateChallenge503ResponseHeaders
+}
+
+func (response WebFormCreateChallenge503ApplicationProblemPlusJSONResponse) VisitWebFormCreateChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormSubmitRequestObject struct {
+	Body *WebFormSubmitJSONRequestBody
+}
+
+type WebFormSubmitResponseObject interface {
+	VisitWebFormSubmitResponse(w http.ResponseWriter) error
+}
+
+type WebFormSubmit202ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormSubmit202Response struct {
+	Headers WebFormSubmit202ResponseHeaders
+}
+
+func (response WebFormSubmit202Response) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(202)
+	return nil
+}
+
+type WebFormSubmit404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormSubmit404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers WebFormSubmit404ResponseHeaders
+}
+
+func (response WebFormSubmit404ApplicationProblemPlusJSONResponse) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormSubmit413ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormSubmit413ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskContentTooLarge
+	Headers WebFormSubmit413ResponseHeaders
+}
+
+func (response WebFormSubmit413ApplicationProblemPlusJSONResponse) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormSubmit415ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormSubmit415ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnsupportedMediaType
+	Headers WebFormSubmit415ResponseHeaders
+}
+
+func (response WebFormSubmit415ApplicationProblemPlusJSONResponse) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormSubmit422ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormSubmit422ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnprocessableContent
+	Headers WebFormSubmit422ResponseHeaders
+}
+
+func (response WebFormSubmit422ApplicationProblemPlusJSONResponse) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormSubmit429ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   int32
+}
+
+type WebFormSubmit429ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskTooManyRequests
+	Headers WebFormSubmit429ResponseHeaders
+}
+
+func (response WebFormSubmit429ApplicationProblemPlusJSONResponse) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormSubmit500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type WebFormSubmit500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers WebFormSubmit500ResponseHeaders
+}
+
+func (response WebFormSubmit500ApplicationProblemPlusJSONResponse) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WebFormSubmit503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type WebFormSubmit503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers WebFormSubmit503ResponseHeaders
+}
+
+func (response WebFormSubmit503ApplicationProblemPlusJSONResponse) VisitWebFormSubmitResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -4125,6 +4696,12 @@ type StrictServerInterface interface {
 	// (POST /v1/customers:lookup)
 	CustomersLookup(ctx context.Context, request CustomersLookupRequestObject) (CustomersLookupResponseObject, error)
 
+	// (POST /v1/public/web-form/challenges)
+	WebFormCreateChallenge(ctx context.Context, request WebFormCreateChallengeRequestObject) (WebFormCreateChallengeResponseObject, error)
+
+	// (POST /v1/public/web-form/submissions)
+	WebFormSubmit(ctx context.Context, request WebFormSubmitRequestObject) (WebFormSubmitResponseObject, error)
+
 	// (GET /v1/sla-policies)
 	SlaPoliciesList(ctx context.Context, request SlaPoliciesListRequestObject) (SlaPoliciesListResponseObject, error)
 
@@ -4329,6 +4906,61 @@ func (sh *strictHandler) CustomersLookup(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CustomersLookupResponseObject); ok {
 		if err := validResponse.VisitCustomersLookupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// WebFormCreateChallenge operation middleware
+func (sh *strictHandler) WebFormCreateChallenge(w http.ResponseWriter, r *http.Request) {
+	var request WebFormCreateChallengeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.WebFormCreateChallenge(ctx, request.(WebFormCreateChallengeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WebFormCreateChallenge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WebFormCreateChallengeResponseObject); ok {
+		if err := validResponse.VisitWebFormCreateChallengeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// WebFormSubmit operation middleware
+func (sh *strictHandler) WebFormSubmit(w http.ResponseWriter, r *http.Request) {
+	var request WebFormSubmitRequestObject
+
+	var body WebFormSubmitJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.WebFormSubmit(ctx, request.(WebFormSubmitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WebFormSubmit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WebFormSubmitResponseObject); ok {
+		if err := validResponse.VisitWebFormSubmitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -322,9 +322,13 @@
               {
                 "const": "email",
                 "type": "string"
+              },
+              {
+                "const": "web",
+                "type": "string"
               }
             ],
-            "description": "Channel of the event `helpdesk.message.received`."
+            "description": "Channel of the event `helpdesk.message.received`.\nThe helpdesk sends `web` only after it registers the registration file of the release that adds `web`.\nA later release can add a value with a new registration file. A consumer must not refuse an event because of an unknown channel."
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",

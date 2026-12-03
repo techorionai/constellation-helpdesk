@@ -917,6 +917,353 @@ paths:
               $ref: '#/components/schemas/CustomerLookup'
       x-required-scopes:
         - helpdesk:customer:read
+  /v1/public/web-form/challenges:
+    post:
+      operationId: WebForm_createChallenge
+      description: |-
+        Make a new proof-of-work challenge for the web form. The format is the ALTCHA format.
+        The operation has no platform token. Each call gives a new challenge. The salt has the expiry time of the challenge.
+        The helpdesk sends the algorithm `SHA-256` in this release. A client must accept an unknown algorithm, and shows an error if it cannot compute it.
+        The service can answer a CORS preflight request. It answers only for the origins that the operator allows, and with no credentials.
+        Error code of `NotFound`: `web_form_disabled`. Error code of `TooManyRequests`: `rate_limited`, with `Retry-After`.
+        The limit of the 429 is for each client IP address. The client IP address is the connection peer address.
+        The service uses a forwarded header, for example `X-Forwarded-For`, only from proxies that the operator configures.
+        Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+        Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+      parameters: []
+      responses:
+        '200':
+          description: A web form challenge response with the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFormChallenge'
+        '404':
+          description: The resource does not exist. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskNotFound'
+        '429':
+          description: The client sent too many requests. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: true
+              description: Seconds to wait before the next request.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskTooManyRequests'
+        '500':
+          description: The service has an internal error. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskInternalServerError'
+        '503':
+          description: The service is not available. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: false
+              description: Seconds to wait before the next request. Optional.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskServiceUnavailable'
+      security:
+        - {}
+      x-public-operation: true
+  /v1/public/web-form/submissions:
+    post:
+      operationId: WebForm_submit
+      description: |-
+        Send a request from the public web form. The service makes a ticket with the channel `web`.
+        The operation has no platform token. The response is 202 with no body. It has no ticket number.
+        The service does the checks in this order: (1) The web form is on, else 404 `web_form_disabled`.
+        (2) The body size, a maximum of 64 KiB, else 413 `content_too_large`. (3) The rate limit for each client IP address, else 429 `rate_limited`.
+        The client IP address is the connection peer address. The service uses a forwarded header, for example `X-Forwarded-For`, only from proxies that the operator configures.
+        (4) The media type `application/json`, else 415. (5) The decode and the schema, else 422 `validation_failed`.
+        (6) The proof, else 422 `invalid_proof`. This also applies to an expired challenge and to a challenge of an earlier request. The problem does not say which.
+        (7) The hidden field `website`. A value gives 202 with no ticket, no audit entry, and no event. The response is the same as for a valid request.
+        (8) The limits for each email address and for all web tickets, else 429 `rate_limited`. Then the service makes the ticket.
+        The email address is not verified. A person can type any address. The message has the kind `customer_web` and `senderVerified` `false`. A client must show a warning.
+        A reply email to a `web` ticket does not copy the submitted `subject`. The service uses a fixed subject. The agent client shows a warning that the address is not verified.
+        A new ticket writes the events `helpdesk.customer.created` (only for a new customer), `helpdesk.ticket.created`, and `helpdesk.message.received` (`channel` `web`, `ticketCreated` `true`). The event actor is the service actor.
+        It writes the audit entries `helpdesk:customer:create` (only for a new customer) and `helpdesk:ticket:create`. The audit actor is `system`. The details are `channel` `web` and `messageId`.
+        The service can answer a CORS preflight request. It answers only for the origins that the operator allows, and with no credentials.
+        A 429 has `Retry-After`. The problem does not give the limit or the key.
+        Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+        Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+      parameters: []
+      responses:
+        '202':
+          description: A web form submission was accepted. The response has no body and has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+        '404':
+          description: The resource does not exist. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskNotFound'
+        '413':
+          description: The request body is too large. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskContentTooLarge'
+        '415':
+          description: The media type of the request is not supported. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskUnsupportedMediaType'
+        '422':
+          description: The request is well formed, but the service cannot process its content. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskUnprocessableContent'
+        '429':
+          description: The client sent too many requests. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: true
+              description: Seconds to wait before the next request.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskTooManyRequests'
+        '500':
+          description: The service has an internal error. The response has the no-store headers.
+          headers:
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskInternalServerError'
+        '503':
+          description: The service is not available. The response has the no-store headers.
+          headers:
+            Retry-After:
+              required: false
+              description: Seconds to wait before the next request. Optional.
+              schema:
+                type: integer
+                format: int32
+                minimum: 0
+            Cache-Control:
+              required: true
+              description: Cache rule.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Pragma:
+              required: true
+              description: Cache rule for old HTTP/1.0 caches.
+              schema:
+                type: string
+                enum:
+                  - no-cache
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HelpdeskServiceUnavailable'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebFormSubmission'
+      security:
+        - {}
+      x-public-operation: true
   /v1/sla-policies:
     get:
       operationId: SlaPolicies_list
@@ -2180,6 +2527,8 @@ paths:
         A ticket with the status `closed` gives 409 `ticket_closed`.
         Error code of `NotFound`: `ticket_not_found`. Error code of `UnprocessableContent`: `validation_failed` or `idempotency_key_reused`.
         The audit action is `helpdesk:ticket:reply`.
+        A reply email to a ticket with the channel `web` does not copy the subject that the customer submitted. The service uses a fixed subject.
+        The email address of a `web` ticket is not verified. The agent client must show a warning that the address is not verified.
         Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
         The 429 response has `Retry-After`.
         Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
@@ -2934,6 +3283,48 @@ components:
             $ref: '#/components/schemas/FieldError'
           description: Field errors. Only for validation errors.
       description: The request conflicts with the state of the resource. The response has the no-store headers.
+    HelpdeskContentTooLarge:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: Short summary of the problem. It contains no internal data.
+        status:
+          type: integer
+          format: int32
+          description: HTTP status code.
+        detail:
+          type: string
+          description: Explanation of this occurrence of the problem. It contains no internal data.
+        instance:
+          type: string
+          description: URI reference of this occurrence. It contains no personal data and no secret.
+        code:
+          type: string
+          maxLength: 64
+          description: Stable code that a machine can read, for example `ticket_not_found`.
+        requestId:
+          type: string
+          description: ID of the request. An operator uses it to find the error in the logs.
+        traceId:
+          type: string
+          description: ID of the trace. An operator uses it to find the error in the traces.
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+          description: Field errors. Only for validation errors.
+      description: The request body is too large. The response has the no-store headers.
     HelpdeskForbidden:
       type: object
       required:
@@ -3275,11 +3666,57 @@ components:
             $ref: '#/components/schemas/FieldError'
           description: Field errors. Only for validation errors.
       description: The request is well formed, but the service cannot process its content. The response has the no-store headers.
+    HelpdeskUnsupportedMediaType:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: Short summary of the problem. It contains no internal data.
+        status:
+          type: integer
+          format: int32
+          description: HTTP status code.
+        detail:
+          type: string
+          description: Explanation of this occurrence of the problem. It contains no internal data.
+        instance:
+          type: string
+          description: URI reference of this occurrence. It contains no personal data and no secret.
+        code:
+          type: string
+          maxLength: 64
+          description: Stable code that a machine can read, for example `ticket_not_found`.
+        requestId:
+          type: string
+          description: ID of the request. An operator uses it to find the error in the logs.
+        traceId:
+          type: string
+          description: ID of the trace. An operator uses it to find the error in the traces.
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+          description: Field errors. Only for validation errors.
+      description: The media type of the request is not supported. The response has the no-store headers.
     MessageReceivedChannel:
       type: string
       enum:
         - email
-      description: Channel of the event `helpdesk.message.received`.
+        - web
+      description: |-
+        Channel of the event `helpdesk.message.received`.
+        The helpdesk sends `web` only after it registers the registration file of the release that adds `web`.
+        A later release can add a value with a new registration file. A consumer must not refuse an event because of an unknown channel.
     MessageReceivedData:
       type: object
       required:
@@ -3899,6 +4336,7 @@ components:
       enum:
         - api
         - email
+        - web
       description: |-
         Channel through which the helpdesk got a ticket.
         A client must accept an unknown value. A later release can add a value as a MINOR change.
@@ -4064,12 +4502,12 @@ components:
         customerId:
           allOf:
             - $ref: '#/components/schemas/ResourceId'
-          description: ID of the customer. Only for the kind `customer_email`.
+          description: ID of the customer. Only for the kinds `customer_email` and `customer_web`.
         senderVerified:
           type: boolean
           description: |-
-            True if the email checks of the helpdesk verified the sender. Only for the kind `customer_email`.
-            For the kind `customer_email`, the service always sends `senderVerified`. A client must show a warning unless the value is `true`.
+            True if the email checks of the helpdesk verified the sender. Only for the kinds `customer_email` and `customer_web`.
+            For these kinds, the service always sends `senderVerified`. For the kind `customer_web`, the value is always `false`. A client must show a warning unless the value is `true`.
         authorId:
           type: string
           minLength: 1
@@ -4092,7 +4530,7 @@ components:
           minLength: 1
           maxLength: 262144
           description: |-
-            Text of the message. It is content from an unknown sender for the kind `customer_email`.
+            Text of the message. It is content from an unknown sender for the kinds `customer_email` and `customer_web`.
             If an inbound email has no text body, for example an email with only attachments, the service sets `text` to `(no text)`.
         textTruncated:
           type: boolean
@@ -4116,7 +4554,8 @@ components:
           format: date-time
           description: Time when the message was created.
       description: |-
-        A message of a ticket: an email from the customer or a reply of an agent.
+        A message of a ticket: a message from the customer by email or by the web form, or a reply of an agent.
+        The email address of a web form message is not verified. A person can type any address.
         The model has no email address and no header value.
     TicketMessageAttachment:
       type: object
@@ -4176,6 +4615,7 @@ components:
       type: string
       enum:
         - customer_email
+        - customer_web
         - agent_reply
       description: |-
         Kind of a ticket message.
@@ -4509,6 +4949,97 @@ components:
           pattern: ^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$
           description: W3C trace context (CloudEvents distributed tracing extension).
       description: The event `helpdesk.ticket.updated`. The `subject` is `tickets/<id>`.
+    WebFormChallenge:
+      type: object
+      required:
+        - algorithm
+        - challenge
+        - maxnumber
+        - salt
+        - signature
+      properties:
+        algorithm:
+          allOf:
+            - $ref: '#/components/schemas/WebFormChallengeAlgorithm'
+          description: Algorithm of the challenge.
+        challenge:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: The hash that the client must find, as 64 lowercase hexadecimal characters.
+        maxnumber:
+          type: integer
+          format: int32
+          minimum: 1000
+          maximum: 10000000
+          description: |-
+            The highest value of `number` that the client tries.
+            The minimum is only for tests. A production deployment must use a much higher value.
+        salt:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The salt of the challenge. It has the expiry time of the challenge.
+        signature:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: The signature of the helpdesk, as 64 lowercase hexadecimal characters.
+      description: |-
+        A proof-of-work challenge in the ALTCHA format. The client finds the integer `number` from 0 to `maxnumber`
+        with `SHA-256(salt + number) = challenge`. The `salt` has the expiry time of the challenge.
+    WebFormChallengeAlgorithm:
+      anyOf:
+        - type: string
+          enum:
+            - SHA-256
+        - type: string
+      description: |-
+        Algorithm of a web form challenge.
+        The helpdesk sends `SHA-256` in this release.
+        A client must accept an unknown value. A client that cannot compute the value cannot solve the challenge and shows an error.
+        A later release can add a value as a MINOR change.
+    WebFormSubmission:
+      type: object
+      required:
+        - name
+        - email
+        - subject
+        - text
+        - proof
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Name of the person.
+        email:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: Email address that the person typed. The helpdesk does not verify it.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Subject of the request.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: Text of the request. It is content from an unknown sender.
+        proof:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: |-
+            The solved challenge. It is the base64 of the JSON object with the fields
+            `algorithm`, `challenge`, `number`, `salt`, and `signature`.
+        website:
+          type: string
+          maxLength: 200
+          description: Hidden field of the form. A person leaves it empty. A bot fills it.
+      description: |-
+        A request from the public web form.
+        The email address is not verified. A person can type any address.
   securitySchemes:
     BearerAuth:
       type: http
