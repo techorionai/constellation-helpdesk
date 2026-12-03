@@ -85,3 +85,30 @@ func TestMessageAuthor(t *testing.T) {
 		t.Fatalf("a reply from before the release has author data: %+v", old)
 	}
 }
+
+// U12 of plan 014: the API map of a customer_web message has customerId,
+// senderVerified false, and an empty list of attachments. It has no
+// deliveryStatus, authorId, authorType, or actId.
+func TestWebFormU12_CustomerWebMessage(t *testing.T) {
+	cid := customer
+	verified := true // The map must not copy a value. A web message is never verified.
+	m := domain.TicketMessage{
+		ID: id, TicketID: id, Kind: domain.KindCustomerWeb, CustomerID: &cid, Body: "text", SenderVerified: &verified, CreatedAt: base,
+	}
+	got, err := apimap.TicketMessage(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != "customer_web" || got.CustomerId == nil || got.CustomerId.String() != customer {
+		t.Fatalf("message = %+v", got)
+	}
+	if got.SenderVerified == nil || *got.SenderVerified {
+		t.Fatalf("senderVerified = %v, want false", got.SenderVerified)
+	}
+	if got.Attachments == nil || len(got.Attachments) != 0 {
+		t.Fatalf("attachments = %v, want an empty list", got.Attachments)
+	}
+	if got.DeliveryStatus != nil || got.AuthorId != nil || got.AuthorType != nil || got.ActId != nil || got.FailureCode != nil {
+		t.Fatalf("a customer_web message has a delivery field: %+v", got)
+	}
+}
