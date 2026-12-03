@@ -251,7 +251,7 @@ var errWebLimited = errors.New("the web form request is over a limit")
 func (w *WebForm) Submit(ctx context.Context, in domain.WebFormInput) error {
 	now := timestamp(w.d.Now)
 	// 6. The proof. A challenge works one time.
-	challenge, left, err := domain.CheckWebFormProof(w.d.Key, w.d.MaxNumber, now, in.Proof)
+	challenge, left, err := domain.CheckWebFormProof(w.d.Key, w.d.MaxNumber, w.d.TTL, now, in.Proof)
 	if err != nil {
 		w.countSubmission(ctx, OutcomeSubmitInvalidProof)
 		return invalidProof()

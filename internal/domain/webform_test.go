@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestWebFormU2_ChallengeAndProof(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{32}\?expires=\d+$`).MatchString(c.Salt) {
 		t.Fatalf("salt = %q", c.Salt)
 	}
-	challenge, left, err := domain.CheckWebFormProof(webKey, 1000, now, proofOf(t, validFields(t, c)))
+	challenge, left, err := domain.CheckWebFormProof(webKey, 1000, 10*time.Minute, now, proofOf(t, validFields(t, c)))
 	if err != nil {
 		t.Fatalf("a valid proof fails: %v", err)
 	}
@@ -71,7 +72,7 @@ func TestWebFormU2_ChallengeAndProof(t *testing.T) {
 	// A client can add a field, for example the time that it took.
 	f := validFields(t, c)
 	f["took"] = 12
-	if _, _, err := domain.CheckWebFormProof(webKey, 1000, now, proofOf(t, f)); err != nil {
+	if _, _, err := domain.CheckWebFormProof(webKey, 1000, 10*time.Minute, now, proofOf(t, f)); err != nil {
 		t.Fatalf("a proof with an extra field fails: %v", err)
 	}
 	if _, err := domain.NewWebFormChallenge([]byte("short"), 1000, now); err == nil {
@@ -90,6 +91,20 @@ func TestWebFormU3_InvalidProofs(t *testing.T) {
 	expired, _ := domain.NewWebFormChallenge(webKey, 1000, now.Add(-time.Second))
 	foreign, _ := domain.NewWebFormChallenge([]byte("fedcba9876543210fedcba9876543210"), 1000, now.Add(time.Hour))
 
+	// R1: the client moves digits of the number to the end of the salt and
+	// keeps the signature. The hash input stays the same. The expiry changes.
+	sc := c
+	for solveChallenge(t, sc) < 10 {
+		sc, _ = domain.NewWebFormChallenge(webKey, 1000, now.Add(10*time.Minute))
+	}
+	ns := strconv.FormatInt(solveChallenge(t, sc), 10)
+	spliced := validFields(t, sc)
+	spliced["salt"] = sc.Salt + ns[:len(ns)-1]
+	last, _ := strconv.ParseInt(ns[len(ns)-1:], 10, 64)
+	spliced["number"] = last
+	// A far expiry that the service signed is also refused.
+	far, _ := domain.NewWebFormChallenge(webKey, 1000, now.Add(24*time.Hour))
+
 	change := func(k string, v any) map[string]any {
 		f := validFields(t, c)
 		f[k] = v
@@ -107,6 +122,8 @@ func TestWebFormU3_InvalidProofs(t *testing.T) {
 		"wrong number":      proofOf(t, change("number", solveChallenge(t, c)+1)),
 		"number over max":   proofOf(t, change("number", 1001)),
 		"negative number":   proofOf(t, change("number", -1)),
+		"spliced salt":      proofOf(t, spliced),
+		"expiry too far":    proofOf(t, validFields(t, far)),
 		"expired salt":      proofOf(t, validFields(t, expired)),
 		"algorithm SHA-1":   proofOf(t, change("algorithm", "SHA-1")),
 		"no number":         proofOf(t, map[string]any{"algorithm": "SHA-256", "challenge": c.Challenge, "salt": c.Salt, "signature": c.Signature}),
@@ -118,7 +135,7 @@ func TestWebFormU3_InvalidProofs(t *testing.T) {
 	}
 	for name, proof := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := domain.CheckWebFormProof(webKey, 1000, now, proof)
+			_, _, err := domain.CheckWebFormProof(webKey, 1000, 10*time.Minute, now, proof)
 			if !errors.Is(err, domain.ErrInvalidProof) {
 				t.Fatalf("error = %v, want ErrInvalidProof", err)
 			}

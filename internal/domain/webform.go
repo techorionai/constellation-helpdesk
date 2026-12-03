@@ -34,6 +34,9 @@ const (
 	// CodeInvalidProof is the code of the 422 Problem of a proof that is not
 	// valid.
 	CodeInvalidProof = "invalid_proof"
+	// WebFormClockSkew is the time that an expiry can be later than now plus the
+	// life of a challenge.
+	WebFormClockSkew = time.Minute
 	// MinChallengeKeyLength is the smallest length of the challenge key in bytes.
 	MinChallengeKeyLength = 32
 )
@@ -70,7 +73,8 @@ var randomReader = rand.Reader
 // NewWebFormChallenge makes a new challenge that is valid until expires. The
 // salt is 16 random bytes in hexadecimal with the expiry time. The number is a
 // random value from 0 to maxNumber. The signature is the HMAC-SHA-256 of the
-// challenge with the key.
+// challenge and the salt with the key. The signature covers the salt, so a
+// client cannot change the expiry time in the salt.
 func NewWebFormChallenge(key []byte, maxNumber int, expires time.Time) (WebFormChallenge, error) {
 	if len(key) < MinChallengeKeyLength {
 		return WebFormChallenge{}, errors.New("make the challenge: the key is too short")
@@ -90,7 +94,7 @@ func NewWebFormChallenge(key []byte, maxNumber int, expires time.Time) (WebFormC
 	challenge := WebFormChallengeHash(salt, n.Int64())
 	return WebFormChallenge{
 		Algorithm: WebFormAlgorithm, Challenge: challenge, MaxNumber: maxNumber, Salt: salt,
-		Signature: signChallenge(key, challenge),
+		Signature: signChallenge(key, challenge, salt),
 	}, nil
 }
 
@@ -101,17 +105,21 @@ func WebFormChallengeHash(salt string, number int64) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func signChallenge(key []byte, challenge string) string {
+// signChallenge signs the challenge and the salt. The challenge is 64
+// hexadecimal characters, and the separator is a line break, so two different
+// pairs never give the same signed text.
+func signChallenge(key []byte, challenge, salt string) string {
 	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(challenge))
+	mac.Write([]byte(challenge + "\n" + salt))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // CheckWebFormProof checks the base64 proof of a request without a store. It
 // returns the challenge, which is the key of the store of used challenges, and
-// the time that is left until the challenge expires. Each failure gives
-// ErrInvalidProof.
-func CheckWebFormProof(key []byte, maxNumber int, now time.Time, proof string) (challenge string, left time.Duration, err error) {
+// the time that is left until the challenge expires. The time that is left is
+// never more than ttl. A challenge with an expiry later than now plus ttl plus
+// WebFormClockSkew is not valid. Each failure gives ErrInvalidProof.
+func CheckWebFormProof(key []byte, maxNumber int, ttl time.Duration, now time.Time, proof string) (challenge string, left time.Duration, err error) {
 	raw, err := base64.StdEncoding.DecodeString(proof)
 	if err != nil {
 		return "", 0, ErrInvalidProof
@@ -125,7 +133,7 @@ func CheckWebFormProof(key []byte, maxNumber int, now time.Time, proof string) (
 	}
 	// The signature check comes first. Only a challenge that the service made
 	// gets the later steps.
-	want := signChallenge(key, p.Challenge)
+	want := signChallenge(key, p.Challenge, p.Salt)
 	if !hmac.Equal([]byte(want), []byte(p.Signature)) {
 		return "", 0, ErrInvalidProof
 	}
@@ -144,8 +152,11 @@ func CheckWebFormProof(key []byte, maxNumber int, now time.Time, proof string) (
 		return "", 0, ErrInvalidProof
 	}
 	left = time.Unix(unix, 0).Sub(now)
-	if left <= 0 {
+	if left <= 0 || left > ttl+WebFormClockSkew {
 		return "", 0, ErrInvalidProof
+	}
+	if left > ttl {
+		left = ttl
 	}
 	return p.Challenge, left, nil
 }
