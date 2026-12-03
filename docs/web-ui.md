@@ -2,7 +2,7 @@
 
 The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.2.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
-The UI has a page for each operation of the current API: the ticket list, the ticket page, the new ticket form, the customer list, the customer page, and the new customer form.
+The UI has a page for each operation of the current API: the ticket list, the ticket page, the new ticket form, the customer list, the customer page, the new customer form, and the SLA policy page.
 
 ## Pages
 
@@ -10,17 +10,18 @@ Each page needs a login. Each action of a page calls one REST operation. Each op
 
 | Route | Page | Operations | MCP tool of each operation |
 | ----- | ---- | ---------- | -------------------------- |
-| `/tickets` | Ticket list with filters | `Tickets_list` | `ToolListTickets` |
+| `/tickets` | Ticket list with filters, the SLA column, and the filter "SLA breached" | `Tickets_list` | `ToolListTickets` |
 | `/tickets/new` | New ticket form | `Tickets_create`, `Customers_list`, `Customers_lookup` | `ToolCreateTicket`, `ToolListCustomers`, `ToolLookupCustomer` |
-| `/tickets/:ticketId` | Ticket page with the change form, the conversation, and the reply form | `Tickets_get`, `Tickets_update`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
+| `/tickets/:ticketId` | Ticket page with the SLA panel, the change form, the conversation with the author type of each reply, and the reply form | `Tickets_get`, `Tickets_update`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
 | `/customers` | Customer list and lookup by email | `Customers_list`, `Customers_lookup` | `ToolListCustomers`, `ToolLookupCustomer` |
 | `/customers/new` | New customer form | `Customers_create` | `ToolCreateCustomer` |
+| `/settings/sla` | SLA policy page | `SlaPolicies_list`, `SlaPolicies_update` | `ToolListSlaPolicies`, `ToolUpdateSlaPolicy` |
 | `/customers/:customerId` | Customer page with the change form and the tickets of the customer | `Customers_get`, `Customers_update`, `Tickets_list` with `customerId` | `ToolGetCustomer`, `ToolUpdateCustomer`, `ToolListTickets` |
 
 The ticket page and the customer page are at the paths of the link templates. See `docs/mcp.md`.
 
 - A route parameter that is not a UUID shows the "Page not found" page and sends no request. The UI also ignores a `customerId` query value that is not a UUID.
-- The ticket list keeps the filters `status`, `priority`, and `customerId` and the page token in the query string. A link and the back button keep them. A change of a filter clears the page token.
+- The ticket list keeps the filters `status`, `priority`, `customerId`, and `slaBreached` and the page token in the query string. A link and the back button keep them. A change of a filter clears the page token.
 - A change form sends only the changed fields. If no field changed, the save button is off. An update cannot remove the description or the phone number, so the form needs the field if the value exists.
 - A change of the status to `closed` asks for a confirmation.
 - The new ticket form finds a customer by exact email, or by a list of the first page of customers.
@@ -39,6 +40,8 @@ The function `problemToForm` maps a Problem of the API to the form.
 | `idempotency_request_in_progress` of a reply | "The reply is in progress. Try again." The form keeps the text and the key. |
 | `idempotency_key_reused` of a reply | The Problem with its title. The form makes a new key. |
 | `empty_update` | The UI sends no empty update. If it comes, the form shows the Problem. |
+| `sla_policy_not_found` of `SlaPolicies_update` | "This SLA policy does not exist." on the row of the policy. |
+| `validation_failed` of `SlaPolicies_update` | The error of the pointer `/firstResponseMinutes` or `/resolutionMinutes` goes to the input of that field. |
 | `insufficient_scope` | "Your role does not permit this action." |
 | `invalid_request` of `Customers_lookup` | Error on the email field of the lookup: "Enter a valid email address." |
 | `ticket_not_found`, `customer_not_found` on a page load | The "Page not found" page. |
@@ -69,6 +72,29 @@ Each reply shows a badge for its delivery state: `pending`, `accepted`, `sent`, 
 | Another code | "The email was not sent." |
 
 The form makes a random `Idempotency-Key` (a UUID) at the first send of a text. It keeps the key until a 202 or a change of the text. A retry after a network error, 429, 500, 503, or 409 `idempotency_request_in_progress` sends the same key and keeps the text. After a 202, the form makes a new key for the next send. After 422 `idempotency_key_reused`, the form makes a new key. The form has no request time-out.
+
+### SLA column, SLA panel, and SLA policies
+
+Only a ticket with an `sla` value shows SLA data. A ticket from before `v0.9.0` has no `sla` and shows no badge and no panel. The times use the clock of the browser and update every 60 seconds. A paused target does not use the clock.
+
+- The ticket list has an SLA badge for each ticket. The rules, in this order: (1) "Breached" (red) if a target has `breached = true`, also if the target is complete or stopped. (2) Else, the running target with the nearest `dueAt`: "Overdue <time>" (red) if `dueAt` is in the past, else "Due in <time>" (yellow if less than 1 hour). (3) Else, if the resolution pauses: "Paused, <time> left" (gray). The time left is `dueAt - pausedAt`. (4) Else no badge.
+- The filter "SLA breached" has the values all (no `slaBreached`), "Breached" (`slaBreached=true`), and "Not breached" (`slaBreached=false`). The value is in the query string. A change clears the page token.
+- The ticket page has the SLA panel with the rows "First response" and "Resolution". The times are absolute, in the time zone of the browser.
+
+| State of a target | Text of the row |
+| ----------------- | --------------- |
+| Running | "Due <dueAt>" and "<time> left", or "Overdue <time>" if `dueAt` is in the past |
+| Paused | "Paused since <pausedAt>" and "<time> left. The due time moves at the end of the pause." |
+| Complete | "Complete at <completedAt>" |
+| Stopped | "Stopped at <stoppedAt>." The first response adds "A person resolved the ticket before the first reply." |
+| Breached and running | "Breached" and "<time> over" |
+| Breached and complete | "Complete at <completedAt>, breached" and "<completedAt - dueAt> over" |
+| Breached and stopped | "Stopped at <stoppedAt>, breached" |
+| No target | "No target" |
+
+- After a priority change, the panel and the badge show the `sla` of the `Tickets_update` response. A target that goes away shows "No target". A new target shows its due time. A target that breaches at once shows "Breached".
+- A reply of the kind `agent_reply` shows a badge of its `authorType`: "Agent" (`agent`), "Person" (`user`), "Service" (`service`), or "Workflow" (`workflow`). A reply with `actId` shows "Agent for a person". An unknown value or no value shows no badge.
+- The page `/settings/sla` lists the 4 policies. Each priority has 2 inputs in minutes and a "Save" button. An empty input means no target. The form accepts 1 to 525600 and shows each value also in hours and days. "Save" is off while the row has no change. The row shows the values of the response after a save. A user without `helpdesk:sla_policy:write` gets "Your role does not permit this action." The navigation has the link "SLA policies".
 
 ### Write actions and scopes
 
@@ -159,7 +185,7 @@ The match of a redirect URI is exact. The value of `HELPDESK_PUBLIC_BASE_URL` gi
 
 The user goes to the hosted login of identity with a full-page redirect, and comes back to `/auth/callback`. The kit keeps the tokens in the memory of the tab. See `docs/login.md` of `constellation-ui-kit`.
 
-The UI requests the 5 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, and `helpdesk:ticket:reply`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`, and the kit shows the error.
+The UI requests the 6 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, and `helpdesk:sla_policy:write`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. Only an `admin` gets the key `helpdesk:sla_policy:write`. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`, and the kit shows the error.
 
 The API checks the scopes on each request. The UI does not read the claims of the access token. Thus a user with read permissions can see each write action. When the user uses it, the API gives 403 and the UI shows "Your role does not permit this action."
 

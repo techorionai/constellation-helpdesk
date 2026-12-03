@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
 import type { components } from '../api/schema';
+import { AuthorTypeBadge } from './AuthorTypeBadge';
 import { formatTime } from './messages';
 
 export type TicketMessage = components['schemas']['TicketMessage'];
@@ -64,6 +65,9 @@ export function MessageItem({ message }: { message: TicketMessage }) {
           <Text size="sm" c="dimmed">
             {formatTime(message.createdAt)}
           </Text>
+          {message.kind === 'agent_reply' ? (
+            <AuthorTypeBadge authorType={message.authorType} actId={message.actId} />
+          ) : null}
           {message.deliveryStatus !== undefined ? (
             <Badge
               variant="light"

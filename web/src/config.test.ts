@@ -27,14 +27,15 @@ describe('loadConfig', () => {
 });
 
 describe('SCOPES', () => {
-  // R-U14
-  it('R-U14 has the 5 permission keys', () => {
+  // U11
+  it('U11 has the 6 permission keys', () => {
     expect(SCOPES).toEqual([
       'helpdesk:ticket:read',
       'helpdesk:ticket:write',
       'helpdesk:customer:read',
       'helpdesk:customer:write',
       'helpdesk:ticket:reply',
+      'helpdesk:sla_policy:write',
     ]);
   });
 });

@@ -5,6 +5,7 @@ export const EMAIL_TAKEN_TEXT = 'Another customer has this email address.';
 export const CUSTOMER_UNKNOWN_TEXT = 'This customer does not exist.';
 export const TICKET_CLOSED_TEXT = 'This ticket is closed.';
 export const REPLY_IN_PROGRESS_TEXT = 'The reply is in progress. Try again.';
+export const SLA_POLICY_UNKNOWN_TEXT = 'This SLA policy does not exist.';
 export const LOOKUP_EMAIL_TEXT = 'Enter a valid email address.';
 
 /** The errors of a form. `fields` has the text for each field. */
@@ -46,6 +47,9 @@ export function problemToForm(problem: Problem, options: ProblemToFormOptions): 
       return result;
     case 'customer_unknown':
       result.fields['customerId'] = CUSTOMER_UNKNOWN_TEXT;
+      return result;
+    case 'sla_policy_not_found':
+      result.text = SLA_POLICY_UNKNOWN_TEXT;
       return result;
     case 'ticket_closed':
       result.text = TICKET_CLOSED_TEXT;

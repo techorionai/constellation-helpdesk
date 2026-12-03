@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   axeCheck,
@@ -97,5 +97,44 @@ describe('TicketListPage', () => {
     setup('/tickets');
     await screen.findByText('Subject 1');
     expect(await axeCheck()).toHaveNoViolations();
+  });
+});
+
+describe('TicketListPage SLA', () => {
+  // U5
+  it('U5 sends no slaBreached for "all", and true or false for the other values', async () => {
+    const requests = setup('/tickets?pageToken=tok-2');
+    expect(await screen.findByText('Subject 3')).toBeInTheDocument();
+    expect(requests[0]?.url.searchParams.has('slaBreached')).toBe(false);
+    await userEvent.click(screen.getByRole('combobox', { name: 'SLA breached' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Breached', hidden: true }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('slaBreached=true'));
+    expect(screen.getByTestId('where')).not.toHaveTextContent('pageToken');
+    await waitFor(() => expect(requests.at(-1)?.url.searchParams.get('slaBreached')).toBe('true'));
+    expect(requests.at(-1)?.url.searchParams.has('pageToken')).toBe(false);
+    await userEvent.click(screen.getByRole('combobox', { name: 'SLA breached' }));
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Not breached', hidden: true }),
+    );
+    await waitFor(() => expect(requests.at(-1)?.url.searchParams.get('slaBreached')).toBe('false'));
+    expect(screen.getByTestId('where')).toHaveTextContent('slaBreached=false');
+  });
+
+  it('reads the filter from the URL and shows the SLA badge', async () => {
+    const requests = setup('/tickets?slaBreached=true', () =>
+      jsonResponse({
+        items: [
+          ticketOf(1, {
+            sla: {
+              firstResponse: { dueAt: '2026-11-01T10:00:00Z', breached: true, paused: false },
+            },
+          }),
+        ],
+      }),
+    );
+    expect(await screen.findByText('Subject 1')).toBeInTheDocument();
+    expect(requests[0]?.url.searchParams.get('slaBreached')).toBe('true');
+    expect(screen.getByRole('combobox', { name: 'SLA breached' })).toHaveValue('Breached');
+    expect(within(screen.getByRole('table')).getByText('Breached')).toBeInTheDocument();
   });
 });

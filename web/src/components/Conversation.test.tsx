@@ -33,6 +33,15 @@ describe('MessageItem', () => {
     expect(block).toHaveStyle({ whiteSpace: 'pre-wrap' });
   });
 
+  // U7
+  it('U7 shows the author type badge on an agent reply, not on a customer email', () => {
+    const { unmount } = show({ kind: 'agent_reply', authorType: 'agent' });
+    expect(screen.getByText('Agent')).toBeInTheDocument();
+    unmount();
+    show({ kind: 'customer_email', authorType: 'agent' });
+    expect(screen.queryByText('Agent')).toBeNull();
+  });
+
   // R-U3
   it('R-U3 makes no link from a URL in the text', () => {
     const { container } = show({ text: 'See https://evil.test now' });
