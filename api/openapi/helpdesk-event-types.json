@@ -406,6 +406,159 @@
       },
       "description": "An agent made a reply on a ticket.",
       "type": "helpdesk.reply.created"
+    },
+    {
+      "dataSchema": {
+        "$defs": {
+          "EventResourceId": {
+            "description": "A UUID in lowercase text form. The pattern is RE2 syntax.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "SlaTargetName": {
+            "anyOf": [
+              {
+                "const": "first_response",
+                "type": "string"
+              },
+              {
+                "const": "resolution",
+                "type": "string"
+              }
+            ],
+            "description": "Name of an SLA target."
+          },
+          "TicketPriority": {
+            "anyOf": [
+              {
+                "const": "low",
+                "type": "string"
+              },
+              {
+                "const": "normal",
+                "type": "string"
+              },
+              {
+                "const": "high",
+                "type": "string"
+              },
+              {
+                "const": "urgent",
+                "type": "string"
+              }
+            ],
+            "description": "Priority of a ticket."
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Data of the event `helpdesk.sla.breached`. It has no free text.",
+        "properties": {
+          "dueAt": {
+            "description": "Time when the target was due.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "number": {
+            "description": "Number of the ticket.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "priority": {
+            "$ref": "#/$defs/TicketPriority",
+            "description": "Priority of the ticket."
+          },
+          "target": {
+            "$ref": "#/$defs/SlaTargetName",
+            "description": "The target that breached."
+          },
+          "ticketId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the ticket."
+          }
+        },
+        "required": [
+          "ticketId",
+          "number",
+          "target",
+          "priority",
+          "dueAt"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "not": {}
+        }
+      },
+      "description": "An SLA target of a ticket breached.",
+      "type": "helpdesk.sla.breached"
+    },
+    {
+      "dataSchema": {
+        "$defs": {
+          "SlaPolicyChangedField": {
+            "anyOf": [
+              {
+                "const": "first_response_minutes",
+                "type": "string"
+              },
+              {
+                "const": "resolution_minutes",
+                "type": "string"
+              }
+            ],
+            "description": "Fields of an SLA policy that the event `helpdesk.sla_policy.updated` can name."
+          },
+          "TicketPriority": {
+            "anyOf": [
+              {
+                "const": "low",
+                "type": "string"
+              },
+              {
+                "const": "normal",
+                "type": "string"
+              },
+              {
+                "const": "high",
+                "type": "string"
+              },
+              {
+                "const": "urgent",
+                "type": "string"
+              }
+            ],
+            "description": "Priority of a ticket."
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Data of the event `helpdesk.sla_policy.updated`. It names the changed fields. It does not give their values.",
+        "properties": {
+          "changedFields": {
+            "description": "Names of the fields that changed.",
+            "items": {
+              "$ref": "#/$defs/SlaPolicyChangedField"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "priority": {
+            "$ref": "#/$defs/TicketPriority",
+            "description": "Priority of the policy."
+          }
+        },
+        "required": [
+          "priority",
+          "changedFields"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "not": {}
+        }
+      },
+      "description": "The SLA policy of a priority changed.",
+      "type": "helpdesk.sla_policy.updated"
     }
   ],
   "source": "/helpdesk"
