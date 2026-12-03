@@ -15,8 +15,8 @@ Each page needs a login. Each action of a page calls one REST operation. Each op
 | `/tickets/:ticketId` | Ticket page with the SLA panel, the change form, the conversation with the author type of each reply, and the reply form | `Tickets_get`, `Tickets_update`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
 | `/customers` | Customer list and lookup by email | `Customers_list`, `Customers_lookup` | `ToolListCustomers`, `ToolLookupCustomer` |
 | `/customers/new` | New customer form | `Customers_create` | `ToolCreateCustomer` |
-| `/settings/sla` | SLA policy page | `SlaPolicies_list`, `SlaPolicies_update` | `ToolListSlaPolicies`, `ToolUpdateSlaPolicy` |
 | `/customers/:customerId` | Customer page with the change form and the tickets of the customer | `Customers_get`, `Customers_update`, `Tickets_list` with `customerId` | `ToolGetCustomer`, `ToolUpdateCustomer`, `ToolListTickets` |
+| `/settings/sla` | SLA policy page | `SlaPolicies_list`, `SlaPolicies_update` | `ToolListSlaPolicies`, `ToolUpdateSlaPolicy` |
 
 The ticket page and the customer page are at the paths of the link templates. See `docs/mcp.md`.
 

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button, Group, Paper, Stack, TextInput, Title } from '@mantine/core';
+import { Button, Group, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
 import { LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
 import { settle, type Api } from '../api/client';
 import { problemToForm, type FormErrors } from '../api/problemToForm';
@@ -146,9 +146,7 @@ function PolicyRow({
               Save
             </Button>
           </Group>
-          <span style={{ fontSize: 'var(--mantine-font-size-xs)' }}>
-            Changed: {formatTime(policy.updatedAt)}
-          </span>
+          <Text size="xs">Changed: {formatTime(policy.updatedAt)}</Text>
         </Stack>
       </form>
     </Paper>
