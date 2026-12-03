@@ -153,6 +153,7 @@ func TestMCP_I1_ListTools(t *testing.T) {
 		"create_customer": customerWrite, "update_customer": customerWrite,
 		"list_tickets": ticketRead, "get_ticket": ticketRead, "create_ticket": ticketWrite, "update_ticket": ticketWrite,
 		"list_ticket_messages": ticketRead, "reply_to_ticket": ticketReply,
+		"list_sla_policies": ticketRead, "update_sla_policy": slaPolicyWrite,
 	}
 	if len(list.Tools) != len(want) {
 		t.Fatalf("tools = %d, want %d", len(list.Tools), len(want))

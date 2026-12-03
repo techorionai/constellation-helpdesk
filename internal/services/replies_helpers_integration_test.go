@@ -36,6 +36,8 @@ type message struct {
 	CustomerID     *string   `json:"customerId"`
 	SenderVerified *bool     `json:"senderVerified"`
 	AuthorID       *string   `json:"authorId"`
+	AuthorType     *string   `json:"authorType"`
+	ActID          *string   `json:"actId"`
 	Text           string    `json:"text"`
 	TextTruncated  bool      `json:"textTruncated"`
 	Attachments    []any     `json:"attachments"`

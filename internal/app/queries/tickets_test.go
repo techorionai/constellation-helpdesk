@@ -125,3 +125,37 @@ func TestGetTicket(t *testing.T) {
 	_, err = down.Execute(context.Background(), queries.GetTicket{ID: want.ID})
 	wantProblem(t, err, http.StatusServiceUnavailable, "unavailable")
 }
+
+// I9 (unit part): the filter slaBreached goes to the store, and the page token
+// has the filter. A token of another filter value is not valid.
+func TestListTicketsSlaBreached(t *testing.T) {
+	yes, no := true, false
+	var seen []*bool
+	repo := &mock.Tickets{ListFunc: func(_ context.Context, f tickets.Filter, _ *tickets.Cursor, limit int) ([]domain.Ticket, error) {
+		seen = append(seen, f.SlaBreached)
+		out := make([]domain.Ticket, 0, limit)
+		for i := range limit {
+			out = append(out, domain.Ticket{ID: fmt.Sprintf("0192f2c4-7b1e-7c3a-9d4e-5a6b7c8d9e%02d", i), CreatedAt: time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Minute)})
+		}
+		return out, nil
+	}}
+	h := queries.NewListTickets(repo)
+	size := 1
+	page, err := h.Execute(context.Background(), queries.ListTickets{PageSize: &size, SlaBreached: &no})
+	if err != nil || page.NextPageToken == "" {
+		t.Fatalf("page = %+v, error = %v", page, err)
+	}
+	if len(seen) != 1 || seen[0] == nil || *seen[0] {
+		t.Fatalf("filter = %v", seen)
+	}
+	for _, f := range []*bool{&yes, nil} {
+		_, err := h.Execute(context.Background(), queries.ListTickets{PageSize: &size, SlaBreached: f, PageToken: page.NextPageToken})
+		pe, ok := apperrors.AsProblem(err)
+		if !ok || pe.Code != "invalid_page_token" {
+			t.Fatalf("error = %v", err)
+		}
+	}
+	if _, err := h.Execute(context.Background(), queries.ListTickets{PageSize: &size, SlaBreached: &no, PageToken: page.NextPageToken}); err != nil {
+		t.Fatalf("the same filter: %v", err)
+	}
+}
