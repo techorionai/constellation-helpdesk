@@ -14,6 +14,7 @@ This version has the customer operations: create, change, get, list, and lookup 
 - [MCP server](docs/mcp.md)
 - [Events and audit](docs/events-and-audit.md)
 - [Inbound email](docs/inbound-email.md)
+- [Web form](docs/web-form.md)
 - [Retention](docs/retention.md)
 - [Web UI](docs/web-ui.md)
 - [Development](docs/development.md)

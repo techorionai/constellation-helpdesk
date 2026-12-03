@@ -48,7 +48,7 @@ A customer has `id` (UUIDv7), `name`, `email`, `phone` (optional), `createdAt`, 
 | `Tickets_get` | `GET /v1/tickets/{ticketId}` | `helpdesk:ticket:read` | 200 with the ticket. |
 | `Tickets_list` | `GET /v1/tickets` | `helpdesk:ticket:read` | 200 with a page. |
 
-A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `status`, `priority`, `channel`, `customerId`, `sla` (optional), `createdAt`, and `updatedAt`. `sla` has the state of the SLA timers. See `sla.md`. The `channel` is `api` or `email`. A ticket that the API creates has the channel `api`. The inbound email path makes tickets with the channel `email`.
+A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `status`, `priority`, `channel`, `customerId`, `sla` (optional), `createdAt`, and `updatedAt`. `sla` has the state of the SLA timers. See `sla.md`. The `channel` is `api`, `email`, or `web`. A ticket that the API creates has the channel `api`. The inbound email path makes tickets with the channel `email`. The web form makes tickets with the channel `web`.
 
 - `subject` has 1 to 200 characters and at least one character that is not a space. `description` has 1 to 10000 characters. A control character in the subject is not valid. The description can have line breaks and tabs. A field that is not valid gives 422 `validation_failed` with a JSON Pointer for each field. The error has no value of the request.
 - The status is `open`, `pending`, `resolved`, or `closed`. The priority is `low`, `normal`, `high`, or `urgent`. A new ticket has the status `open`. The default priority is `normal`. Each status can change to each other status.
@@ -64,7 +64,7 @@ A ticket has `id` (UUIDv7), `number`, `subject`, `description` (optional), `stat
 | `TicketMessages_list` | `GET /v1/tickets/{ticketId}/messages` | `helpdesk:ticket:read` | 200 with a page. |
 | `TicketMessages_reply` | `POST /v1/tickets/{ticketId}/replies` | `helpdesk:ticket:reply` | 202 with the new message. |
 
-A message has `id`, `ticketId`, `kind` (`customer_email` or `agent_reply`), `text`, `textTruncated`, `attachments`, and `createdAt`. The model has no email address and no header value. A message of the kind `customer_email` also has `customerId` and `senderVerified`. The service always sends `senderVerified` for this kind. A client shows a warning unless the value is `true`. The `text` of an email with no text body is `(no text)`. The `text` of a customer message is content from an unknown sender. A message of the kind `agent_reply` has `authorId` (the `sub` of the principal), `authorType` (`user`, `agent`, `service`, or `workflow`), `actId` (the `sub` of the agent that acted for the user), `deliveryStatus`, and `failureCode` (only for the status `failed`).
+A message has `id`, `ticketId`, `kind` (`customer_email`, `customer_web`, or `agent_reply`), `text`, `textTruncated`, `attachments`, and `createdAt`. The model has no email address and no header value. A message of the kind `customer_email` also has `customerId` and `senderVerified`. A message of the kind `customer_web` has `customerId` and `senderVerified` with the value `false`, because the service does not verify the address of a web form. It has no delivery field and no author. The service always sends `senderVerified` for this kind. A client shows a warning unless the value is `true`. The `text` of an email with no text body is `(no text)`. The `text` of a customer message is content from an unknown sender. A message of the kind `agent_reply` has `authorId` (the `sub` of the principal), `authorType` (`user`, `agent`, `service`, or `workflow`), `actId` (the `sub` of the agent that acted for the user), `deliveryStatus`, and `failureCode` (only for the status `failed`).
 
 - The list order is `createdAt` ascending, then `id` ascending. `pageSize` is 1 to 50 (default 20), because each text can have 262144 characters. A page token has the operation and the ticket ID. A token of another operation or of another ticket gives 400 `invalid_page_token`. An unknown ticket gives 404 `ticket_not_found`.
 - A reply has the text `text` with 1 to 65536 characters. A control character is not valid, but line breaks and tabs are valid. A text that is not valid gives 422 `validation_failed`. A reply to a ticket with the status `closed` gives 409 `ticket_closed`. A reply does not change the status of the ticket.
@@ -82,6 +82,17 @@ A message has `id`, `ticketId`, `kind` (`customer_email` or `agent_reply`), `tex
 | `SlaPolicies_update` | `PUT /v1/sla-policies/{priority}` | `helpdesk:sla_policy:write` | 200 with the policy. |
 
 A policy has `priority`, `firstResponseMinutes` (optional), `resolutionMinutes` (optional), and `updatedAt`. A target is 1 to 525600 minutes. A target that is not present has no timer. The update replaces the policy: a target that is not in the body has no timer after the change. A priority that is not valid gives 404 `sla_policy_not_found`. A target out of range gives 422 `validation_failed`. An update with no real change gives 200 with the current policy, and it writes no event and no audit entry. A change applies only to new tickets and to later priority changes. See `sla.md`.
+
+## Public operations
+
+The 2 operations of the web form need no token. They are not in the scope table. See `web-form.md`.
+
+| Operation | Route | Result |
+| --------- | ----- | ------ |
+| `WebForm_createChallenge` | `POST /v1/public/web-form/challenges` | 200 with a proof-of-work challenge in the ALTCHA format. |
+| `WebForm_submit` | `POST /v1/public/web-form/submissions` | 202 with no body. The body has no ticket number. |
+
+A reply email to a `web` ticket does not copy the subject of the ticket. It has the fixed subject `Re: Your support request [#<number>]`. The ticket keeps the subject that the customer typed. The agent client shows a warning that the address is not verified.
 
 ## Errors
 

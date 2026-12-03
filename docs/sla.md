@@ -43,6 +43,10 @@ The breach marking and the pause bookkeeping write no audit entry. A breach is a
 
 A reply has `authorType` (`user`, `agent`, `service`, or `workflow`) and `actId`. `authorType` is `agent` if the principal is an agent or if an agent acts for the user. Else it is the type of the principal. `actId` is the `sub` of the agent that acts. A reply from before the release has neither field.
 
+## Web tickets
+
+A ticket that the web form creates gets the timers of the policy `normal` at the create, in the same transaction. `sla_tracked` is `true`, and the due times count from `created_at`. A priority change or a first reply then works as for an API ticket or an email ticket. The metrics of the SLA data have the `channel` value `web` for such a ticket.
+
 ## Metrics
 
 | Metric | Type | Attributes |

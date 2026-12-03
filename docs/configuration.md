@@ -45,6 +45,15 @@ The service reads its settings from environment variables with the prefix `HELPD
 | `HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR` | `200` | `1` to `100000` | Largest number of new tickets of all unverified senders in one hour. A sender is verified only if the DMARC verdict is `pass`. |
 | `HELPDESK_INBOUND__READ_TIMEOUT` | `60s` | `5s` to `5m` | Time limit of one read of an inbound message from the email service. |
 | `HELPDESK_INBOUND__CLAIM_IDLE` | `10m` | `10s` to `1h`, and 2 times `HELPDESK_INBOUND__READ_TIMEOUT` or more | Idle time after which another instance can claim an event that is not acknowledged. It must be longer than the read and the transaction. Else a second instance claims a message that the first instance still processes. |
+| `HELPDESK_WEBFORM__ENABLED` | `false` | `true` or `false` | Turns the public web form on. When it is `false`, both public operations give 404 `web_form_disabled`. See `web-form.md`. |
+| `HELPDESK_WEBFORM__CHALLENGE_KEY` or `HELPDESK_WEBFORM__CHALLENGE_KEY_FILE` | none | 32 bytes or more. Required when the web form is on | The key of the HMAC of the challenges. It is a secret. All instances use the same key. The value is never in a log or in an error text. |
+| `HELPDESK_WEBFORM__CHALLENGE_MAX_NUMBER` | `100000` | `1000` to `10000000` | The highest number that a client tries. 100000 takes about 1 second in a browser. |
+| `HELPDESK_WEBFORM__CHALLENGE_TTL` | `10m` | `1m` to `1h` | The life of a challenge. |
+| `HELPDESK_WEBFORM__CHALLENGE_IP_LIMIT_PER_MINUTE` | `30` | `1` to `10000` | The largest number of challenge requests of one client IP address in one minute. |
+| `HELPDESK_WEBFORM__SUBMIT_IP_LIMIT_PER_HOUR` | `10` | `1` to `10000` | The largest number of submissions of one client IP address in one hour. An IPv6 address counts by its `/64` prefix. |
+| `HELPDESK_WEBFORM__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR` | `5` | `1` to `1000` | The largest number of new `web` tickets for one email address in one hour. |
+| `HELPDESK_WEBFORM__MAX_NEW_TICKETS_PER_HOUR` | `200` | `1` to `100000` | The largest number of new `web` tickets in one hour. |
+| `HELPDESK_WEBFORM__ALLOWED_ORIGINS` | empty | Comma list of origins with a scheme and a host, no path | The origins that CORS allows for the 2 public operations. The hosted page is on the same origin and needs no CORS. |
 | `HELPDESK_AUDIT__REFUSED_LIMIT_PER_MINUTE` | `60` | `1` to `10000` | Largest number of audit entries of the results `invalid` and `denied` that one principal writes in one minute. The limit is in each process. |
 | `HELPDESK_RETENTION__<JOB>__PERIOD`, `__INTERVAL`, `__BATCH_SIZE` | see `retention.md` | Same as `retention.Config` of platform-go | The 5 retention jobs `OUTBOX`, `EVENT_STREAM`, `AUDIT_OUTBOX`, `AUDIT_STREAM`, and `INBOUND_LOG`. The period of `INBOUND_LOG` must be `72h` or more. |
 
