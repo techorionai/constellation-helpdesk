@@ -24,6 +24,7 @@ import type { components } from '../api/schema';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { Conversation } from '../components/Conversation';
 import { FormMessage, LoadError, formatTime } from '../components/messages';
+import { SlaPanel } from '../components/SlaPanel';
 import { ReplyForm } from '../forms/ReplyForm';
 import { checkDescription, checkSubject, compact, isUuid } from '../forms/validate';
 import { NotFound } from './NotFound';
@@ -94,6 +95,7 @@ function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {
         <Text>Created: {formatTime(data.createdAt)}</Text>
         <Text>Changed: {formatTime(data.updatedAt)}</Text>
       </Stack>
+      <SlaPanel sla={data.sla} />
       <TicketForm key={data.updatedAt} api={api} ticket={data} onSaved={ticket.setData} />
       <Stack mt="xl" gap="lg">
         <Conversation api={api} ticketId={data.id} version={version} />

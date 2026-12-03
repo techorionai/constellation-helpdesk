@@ -328,6 +328,8 @@ export async function startStack(helpdeskImage) {
         HELPDESK_EMAIL__URL: 'http://email:8080',
         HELPDESK_EMAIL__ALLOW_INSECURE_HTTP: 'true',
         HELPDESK_EMAIL__FROM: HELPDESK_FROM,
+        // The shortest poll interval that the service accepts (MinSLAPoll is 5s) keeps the wait for an SLA breach short.
+        HELPDESK_SLA__POLL_INTERVAL: '5s',
         HELPDESK_PUBLIC_BASE_URL: `http://localhost:${helpdeskPort}`,
       })
       .withExposedPorts({ container: 8080, host: helpdeskPort }, 9090)

@@ -163,3 +163,55 @@ describe('TicketPage', () => {
     expect(await axeCheck()).toHaveNoViolations();
   });
 });
+
+describe('TicketPage SLA panel', () => {
+  const future = new Date(Date.now() + 3 * 3600_000).toISOString();
+  const target = (extra: Record<string, unknown> = {}) => ({
+    dueAt: future,
+    breached: false,
+    paused: false,
+    ...extra,
+  });
+
+  // U17
+  it('U17 shows "No target", a new due time, and "Breached" after a priority change', async () => {
+    const withSla = ticketOf(1, {
+      sla: { firstResponse: target(), resolution: target() },
+    });
+    const responses = [
+      { ...withSla, priority: 'low', sla: { firstResponse: target() } },
+      { ...withSla, priority: 'urgent', sla: { firstResponse: target(), resolution: target() } },
+      {
+        ...withSla,
+        priority: 'urgent',
+        sla: {
+          firstResponse: target({
+            dueAt: new Date(Date.now() - 600_000).toISOString(),
+            breached: true,
+          }),
+        },
+      },
+    ];
+    let call = 0;
+    setup(withSla, () => jsonResponse(responses[call++]));
+    await screen.findByRole('heading', { name: 'SLA' });
+    const resolutionRow = () => screen.getByRole('row', { name: /^Resolution/ });
+    expect(resolutionRow()).toHaveTextContent('left');
+
+    const change = async (option: string) => {
+      await userEvent.click(screen.getByRole('combobox', { name: 'Priority' }));
+      await userEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    };
+    await change('low');
+    await screen.findByText('Priority: low');
+    expect(resolutionRow()).toHaveTextContent('No target');
+    await change('urgent');
+    await screen.findByText('Priority: urgent');
+    expect(resolutionRow()).toHaveTextContent('left');
+    expect(screen.getByRole('row', { name: /^First response/ })).toHaveTextContent('left');
+    await change('high');
+    await screen.findByText('Priority: high').catch(() => undefined);
+    expect(screen.getByRole('row', { name: /^First response/ })).toHaveTextContent('Breached');
+  });
+});

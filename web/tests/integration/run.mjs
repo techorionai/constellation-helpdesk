@@ -19,6 +19,7 @@ const PASSWORD = 'correct horse battery staple';
 const USERS = [
   { key: 'agent', email: 'agent@example.com', name: 'Alice Agent', role: 'helpdesk:support_agent' },
   { key: 'viewer', email: 'viewer@example.com', name: 'Victor Viewer', role: 'helpdesk:viewer' },
+  { key: 'admin', email: 'admin@example.com', name: 'Adam Admin', role: 'helpdesk:admin' },
   { key: 'nobody', email: 'nobody@example.com', name: 'Nora Nobody', role: null },
 ];
 

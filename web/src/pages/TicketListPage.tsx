@@ -6,6 +6,8 @@ import { useApi } from '../api/useApi';
 import type { components } from '../api/schema';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { LoadError, formatTime } from '../components/messages';
+import { SlaBadge } from '../components/SlaBadge';
+import { useNow } from '../components/useNow';
 import { isUuid } from '../forms/validate';
 
 type Status = components['schemas']['TicketStatus'];
@@ -15,6 +17,12 @@ export const STATUSES: Status[] = ['open', 'pending', 'resolved', 'closed'];
 export const PRIORITIES: Priority[] = ['low', 'normal', 'high', 'urgent'];
 
 const PAGE_SIZE = 50;
+
+/** The values of the filter "SLA breached" (D2). */
+const SLA_FILTERS = [
+  { value: 'breached', label: 'Breached' },
+  { value: 'not_breached', label: 'Not breached' },
+];
 
 /** The ticket list. The filters and the page token are in the query string of the URL. */
 export function TicketListPage({ api }: { api: Api }) {
@@ -26,9 +34,12 @@ export function TicketListPage({ api }: { api: Api }) {
   const priority = PRIORITIES.find((p) => p === rawPriority);
   const customerId = isUuid(rawCustomer) ? rawCustomer : undefined;
   const token = params.get('pageToken') ?? undefined;
+  const rawSla = params.get('slaBreached');
+  const slaBreached = rawSla === 'true' ? true : rawSla === 'false' ? false : undefined;
+  const now = useNow();
 
   const { state } = useApi(
-    JSON.stringify(['tickets', status, priority, customerId, token]),
+    JSON.stringify(['tickets', status, priority, customerId, slaBreached, token]),
     (signal) =>
       settle(
         api.GET('/v1/tickets', {
@@ -38,6 +49,7 @@ export function TicketListPage({ api }: { api: Api }) {
               ...(status ? { status } : {}),
               ...(priority ? { priority } : {}),
               ...(customerId ? { customerId } : {}),
+              ...(slaBreached !== undefined ? { slaBreached } : {}),
               ...(token ? { pageToken: token } : {}),
             },
           },
@@ -74,6 +86,7 @@ export function TicketListPage({ api }: { api: Api }) {
                 <Table.Th>Subject</Table.Th>
                 <Table.Th>Status</Table.Th>
                 <Table.Th>Priority</Table.Th>
+                <Table.Th>SLA</Table.Th>
                 <Table.Th>Channel</Table.Th>
                 <Table.Th>Created</Table.Th>
               </Table.Tr>
@@ -91,6 +104,9 @@ export function TicketListPage({ api }: { api: Api }) {
                     <Badge variant="light">{ticket.status}</Badge>
                   </Table.Td>
                   <Table.Td>{ticket.priority}</Table.Td>
+                  <Table.Td>
+                    <SlaBadge sla={ticket.sla} now={now} />
+                  </Table.Td>
                   <Table.Td>
                     <ChannelBadge channel={ticket.channel} />
                   </Table.Td>
@@ -142,6 +158,16 @@ export function TicketListPage({ api }: { api: Api }) {
           data={PRIORITIES}
           value={priority ?? null}
           onChange={(value) => update('priority', value)}
+          clearable
+        />
+        <Select
+          label="SLA breached"
+          placeholder="All"
+          data={SLA_FILTERS}
+          value={slaBreached === undefined ? null : slaBreached ? 'breached' : 'not_breached'}
+          onChange={(value) =>
+            update('slaBreached', value === null ? null : value === 'breached' ? 'true' : 'false')
+          }
           clearable
         />
         {customerId ? (

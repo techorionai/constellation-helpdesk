@@ -17,6 +17,7 @@ import { NotFound } from './pages/NotFound';
 import { CustomerListPage } from './pages/CustomerListPage';
 import { CustomerPage } from './pages/CustomerPage';
 import { NewCustomerPage } from './pages/NewCustomerPage';
+import { SlaPoliciesPage } from './pages/SlaPoliciesPage';
 import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketListPage } from './pages/TicketListPage';
 import { TicketPage } from './pages/TicketPage';
@@ -24,6 +25,7 @@ import { TicketPage } from './pages/TicketPage';
 const NAV_ITEMS = [
   { label: 'Tickets', path: '/tickets' },
   { label: 'Customers', path: '/customers' },
+  { label: 'SLA policies', path: '/settings/sla' },
 ];
 
 /** The routes of the app. */
@@ -77,6 +79,14 @@ export function AppRoutes({ api }: { api: Api }) {
         element={
           <RequireAuth>
             <CustomerPage api={api} />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/settings/sla"
+        element={
+          <RequireAuth>
+            <SlaPoliciesPage api={api} />
           </RequireAuth>
         }
       />
