@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  AGENT_SCOPES,
   axeCheck,
   fakeApi,
   jsonResponse,
@@ -178,5 +179,39 @@ describe('SlaPoliciesPage', () => {
     expect(saved.getByRole('textbox', { name: 'First response (minutes)' })).toHaveValue('30');
     expect(saved.getByText('30 min')).toBeInTheDocument();
     expect(saved.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+});
+
+describe('SlaPoliciesPage without the write scope', () => {
+  function setupAgent() {
+    const { api, requests } = fakeApi(() => jsonResponse({ items: POLICIES }));
+    renderRoute(
+      <SlaPoliciesPage />,
+      '/settings/sla',
+      '/settings/sla',
+      api,
+      undefined,
+      AGENT_SCOPES,
+    );
+    return requests;
+  }
+
+  // U10
+  it('U10 shows a read-only table with no input and no "Save" to an agent', async () => {
+    setupAgent();
+    const table = await screen.findByRole('table');
+    const urgent = within(table).getByRole('row', { name: /urgent/ });
+    expect(urgent).toHaveTextContent('15 min');
+    expect(urgent).toHaveTextContent('4 h');
+    expect(within(table).getByRole('row', { name: /low/ })).toHaveTextContent('No target');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  // U16
+  it('U16 the read-only table has no axe violation', async () => {
+    setupAgent();
+    await screen.findByRole('table');
+    expect(await axeCheck()).toHaveNoViolations();
   });
 });

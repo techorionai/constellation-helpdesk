@@ -12,6 +12,14 @@ import { renderWithProviders } from '@techorionai/constellation-ui-kit/testing';
 import { axe } from 'vitest-axe';
 import { ApiProvider } from '../api/ApiContext';
 import { createApi, type Api } from '../api/client';
+import { SCOPES } from '../config';
+import { SCOPE } from '../lib/scopes';
+
+// The scopes of the roles of the permission manifest (step 9). Identity grants the requested
+// scopes that the role has.
+export const ADMIN_SCOPES: readonly string[] = SCOPES;
+export const AGENT_SCOPES: readonly string[] = SCOPES.filter((s) => s !== SCOPE.slaPolicyWrite);
+export const VIEWER_SCOPES: readonly string[] = [SCOPE.ticketRead, SCOPE.customerRead];
 
 /** A new query client for each test. A failed query does not retry (guideline section 16.3). */
 export function testQueryClient() {
@@ -35,6 +43,11 @@ export interface RenderAppOptions {
    * test a layout route with an `Outlet`.
    */
   routes?: RouteObject[];
+  /**
+   * The granted scopes of the logged-in user. The kit `renderWithProviders` gives them to `useAuth`
+   * and `ScopeGate`. The default is `ADMIN_SCOPES`.
+   */
+  scopes?: readonly string[];
 }
 
 /**
@@ -57,7 +70,10 @@ export function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
     );
   }
   return {
-    ...renderWithProviders(<RouterProvider router={router} />, { wrapper: Wrapper }),
+    ...renderWithProviders(<RouterProvider router={router} />, {
+      wrapper: Wrapper,
+      auth: { scopes: options.scopes ?? ADMIN_SCOPES },
+    }),
     queryClient,
     router,
   };
@@ -112,6 +128,7 @@ export function renderRoute(
   path: string,
   api?: Api,
   queryClient?: QueryClient,
+  scopes?: readonly string[],
 ) {
   return renderApp(
     <>
@@ -121,7 +138,12 @@ export function renderRoute(
       </Routes>
       <Where />
     </>,
-    { path, ...(api ? { api } : {}), ...(queryClient ? { queryClient } : {}) },
+    {
+      path,
+      ...(api ? { api } : {}),
+      ...(queryClient ? { queryClient } : {}),
+      ...(scopes ? { scopes } : {}),
+    },
   );
 }
 

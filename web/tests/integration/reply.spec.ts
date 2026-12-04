@@ -1,10 +1,10 @@
 // Browser tests of the ticket conversation and the reply form (issue 18, plan 010). The runner
 // (run.mjs) starts the containers, the email service, and Mailpit, and makes the users and data.
+import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   EXTRA,
-  FORBIDDEN_TEXT,
   ORIGIN,
   USERS,
   apiCall,
@@ -14,6 +14,7 @@ import {
   login,
   mailsWithSubject,
   replySubject,
+  userApiCall,
   watch,
 } from './helpers';
 
@@ -47,7 +48,7 @@ async function untilBadge(page: Page, item: Locator, text: string) {
 }
 
 test.describe('ticket conversation and reply form', () => {
-  // R-I1, R-I5, #31 I3
+  // R-I1, R-I5, #31 I3, 32-I7
   test('R-I1 sends a reply as agent and the customer gets the email', async ({ page }) => {
     const problems = watch(page);
     const ticket = EXTRA.replyTickets.reply!;
@@ -64,6 +65,9 @@ test.describe('ticket conversation and reply form', () => {
     await expect(page.getByText('Reply sent')).toBeVisible();
     const item = page.getByRole('listitem').filter({ hasText: token });
     await expect(item).toBeVisible();
+    // 32-I7: the author shows as a user badge with the name of the agent user.
+    await expect(item.getByText('Alice Agent', { exact: true })).toBeVisible();
+    await expect(item.locator('.tabler-icon-user')).toBeVisible();
     expect(navigations).toEqual([]);
     await untilBadge(page, item, 'sent');
     const mails = await mailsWithSubject(replySubject(ticket));
@@ -73,27 +77,41 @@ test.describe('ticket conversation and reply form', () => {
     expect(problems).toEqual([]);
   });
 
-  // R-I2, R-I5
-  test('R-I2 gets the role text for a viewer and sends no email', async ({ page }) => {
-    const problems = watch(page, { allowResourceErrors: true });
+  // 32-I4 (replaces R-I2): the viewer sees no reply form, and the API refuses the reply.
+  test('32-I4 shows no reply form to a viewer, the API gives 403, and no email goes', async ({
+    page,
+  }) => {
+    const problems = watch(page);
     const ticket = EXTRA.replyTickets.viewer!;
     await login(page, USERS.viewer!, `/tickets/${ticket.id}`);
     await expect(page.getByRole('heading', { name: `Ticket ${ticket.number}` })).toBeVisible();
-    const response = await sendReply(page, 'A viewer cannot send this');
-    expect(response.status()).toBe(403);
-    await expect(page.getByText(FORBIDDEN_TEXT)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Conversation' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
+    const result = await userApiCall(
+      page,
+      'POST',
+      `/v1/tickets/${ticket.id}/replies`,
+      { text: 'A viewer cannot send this' },
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(result.status).toBe(403);
     expect(await mailsWithSubject(replySubject(ticket))).toHaveLength(0);
     expect(problems).toEqual([]);
   });
 
-  // R-I3, R-I5
-  test('R-I3 shows no reply form for a closed ticket', async ({ page }) => {
+  // R-I3, R-I5, 32 D8
+  test('R-I3 shows the reply form of a closed ticket with "Send reply" disabled', async ({
+    page,
+  }) => {
     const problems = watch(page);
     const ticket = EXTRA.replyTickets.closed!;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
     await expect(page.getByRole('heading', { name: `Ticket ${ticket.number}` })).toBeVisible();
-    await expect(page.getByText('This ticket is closed.')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Reply' })).toBeDisabled();
+    const send = page.getByRole('button', { name: 'Send reply' });
+    await expect(send).toHaveAttribute('aria-disabled', 'true');
+    await send.hover();
+    await expect(page.getByText('You cannot reply to a closed ticket.')).toBeVisible();
     expect(problems).toEqual([]);
   });
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  VIEWER_SCOPES,
   axeCheck,
   CUSTOMER_ID,
   TICKET_ID,
@@ -19,6 +20,7 @@ function setup(
   ticket: Record<string, unknown> = ticketOf(1),
   patch?: (r: Recorded) => Response,
   path = `/tickets/${TICKET_ID}`,
+  scopes?: readonly string[],
 ) {
   const { api, requests } = fakeApi((r) => {
     if (r.method === 'PATCH') {
@@ -28,13 +30,36 @@ function setup(
     if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
     return jsonResponse(ticket);
   });
-  renderRoute(<TicketPage />, '/tickets/:ticketId', path, api);
+  renderRoute(<TicketPage />, '/tickets/:ticketId', path, api, undefined, scopes);
   return requests;
 }
 
 const patches = (requests: Recorded[]) => requests.filter((r) => r.method === 'PATCH');
 
 describe('TicketPage', () => {
+  // U8
+  it('U8 shows a read-only list of values and no form to a viewer', async () => {
+    setup(ticketOf(1), undefined, `/tickets/${TICKET_ID}`, VIEWER_SCOPES);
+    await screen.findByRole('heading', { name: 'Ticket 1' });
+    const values = screen.getByLabelText('Ticket values');
+    expect(values).toHaveTextContent('Subject 1');
+    expect(values).toHaveTextContent('high');
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /close/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Subject' })).not.toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Conversation' });
+    expect(screen.queryByRole('form', { name: 'Reply to the customer' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Reply' })).not.toBeInTheDocument();
+  });
+
+  // U16
+  it('U16 the ticket page has no axe violation as a viewer', async () => {
+    setup(ticketOf(1), undefined, `/tickets/${TICKET_ID}`, VIEWER_SCOPES);
+    await screen.findByLabelText('Ticket values');
+    await screen.findByRole('link', { name: 'Carla Customer (carla@example.com)' });
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+
   // U6
   it('U6 shows the ticket and a link to the customer page', async () => {
     setup();

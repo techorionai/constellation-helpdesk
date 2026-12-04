@@ -54,8 +54,22 @@ export async function fillLogin(page: Page, email: string) {
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
 }
 
+/** The last `authorization` header that each page sent to the API (D15 of plan 017). */
+const userTokens = new WeakMap<Page, string>();
+
+/** Record the `authorization` header of each API request of the page. */
+function recordUserToken(page: Page) {
+  page.on('request', (request) => {
+    if (!request.url().startsWith(`${ORIGIN}/v1/`)) return;
+    void request.allHeaders().then((headers) => {
+      if (headers['authorization']) userTokens.set(page, headers['authorization']);
+    });
+  });
+}
+
 /** Open a path of the app and log in through the hosted login of identity. */
 export async function login(page: Page, email: string, path = '/tickets') {
+  recordUserToken(page);
   await page.goto(`${ORIGIN}${path}`);
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`^${ISSUER}/login`));
@@ -73,6 +87,43 @@ export async function apiCall(method: string, path: string, body?: unknown) {
     body: body ? JSON.stringify(body) : undefined,
   });
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+/**
+ * Call the API with the access token of the page session of the logged-in user (D15 of plan 017).
+ * The token has the scopes that identity granted to the user, so the call tests the real role.
+ * The UI does not give the token to page scripts, so the helper reads it from an API request that
+ * the page sent after the login. If the page sent no API request yet, it waits for one.
+ */
+export async function userApiCall(
+  page: Page,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+) {
+  let authorization = userTokens.get(page);
+  if (!authorization) {
+    const request = await page.waitForRequest((r) => r.url().startsWith(`${ORIGIN}/v1/`), {
+      timeout: 30_000,
+    });
+    authorization = (await request.allHeaders())['authorization'];
+  }
+  if (!authorization) throw new Error('userApiCall: the page sent no API request with a token');
+  const response = await fetch(`${ORIGIN}${path}`, {
+    method,
+    headers: {
+      ...headers,
+      authorization,
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: (text ? JSON.parse(text) : {}) as Record<string, unknown>,
+  };
 }
 
 interface AuditEvent {

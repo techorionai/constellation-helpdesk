@@ -4,7 +4,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { Outlet, useLocation, useNavigationType } from 'react-router';
 import { TestAuthProvider } from '@techorionai/constellation-ui-kit/testing';
 import { createApi } from './api/client';
-import { axeCheck, renderApp } from './test/render';
+import { ADMIN_SCOPES, axeCheck, renderApp } from './test/render';
+import { SCOPE } from './lib/scopes';
 
 // The kit parts that need a login service. The test replaces them with simple parts. The mocked
 // AuthProvider keeps its `navigate` prop, so the test can call it like the kit callback does.
@@ -121,28 +122,36 @@ describe('AuthShell', () => {
 });
 
 /** Render the shell of a logged-in user with the routes of the app in its `Outlet`. */
-function renderAuthed(path: string) {
+function renderAuthed(path: string, scopes: readonly string[] = ADMIN_SCOPES) {
+  const requests: string[] = [];
+  const api = createApi(async (input) => {
+    requests.push((input as Request).url);
+    return new Response(JSON.stringify({ items: [] }), { status: 200 });
+  });
   const shell = (
-    <TestAuthProvider>
+    <TestAuthProvider scopes={scopes}>
       <AuthedApp />
     </TestAuthProvider>
   );
-  return renderApp(null, {
-    api: emptyApi(),
+  const result = renderApp(null, {
+    api,
     path,
+    scopes,
     routes: [{ element: shell, children: APP_ROUTES }],
   });
+  return { ...result, requests };
 }
 
 describe('AuthedApp', () => {
   // U18
-  it('U18 the header has the app icon, the name, the scheme toggle, and the user menu in order', async () => {
+  it('U18 the header has the app icon, the name, the Spotlight button, the scheme toggle, and the user menu in order', async () => {
     renderAuthed('/tickets');
     await screen.findByRole('heading', { name: 'Tickets' });
     const header = screen.getByRole('banner');
     const parts = [
       header.querySelector('svg.tabler-icon-headset'),
       within(header).getByText('Helpdesk'),
+      within(header).getByRole('button', { name: /search/i }),
       within(header).getByRole('button', { name: /color scheme/i }),
       within(header).getByRole('button', { name: 'User menu' }),
     ];
@@ -159,5 +168,39 @@ describe('AuthedApp', () => {
     const link = await screen.findByRole('link', { name: 'Customers' });
     expect(link).toHaveAttribute('data-active');
     expect(screen.getByRole('link', { name: 'Tickets' })).not.toHaveAttribute('data-active');
+  });
+
+  // U11
+  it('U11 hides the Customers nav item and shows the permission text with no API request', async () => {
+    const { requests } = renderAuthed('/customers', [SCOPE.ticketRead]);
+    expect(
+      await screen.findByText('You do not have permission to see this page.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Customers' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'SLA policies' })).toBeInTheDocument();
+    expect(requests).toEqual([]);
+  });
+
+  it('shows the permission text for the new ticket page without the write scope', async () => {
+    renderAuthed('/tickets/new', [SCOPE.ticketRead, SCOPE.customerRead]);
+    expect(
+      await screen.findByText('You do not have permission to see this page.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New ticket' })).not.toBeInTheDocument();
+  });
+
+  // U20
+  it('U20 each nav item has an icon of width 16', async () => {
+    renderAuthed('/tickets');
+    await screen.findByRole('heading', { name: 'Tickets' });
+    for (const name of ['Tickets', 'Customers', 'SLA policies']) {
+      const link = screen.getByRole('link', { name });
+      expect(link.querySelector('svg')).toHaveAttribute('width', '16');
+    }
+    expect(screen.getByRole('link', { name: 'New ticket' }).querySelector('svg')).toHaveAttribute(
+      'width',
+      '16',
+    );
   });
 });
