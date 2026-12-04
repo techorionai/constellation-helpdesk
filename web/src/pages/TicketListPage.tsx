@@ -25,6 +25,7 @@ import { isUuid } from '../lib/ids';
 import { useListParams, type ListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
 import { statusColor } from '../lib/status';
+import classes from './TicketListPage.module.css';
 
 type Status = components['schemas']['TicketStatus'];
 type Priority = components['schemas']['TicketPriority'];
@@ -100,18 +101,30 @@ export function TicketListPage() {
     {
       accessor: 'status',
       title: 'Status',
+      noWrap: true,
+      cellsClassName: classes.badgeCell,
       render: (ticket) => <Badge color={statusColor(ticket.status)}>{ticket.status}</Badge>,
     },
-    { accessor: 'priority', title: 'Priority' },
-    { accessor: 'sla', title: 'SLA', render: (ticket) => <SlaBadge sla={ticket.sla} now={now} /> },
+    { accessor: 'priority', title: 'Priority', noWrap: true },
+    {
+      accessor: 'sla',
+      title: 'SLA',
+      noWrap: true,
+      cellsClassName: classes.badgeCell,
+      render: (ticket) => <SlaBadge sla={ticket.sla} now={now} />,
+    },
     {
       accessor: 'channel',
       title: 'Channel',
+      noWrap: true,
+      cellsClassName: classes.badgeCell,
       render: (ticket) => <ChannelBadge channel={ticket.channel} />,
     },
     {
       accessor: 'createdAt',
       title: 'Created',
+      noWrap: true,
+      cellsClassName: classes.badgeCell,
       render: (ticket) => <RelativeTime value={ticket.createdAt} />,
     },
   ];
