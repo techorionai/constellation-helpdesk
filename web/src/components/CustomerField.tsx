@@ -3,6 +3,7 @@ import { Button, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
 import { useCustomer, useCustomers, useLookupCustomer, type Customer } from '../api/customers';
 import { lookupSchema, type LookupValues } from '../forms/schemas';
+import { LoadError } from './messages';
 
 export interface CustomerFieldProps {
   /** `form.key('customerId')`. A change of the key shows a value that the form set. */
@@ -45,9 +46,11 @@ export function CustomerField({
 
   const list = useCustomers({ pageSize: 200 });
   const items = list.data?.items ?? [];
-  // The chosen customer can be outside the first page, for example from a link.
+  // The chosen customer can be outside the first page, for example from a link. If the list does
+  // not load, the field loads the chosen customer alone, so the field still shows it.
   const outside =
-    defaultValue !== '' && list.isSuccess && !items.some((c) => c.id === defaultValue);
+    defaultValue !== '' &&
+    (list.isError || (list.isSuccess && !items.some((c) => c.id === defaultValue)));
   const chosen = useCustomer(defaultValue, { enabled: outside });
 
   const options = new Map<string, Customer>();
@@ -85,6 +88,7 @@ export function CustomerField({
         description="The list shows the first 200 customers. To find another customer, use the email field below."
         searchable
       />
+      {list.isError ? <LoadError problem={list.error} onRetry={() => void list.refetch()} /> : null}
       <Group align="flex-start" gap="xs">
         <TextInput
           label="Find a customer by email"

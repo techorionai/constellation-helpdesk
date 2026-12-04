@@ -1,6 +1,13 @@
 import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import {
+  Route,
+  RouterProvider,
+  Routes,
+  createMemoryRouter,
+  useLocation,
+  type RouteObject,
+} from 'react-router';
 import { renderWithProviders } from '@techorionai/constellation-ui-kit/testing';
 import { axe } from 'vitest-axe';
 import { ApiProvider } from '../api/ApiContext';
@@ -23,26 +30,37 @@ export interface RenderAppOptions {
   path?: string;
   /** The query client. The default is a new client. */
   queryClient?: QueryClient;
+  /**
+   * The routes of the router. The default is one route for each path that renders `ui`. Use it to
+   * test a layout route with an `Outlet`.
+   */
+  routes?: RouteObject[];
 }
 
 /**
  * Render inside the providers of the app (D14). The kit `renderWithProviders` gives
  * `ConstellationProvider` with `env="test"`, `DatesProvider`, and `ModalsProvider`. The wrapper
- * adds a new query client, the API, and a router.
+ * adds a new query client and the API. The router is a data router, as in the app, so the
+ * `useBlocker` hook works (guideline 7.4). The result has the router, so a test can navigate.
  */
 export function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const queryClient = options.queryClient ?? testQueryClient();
   const api = options.api ?? NO_API;
+  const router = createMemoryRouter(options.routes ?? [{ path: '*', element: ui }], {
+    initialEntries: [options.path ?? '/'],
+  });
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
-        <ApiProvider api={api}>
-          <MemoryRouter initialEntries={[options.path ?? '/']}>{children}</MemoryRouter>
-        </ApiProvider>
+        <ApiProvider api={api}>{children}</ApiProvider>
       </QueryClientProvider>
     );
   }
-  return { ...renderWithProviders(ui, { wrapper: Wrapper }), queryClient };
+  return {
+    ...renderWithProviders(<RouterProvider router={router} />, { wrapper: Wrapper }),
+    queryClient,
+    router,
+  };
 }
 
 export function jsonResponse(body: unknown, status = 200, contentType = 'application/json') {

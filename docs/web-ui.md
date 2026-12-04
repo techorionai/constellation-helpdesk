@@ -2,7 +2,7 @@
 
 The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.4.1` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
-The UI has a page for each operation of the current API: the ticket list, the ticket page, the new ticket form, the customer list, the customer page, the new customer form, and the SLA policy page. It also has one public page, the request form at `/support`.
+The UI has a page for each operation of the current API. For tickets and for customers, it has a list, a detail page, and a form for a new record. It also has the SLA policy page. It also has one public page, the request form at `/support`.
 
 ## Pages
 
@@ -112,7 +112,7 @@ The form makes a random `Idempotency-Key` (a UUID) at the first send of a text. 
 
 Only a ticket with an `sla` value shows SLA data. A ticket from before `v0.9.0` has no `sla` and shows no badge and no panel. The times use the clock of the browser and update every 60 seconds. A paused target does not use the clock.
 
-- The ticket list has an SLA badge for each ticket. The rules, in this order: (1) "Breached" (red) if a target has `breached = true`, also if the target is complete or stopped. (2) Else, the running target with the nearest `dueAt`: "Overdue <time>" (red) if `dueAt` is in the past, else "Due in <time>" (yellow if less than 1 hour). (3) Else, if the resolution pauses: "Paused, <time> left" (gray). The time left is `dueAt - pausedAt`. (4) Else no badge.
+- The ticket list has an SLA badge for each ticket. The rules, in this order: (1) "Breached" (red) if a target has `breached = true`, also if the target is complete or stopped. (2) Else, the running target with the nearest `dueAt`. It shows "Overdue <time>" (red) if `dueAt` is in the past. Else it shows "Due in <time>" (yellow if less than 1 hour). (3) Else, if the resolution pauses: "Paused, <time> left" (gray). The time left is `dueAt - pausedAt`. (4) Else no badge.
 - The filter "SLA breached" has the values all (no `slaBreached`), "Breached" (`slaBreached=true`), and "Not breached" (`slaBreached=false`). The value is in the query string. A change clears the page token.
 - The ticket page has the SLA panel with the rows "First response" and "Resolution". The times are absolute, in the time zone of the browser, for example "4 Dec 2026, 14:05". The durations are "45 min", "2 h 15 min", or for 24 hours or more "1 d 3 h".
 
@@ -143,13 +143,15 @@ The UI shows the write actions to each user. The API checks each scope (VISION s
 2. `QueryClientProvider` with the query client of `src/api/queryClient.ts`.
 3. `DatesProvider` with `constellationDatesSettings` of the kit.
 4. `ModalsProvider`.
-5. `BrowserRouter`.
+5. `RouterProvider` with a data router of `createBrowserRouter`.
 6. `AuthProvider` of the kit, with `navigate={(path) => navigate(path, { replace: true })}`.
 7. `ApiProvider` with the API client of the login.
 8. `AppLayout` of the kit with `appIcon` and `userMenu={<UserMenu />}`.
-9. `ErrorBoundary` and the routes.
+9. `ErrorBoundary` and the `Outlet` with the page of the route.
 
-`BrowserRouter` is outside `AuthProvider`, so the kit goes to the return path of the login with the router and with no page load. This order is different from guideline 2.4 of the planner repository. The app does not mount `NavigationProgress`, because `AppLayout` renders it.
+The root route of the router is a layout route. Its element has the items 6 to 9, and the pages are its child routes. The error element of the root route gives a render error to the `ErrorBoundary` outside the router. The router is a data router, because the `useBlocker` hook of the unsaved changes guard works only in a data router.
+
+The router is outside `AuthProvider`, so the kit goes to the return path of the login with the router and with no page load. This order is different from guideline 2.4 of the planner repository. The app does not mount `NavigationProgress`, because `AppLayout` renders it.
 
 The page `/support` has `ConstellationProvider`, its own `QueryClientProvider`, and `ApiProvider`. It has no `AuthProvider`.
 
@@ -177,7 +179,13 @@ The query client has these defaults: `staleTime` 30 seconds, `refetchOnWindowFoc
 | `SlaPolicies_update` | `setQueryData` of the changed policy in `slaPolicyKeys.list()`. |
 | `Customers_lookup` | `setQueryData(customerKeys.detail(id), customer)` for a found customer. |
 
-A new `updatedAt` makes a new change form with the new values, so the dirty state starts again.
+The ticket list uses `placeholderData: keepPreviousData`, so the rows of the previous page stay on the screen while the next page loads.
+
+## Change forms and unsaved changes
+
+The change forms of the ticket, the customer, and each SLA policy stay mounted for one record ID. New data of the record can come after a save or after a refetch on window focus. Then the new values become the initial values of the form (`src/forms/useRecordValues.ts`). A field that the user did not change shows the new value. A field that the user changed keeps the value of the user. Thus a refetch does not remove a change that is not saved, and a save sends only the fields that the user changed. After a successful save, the form calls `form.resetDirty()`.
+
+When the user goes to another page with a changed form, the page asks a question with `modals.openConfirmModal` (`src/forms/useUnsavedChangesGuard.tsx`, guideline 7.4). The title is "Unsaved changes". The buttons are "Leave page" and "Stay on page". A router has one blocker, so the SLA policies page has one guard for the forms of all rows. The guard does not stop a full page load.
 
 ## Notifications
 
@@ -203,7 +211,7 @@ Each successful change shows a green notification for 4 seconds. The notificatio
 | `formatDate` | A date with no time | "4 Dec 2026" |
 | `formatDuration` | SLA times | "45 min", "2 h 15 min", "1 d 3 h" |
 
-Each time that a page shows is in a `<time>` element with the `dateTime` attribute, but the SLA texts are plain text.
+Each time that a page shows is in a `<time>` element with the `dateTime` attribute. This includes the times of the SLA panel: `slaTargetState` gives the time as a separate field, and the panel shows it with the `DateTime` component.
 
 ## Folders
 

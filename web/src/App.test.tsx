@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
-import { Route, Routes, useLocation, useNavigationType } from 'react-router';
+import { Outlet, useLocation, useNavigationType } from 'react-router';
 import { TestAuthProvider } from '@techorionai/constellation-ui-kit/testing';
 import { createApi } from './api/client';
 import { axeCheck, renderApp } from './test/render';
@@ -29,7 +29,7 @@ vi.mock('@techorionai/constellation-ui-kit', async (importOriginal) => {
   };
 });
 
-import { AppRoutes, AuthShell, AuthedApp } from './App';
+import { APP_ROUTES, AuthShell, AuthedApp } from './App';
 
 function Where() {
   const location = useLocation();
@@ -40,17 +40,22 @@ function Where() {
 const emptyApi = () =>
   createApi(async () => new Response(JSON.stringify({ items: [] }), { status: 200 }));
 
+/** Render the routes of the app below a layout route that shows the location. */
 function renderAt(path: string) {
-  return renderApp(
+  const layout = (
     <>
-      <AppRoutes />
+      <Outlet />
       <Where />
-    </>,
-    { api: emptyApi(), path },
+    </>
   );
+  return renderApp(null, {
+    api: emptyApi(),
+    path,
+    routes: [{ element: layout, children: APP_ROUTES }],
+  });
 }
 
-describe('AppRoutes', () => {
+describe('APP_ROUTES', () => {
   // U23 of #12
   it('U23 redirects / to /tickets', async () => {
     renderAt('/');
@@ -92,20 +97,17 @@ describe('AuthShell', () => {
     const location = window.location;
     vi.stubGlobal('location', { ...location, assign });
     try {
-      renderApp(
-        <Routes>
-          <Route
-            path="*"
-            element={
-              <>
-                <AuthShell config={{ issuer: 'http://localhost:8080', clientId: 'helpdesk-ui' }} />
-                <Where />
-              </>
-            }
-          />
-        </Routes>,
-        { api: emptyApi(), path: '/auth/callback' },
+      const shell = (
+        <>
+          <AuthShell config={{ issuer: 'http://localhost:8080', clientId: 'helpdesk-ui' }} />
+          <Where />
+        </>
       );
+      renderApp(null, {
+        api: emptyApi(),
+        path: '/auth/callback',
+        routes: [{ element: shell, children: APP_ROUTES }],
+      });
       expect(await screen.findByText('Callback')).toBeInTheDocument();
       expect(kit.navigate).not.toBeNull();
       kit.navigate?.('/tickets/1');
@@ -118,15 +120,24 @@ describe('AuthShell', () => {
   });
 });
 
+/** Render the shell of a logged-in user with the routes of the app in its `Outlet`. */
+function renderAuthed(path: string) {
+  const shell = (
+    <TestAuthProvider>
+      <AuthedApp />
+    </TestAuthProvider>
+  );
+  return renderApp(null, {
+    api: emptyApi(),
+    path,
+    routes: [{ element: shell, children: APP_ROUTES }],
+  });
+}
+
 describe('AuthedApp', () => {
   // U18
   it('U18 the header has the app icon, the name, the scheme toggle, and the user menu in order', async () => {
-    renderApp(
-      <TestAuthProvider>
-        <AuthedApp />
-      </TestAuthProvider>,
-      { api: emptyApi(), path: '/tickets' },
-    );
+    renderAuthed('/tickets');
     await screen.findByRole('heading', { name: 'Tickets' });
     const header = screen.getByRole('banner');
     const parts = [
@@ -144,12 +155,7 @@ describe('AuthedApp', () => {
   });
 
   it('marks the link of the current page as active', async () => {
-    renderApp(
-      <TestAuthProvider>
-        <AuthedApp />
-      </TestAuthProvider>,
-      { api: emptyApi(), path: '/customers' },
-    );
+    renderAuthed('/customers');
     const link = await screen.findByRole('link', { name: 'Customers' });
     expect(link).toHaveAttribute('data-active');
     expect(screen.getByRole('link', { name: 'Tickets' })).not.toHaveAttribute('data-active');

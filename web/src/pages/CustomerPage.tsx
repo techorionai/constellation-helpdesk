@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Anchor,
   Badge,
@@ -32,6 +32,8 @@ import { FormMessage, LoadError } from '../components/messages';
 import { TableSkeleton } from '../components/TableSkeleton';
 import { DateTime } from '../components/Time';
 import { customerUpdateSchema, type CustomerUpdateValues } from '../forms/schemas';
+import { useRecordValues } from '../forms/useRecordValues';
+import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { notifySuccess } from '../lib/notify';
 import { NotFound } from './NotFound';
@@ -136,8 +138,8 @@ function CustomerView({ customerId }: { customerId: string }) {
           Changed: <DateTime value={data.updatedAt} />
         </Text>
       </Stack>
-      {/* A new `updatedAt` makes a new form with the new values. The dirty state starts again. */}
-      <CustomerForm key={data.updatedAt} customer={data} />
+      {/* The form stays for one customer. New data of the customer does not remove a change. */}
+      <CustomerForm key={data.id} customer={data} />
       <Group justify="space-between" mt="xl" mb="sm">
         <Text fw={600} component="h2">
           Tickets of the customer
@@ -151,12 +153,20 @@ function CustomerView({ customerId }: { customerId: string }) {
   );
 }
 
-/** The request body has only the changed fields. An empty phone number is never sent. */
-function changes(values: CustomerUpdateValues, customer: Customer): CustomerUpdate {
+/** The form values of a customer. A customer with no phone number has an empty text. */
+function valuesOf(customer: Customer): CustomerUpdateValues {
+  return { name: customer.name, email: customer.email, phone: customer.phone ?? '' };
+}
+
+/**
+ * The request body has only the fields that are not equal to the initial values. The initial
+ * values are the values of the customer. An empty phone number is never sent.
+ */
+function changes(values: CustomerUpdateValues, initial: CustomerUpdateValues): CustomerUpdate {
   const body: CustomerUpdate = {};
-  if (values.name !== customer.name) body.name = values.name;
-  if (values.email !== customer.email) body.email = values.email;
-  if (values.phone !== (customer.phone ?? '') && values.phone !== '') body.phone = values.phone;
+  if (values.name !== initial.name) body.name = values.name;
+  if (values.email !== initial.email) body.email = values.email;
+  if (values.phone !== initial.phone && values.phone !== '') body.phone = values.phone;
   return body;
 }
 
@@ -164,27 +174,36 @@ function CustomerForm({ customer }: { customer: Customer }) {
   const update = useUpdateCustomer();
   const [general, setGeneral] = useState<FormErrors | null>(null);
   const [changed, setChanged] = useState(false);
+  const record = useMemo(() => valuesOf(customer), [customer]);
+  // The changed state compares the values with the initial values of the form. They are the values
+  // of the customer, also after new data of the customer comes (`useRecordValues`).
+  const isChanged = (values: CustomerUpdateValues) => {
+    const initial = form.getInitialValues();
+    return Object.keys(changes(values, initial)).length > 0 || values.phone !== initial.phone;
+  };
   const form = useForm<CustomerUpdateValues>({
     mode: 'uncontrolled',
-    initialValues: { name: customer.name, email: customer.email, phone: customer.phone ?? '' },
+    initialValues: record,
     validate: schemaResolver(customerUpdateSchema(customer.phone !== undefined), { sync: true }),
     validateInputOnBlur: true,
-    onValuesChange: (values) =>
-      setChanged(
-        Object.keys(changes(values, customer)).length > 0 ||
-          values.phone !== (customer.phone ?? ''),
-      ),
+    onValuesChange: (values) => setChanged(isChanged(values)),
   });
+  useRecordValues(form, record, () => setChanged(isChanged(form.getValues())));
+  useUnsavedChangesGuard(() => form.isDirty());
 
   function submit(values: CustomerUpdateValues) {
     if (!changed) return;
     setGeneral(null);
-    // A success changes `updatedAt`, so a new form replaces this one. `mutateAsync` still resolves
-    // after the unmount. The callbacks of `mutate` do not run after it.
-    void update.mutateAsync({ id: customer.id, body: changes(values, customer) }).then(
-      () => notifySuccess('Customer saved', 'The customer is saved.'),
-      (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
-    );
+    void update
+      .mutateAsync({ id: customer.id, body: changes(values, form.getInitialValues()) })
+      .then(
+        () => {
+          // The values are saved. The new data of the customer becomes the initial values.
+          form.resetDirty();
+          notifySuccess('Customer saved', 'The customer is saved.');
+        },
+        (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
+      );
   }
 
   return (

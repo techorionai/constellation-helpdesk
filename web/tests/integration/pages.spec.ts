@@ -248,4 +248,28 @@ test.describe('ticket pages and customer pages', () => {
       }
     }
   });
+
+  // #31 review finding R11 (guideline 7.4)
+  test('31-R11 asks before the user leaves a page with a changed form', async ({ page }) => {
+    const problems = watch(page);
+    const ticket = TICKETS[0]!;
+    await login(page, USERS.agent!, `/tickets/${ticket.id}`);
+    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
+    await page.getByLabel('Subject').fill(`${ticket.subject} changed`);
+    const nav = page.getByRole('link', { name: 'Customers', exact: true });
+    await nav.click();
+    const modal = page.getByRole('dialog', { name: 'Unsaved changes' });
+    await expect(modal).toBeVisible();
+    await modal.getByRole('button', { name: 'Stay on page' }).click();
+    await expect(modal).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/tickets/${ticket.id}$`));
+    await expect(page.getByLabel('Subject')).toHaveValue(`${ticket.subject} changed`);
+    await nav.click();
+    await modal.getByRole('button', { name: 'Leave page' }).click();
+    await expect(page).toHaveURL(/\/customers$/);
+    // The change was not saved.
+    const api = await apiCall('GET', `/v1/tickets/${ticket.id}`);
+    expect(api.body.subject).toBe(ticket.subject);
+    expect(problems).toEqual([]);
+  });
 });

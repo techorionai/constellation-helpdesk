@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Group, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
 import { PageHeader, type Problem } from '@techorionai/constellation-ui-kit';
@@ -13,6 +13,8 @@ import { FormMessage, LoadError } from '../components/messages';
 import { TableSkeleton } from '../components/TableSkeleton';
 import { DateTime } from '../components/Time';
 import { minutes, slaPolicySchema, type SlaPolicyValues } from '../forms/schemas';
+import { useRecordValues } from '../forms/useRecordValues';
+import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { formatDuration } from '../lib/format';
 import { notifySuccess } from '../lib/notify';
 
@@ -30,9 +32,19 @@ const asText = (value: number | undefined) => (value === undefined ? '' : String
 const DESCRIPTION =
   'The target times of each ticket priority. A change applies to new tickets and to later priority changes. An empty field means no target.';
 
+/** Gives the dirty check of one row to the page. It returns the function that removes it. */
+type RegisterRow = (priority: string, isDirty: () => boolean) => () => void;
+
 /** The page of the SLA policies at /settings/sla. */
 export function SlaPoliciesPage() {
   const query = useSlaPolicies();
+  // A router has one blocker, so the page has one guard for the forms of all rows.
+  const rows = useRef(new Map<string, () => boolean>());
+  const register = useCallback<RegisterRow>((priority, isDirty) => {
+    rows.current.set(priority, isDirty);
+    return () => rows.current.delete(priority);
+  }, []);
+  useUnsavedChangesGuard(() => [...rows.current.values()].some((isDirty) => isDirty()));
   let body;
   if (query.isPending) {
     body = <TableSkeleton label="Loading the SLA policies" rows={4} />;
@@ -42,7 +54,8 @@ export function SlaPoliciesPage() {
     body = (
       <Stack>
         {query.data.items.map((policy) => (
-          <PolicyRow key={`${policy.priority}:${policy.updatedAt}`} policy={policy} />
+          // The row stays for one priority. New data of the policy does not remove a change.
+          <PolicyRow key={policy.priority} policy={policy} register={register} />
         ))}
       </Stack>
     );
@@ -55,29 +68,39 @@ export function SlaPoliciesPage() {
   );
 }
 
-function PolicyRow({ policy }: { policy: SlaPolicy }) {
+function PolicyRow({ policy, register }: { policy: SlaPolicy; register: RegisterRow }) {
   const update = useUpdateSlaPolicy();
   const [general, setGeneral] = useState<FormErrors | null>(null);
-  const initial: SlaPolicyValues = {
-    firstResponseMinutes: asText(policy.firstResponseMinutes),
-    resolutionMinutes: asText(policy.resolutionMinutes),
-  };
+  const record = useMemo<SlaPolicyValues>(
+    () => ({
+      firstResponseMinutes: asText(policy.firstResponseMinutes),
+      resolutionMinutes: asText(policy.resolutionMinutes),
+    }),
+    [policy],
+  );
   // The texts in hours and days and the changed state follow the values. They are not form values.
-  const derive = (values: SlaPolicyValues) => ({
+  // The changed state compares the values with the initial values of the form. They are the values
+  // of the policy, also after new data of the policy comes (`useRecordValues`).
+  const derive = (values: SlaPolicyValues, initial: SlaPolicyValues) => ({
     first: readable(values.firstResponseMinutes),
     resolution: readable(values.resolutionMinutes),
     changed:
       values.firstResponseMinutes.trim() !== initial.firstResponseMinutes ||
       values.resolutionMinutes.trim() !== initial.resolutionMinutes,
   });
-  const [derived, setDerived] = useState(() => derive(initial));
+  const [derived, setDerived] = useState(() => derive(record, record));
   const form = useForm<SlaPolicyValues>({
     mode: 'uncontrolled',
-    initialValues: initial,
+    initialValues: record,
     validate: schemaResolver(slaPolicySchema, { sync: true }),
     validateInputOnBlur: true,
-    onValuesChange: (values) => setDerived(derive(values)),
+    onValuesChange: (values) => setDerived(derive(values, form.getInitialValues())),
   });
+  useRecordValues(form, record, () =>
+    setDerived(derive(form.getValues(), form.getInitialValues())),
+  );
+  const isDirty = form.isDirty;
+  useEffect(() => register(policy.priority, isDirty), [register, policy.priority, isDirty]);
   const changed = derived.changed;
 
   function submit(values: SlaPolicyValues) {
@@ -88,10 +111,12 @@ function PolicyRow({ policy }: { policy: SlaPolicy }) {
     if (first !== '') body.firstResponseMinutes = Number(first);
     if (resolution !== '') body.resolutionMinutes = Number(resolution);
     setGeneral(null);
-    // A success changes `updatedAt`, so a new row replaces this one. `mutateAsync` still resolves
-    // after the unmount.
     void update.mutateAsync({ priority: policy.priority, body }).then(
-      () => notifySuccess('SLA policy saved', `The ${policy.priority} policy is saved.`),
+      () => {
+        // The values are saved. The new data of the policy becomes the initial values.
+        form.resetDirty();
+        notifySuccess('SLA policy saved', `The ${policy.priority} policy is saved.`);
+      },
       (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
     );
   }

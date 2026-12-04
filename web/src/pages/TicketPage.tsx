@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Anchor,
   Badge,
@@ -33,6 +33,8 @@ import { SlaPanel } from '../components/SlaPanel';
 import { DateTime } from '../components/Time';
 import { ReplyForm } from '../forms/ReplyForm';
 import { ticketUpdateSchema, type TicketUpdateValues } from '../forms/schemas';
+import { useRecordValues } from '../forms/useRecordValues';
+import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { notifySuccess } from '../lib/notify';
 import { NotFound } from './NotFound';
@@ -92,8 +94,8 @@ function TicketView({ ticketId }: { ticketId: string }) {
         </Text>
       </Stack>
       <SlaPanel sla={data.sla} />
-      {/* A new `updatedAt` makes a new form with the new values. The dirty state starts again. */}
-      <TicketForm key={data.updatedAt} ticket={data} />
+      {/* The form stays for one ticket. New data of the ticket does not remove a change. */}
+      <TicketForm key={data.id} ticket={data} />
       <Stack mt="xl" gap="lg">
         <Conversation ticketId={data.id} />
         {data.status === 'closed' ? (
@@ -106,15 +108,28 @@ function TicketView({ ticketId }: { ticketId: string }) {
   );
 }
 
-/** The request body has only the changed fields. An empty description is never sent. */
-function changes(values: TicketUpdateValues, ticket: Ticket): TicketUpdate {
+/** The form values of a ticket. A ticket with no description has an empty text. */
+function valuesOf(ticket: Ticket): TicketUpdateValues {
+  return {
+    subject: ticket.subject,
+    description: ticket.description ?? '',
+    status: ticket.status,
+    priority: ticket.priority,
+  };
+}
+
+/**
+ * The request body has only the fields that are not equal to the initial values. The initial
+ * values are the values of the ticket. An empty description is never sent.
+ */
+function changes(values: TicketUpdateValues, initial: TicketUpdateValues): TicketUpdate {
   const body: TicketUpdate = {};
-  if (values.subject !== ticket.subject) body.subject = values.subject;
-  if (values.description !== (ticket.description ?? '') && values.description !== '') {
+  if (values.subject !== initial.subject) body.subject = values.subject;
+  if (values.description !== initial.description && values.description !== '') {
     body.description = values.description;
   }
-  if (values.status !== ticket.status) body.status = values.status;
-  if (values.priority !== ticket.priority) body.priority = values.priority;
+  if (values.status !== initial.status) body.status = values.status;
+  if (values.priority !== initial.priority) body.priority = values.priority;
   return body;
 }
 
@@ -131,33 +146,38 @@ function TicketForm({ ticket }: { ticket: Ticket }) {
   const [general, setGeneral] = useState<FormErrors | null>(null);
   const [derived, setDerived] = useState<Derived>({ changed: false, closing: false, valid: true });
   const schema = ticketUpdateSchema(ticket.description !== undefined);
+  const record = useMemo(() => valuesOf(ticket), [ticket]);
+  // The derived state compares the values with the initial values of the form. They are the values
+  // of the ticket, also after new data of the ticket comes (`useRecordValues`).
+  const derive = (values: TicketUpdateValues): Derived => {
+    const initial = form.getInitialValues();
+    return {
+      changed:
+        Object.keys(changes(values, initial)).length > 0 ||
+        values.description !== initial.description,
+      closing: values.status === 'closed' && initial.status !== 'closed',
+      valid: schema.safeParse(values).success,
+    };
+  };
   const form = useForm<TicketUpdateValues>({
     mode: 'uncontrolled',
-    initialValues: {
-      subject: ticket.subject,
-      description: ticket.description ?? '',
-      status: ticket.status,
-      priority: ticket.priority,
-    },
+    initialValues: record,
     validate: schemaResolver(schema, { sync: true }),
     validateInputOnBlur: true,
-    onValuesChange: (values) =>
-      setDerived({
-        changed:
-          Object.keys(changes(values, ticket)).length > 0 ||
-          values.description !== (ticket.description ?? ''),
-        closing: values.status === 'closed' && ticket.status !== 'closed',
-        valid: schema.safeParse(values).success,
-      }),
+    onValuesChange: (values) => setDerived(derive(values)),
   });
+  useRecordValues(form, record, () => setDerived(derive(form.getValues())));
+  useUnsavedChangesGuard(() => form.isDirty());
 
   function save(): Promise<void> {
     setGeneral(null);
-    const body = changes(form.getValues(), ticket);
-    // A success changes `updatedAt`, so a new form replaces this one. `mutateAsync` still resolves
-    // after the unmount. The callbacks of `mutate` do not run after it.
+    const body = changes(form.getValues(), form.getInitialValues());
     return update.mutateAsync({ id: ticket.id, body }).then(
-      () => notifySuccess('Ticket saved', 'The ticket is saved.'),
+      () => {
+        // The values are saved. The new data of the ticket becomes the initial values.
+        form.resetDirty();
+        notifySuccess('Ticket saved', 'The ticket is saved.');
+      },
       (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
     );
   }
