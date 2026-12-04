@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { NavLink } from '@mantine/core';
+import { NavLink, Text } from '@mantine/core';
 import { DatesProvider } from '@mantine/dates';
 import { ModalsProvider } from '@mantine/modals';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -24,6 +24,7 @@ import {
   ICON_MD,
   ICON_STROKE_SM,
   RequireAuth,
+  ScopeGate,
   UserMenu,
   constellationDatesSettings,
   createAuthFetch,
@@ -34,6 +35,11 @@ import { ApiProvider } from './api/ApiContext';
 import { createApi } from './api/client';
 import { createQueryClient } from './api/queryClient';
 import { SCOPES, type AppConfig } from './config';
+import { AppSpotlight } from './components/AppSpotlight';
+import { NO_PERMISSION_TEXT } from './components/messages';
+import { NAV_ITEMS } from './components/navItems';
+import { useFetchProgress } from './lib/progress';
+import { SCOPE } from './lib/scopes';
 import { NotFound } from './pages/NotFound';
 import { CustomerListPage } from './pages/CustomerListPage';
 import { CustomerPage } from './pages/CustomerPage';
@@ -43,34 +49,46 @@ import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketListPage } from './pages/TicketListPage';
 import { TicketPage } from './pages/TicketPage';
 
-const NAV_ITEMS: NavItem[] = [
-  { label: 'Tickets', path: '/tickets' },
-  { label: 'Customers', path: '/customers' },
-  { label: 'SLA policies', path: '/settings/sla' },
-];
-
 /** One link of the navigation. It is active on its path and on the paths below it. */
 function AppNavLink({ item }: { item: NavItem }) {
   const match = useMatch({ path: item.path, end: false });
-  return <NavLink component={Link} to={item.path} label={item.label} active={match !== null} />;
+  return (
+    <NavLink
+      component={Link}
+      to={item.path}
+      label={item.label}
+      leftSection={item.icon}
+      active={match !== null}
+    />
+  );
 }
 
-/** A page that needs a login. */
-function authed(path: string, page: ReactNode): RouteObject {
-  return { path, element: <RequireAuth>{page}</RequireAuth> };
+/**
+ * A page that needs a login. A page with a `scope` shows the permission text, with no API call,
+ * when the user does not have the scope (D9).
+ */
+function authed(path: string, page: ReactNode, scope?: string): RouteObject {
+  const gated = scope ? (
+    <ScopeGate scope={scope} fallback={<Text role="alert">{NO_PERMISSION_TEXT}</Text>}>
+      {page}
+    </ScopeGate>
+  ) : (
+    page
+  );
+  return { path, element: <RequireAuth>{gated}</RequireAuth> };
 }
 
 /** The routes of the app. They are the children of the root layout route (D2). */
 export const APP_ROUTES: RouteObject[] = [
   { path: '/auth/callback', element: <AuthCallback /> },
   { path: '/', element: <Navigate to="/tickets" replace /> },
-  authed('/tickets', <TicketListPage />),
-  authed('/tickets/new', <NewTicketPage />),
-  authed('/tickets/:ticketId', <TicketPage />),
-  authed('/customers', <CustomerListPage />),
-  authed('/customers/new', <NewCustomerPage />),
-  authed('/customers/:customerId', <CustomerPage />),
-  authed('/settings/sla', <SlaPoliciesPage />),
+  authed('/tickets', <TicketListPage />, SCOPE.ticketRead),
+  authed('/tickets/new', <NewTicketPage />, SCOPE.ticketWrite),
+  authed('/tickets/:ticketId', <TicketPage />, SCOPE.ticketRead),
+  authed('/customers', <CustomerListPage />, SCOPE.customerRead),
+  authed('/customers/new', <NewCustomerPage />, SCOPE.customerWrite),
+  authed('/customers/:customerId', <CustomerPage />, SCOPE.customerRead),
+  authed('/settings/sla', <SlaPoliciesPage />, SCOPE.ticketRead),
   authed('*', <NotFound />),
 ];
 
@@ -100,12 +118,17 @@ export function appRouteTree(config: AppConfig): RouteObject[] {
 export function AuthedApp() {
   const auth = useAuth();
   const api = useMemo(() => createApi(createAuthFetch(auth)), [auth]);
+  useFetchProgress();
+  // The nav shows only the pages that the user can read (D9).
+  const navItems: NavItem[] = NAV_ITEMS.filter((item) => auth.hasScope(item.scope));
   return (
     <ApiProvider api={api}>
+      <AppSpotlight />
       <AppLayout
         appName="Helpdesk"
         appIcon={<IconHeadset size={ICON_MD} stroke={ICON_STROKE_SM} aria-hidden="true" />}
-        navItems={NAV_ITEMS}
+        withSpotlight
+        navItems={navItems}
         renderLink={(item) => <AppNavLink item={item} />}
         userMenu={<UserMenu />}
       >
