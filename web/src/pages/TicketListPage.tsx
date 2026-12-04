@@ -84,7 +84,7 @@ export function TicketListPage() {
     body = (
       <>
         <Table.ScrollContainer minWidth={600}>
-          <Table striped>
+          <Table>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Number</Table.Th>

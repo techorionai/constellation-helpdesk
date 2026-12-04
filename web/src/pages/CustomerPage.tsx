@@ -75,7 +75,7 @@ function CustomerView({ customerId }: { customerId: string }) {
   } else {
     ticketBody = (
       <Table.ScrollContainer minWidth={500}>
-        <Table striped>
+        <Table>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Number</Table.Th>

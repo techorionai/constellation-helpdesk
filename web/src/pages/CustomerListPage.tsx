@@ -57,7 +57,7 @@ export function CustomerListPage() {
     body = (
       <>
         <Table.ScrollContainer minWidth={600}>
-          <Table striped>
+          <Table>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Name</Table.Th>
