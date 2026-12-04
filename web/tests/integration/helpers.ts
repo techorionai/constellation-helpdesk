@@ -61,9 +61,13 @@ const userTokens = new WeakMap<Page, string>();
 function recordUserToken(page: Page) {
   page.on('request', (request) => {
     if (!request.url().startsWith(`${ORIGIN}/v1/`)) return;
-    void request.allHeaders().then((headers) => {
-      if (headers['authorization']) userTokens.set(page, headers['authorization']);
-    });
+    // The headers are not available after the end of the test. Then the token is not needed.
+    void request.allHeaders().then(
+      (headers) => {
+        if (headers['authorization']) userTokens.set(page, headers['authorization']);
+      },
+      () => undefined,
+    );
   });
 }
 
