@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, jsonResponse, renderWithTheme, TICKET_ID } from '../test/render';
+import { fakeApi, jsonResponse, renderApp, TICKET_ID } from '../test/render';
 import { Conversation } from './Conversation';
 import { MessageItem, type TicketMessage } from './MessageItem';
 
@@ -20,7 +20,7 @@ function message(n: number, extra: Partial<TicketMessage> = {}): TicketMessage {
 }
 
 function show(extra: Partial<TicketMessage>) {
-  return renderWithTheme(<MessageItem message={message(1, extra)} />);
+  return renderApp(<MessageItem message={message(1, extra)} />);
 }
 
 describe('MessageItem', () => {
@@ -138,7 +138,7 @@ describe('Conversation', () => {
         ? jsonResponse({ items: [message(2)] })
         : jsonResponse({ items: [message(1)], nextPageToken: 'next' });
     });
-    renderWithTheme(<Conversation api={api} ticketId={TICKET_ID} version={0} />);
+    renderApp(<Conversation ticketId={TICKET_ID} />, { api });
     expect(await screen.findByText('Text 1')).toBeInTheDocument();
     expect(screen.queryByText('Text 2')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
@@ -151,7 +151,7 @@ describe('Conversation', () => {
 
   it('loads the list again after a click on Refresh', async () => {
     const { api, requests } = fakeApi(() => jsonResponse({ items: [message(1)] }));
-    renderWithTheme(<Conversation api={api} ticketId={TICKET_ID} version={0} />);
+    renderApp(<Conversation ticketId={TICKET_ID} />, { api });
     await screen.findByText('Text 1');
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText('Text 1');
@@ -160,7 +160,7 @@ describe('Conversation', () => {
 });
 
 describe('Conversation reload', () => {
-  it('keeps the old messages while a refresh runs', async () => {
+  it('U8 keeps the old messages while a refresh runs', async () => {
     let calls = 0;
     const { api } = fakeApi(async () => {
       calls += 1;
@@ -168,7 +168,7 @@ describe('Conversation reload', () => {
       await new Promise((r) => setTimeout(r, 100));
       return jsonResponse({ items: [message(1), message(2)] });
     });
-    renderWithTheme(<Conversation api={api} ticketId={TICKET_ID} version={0} />);
+    renderApp(<Conversation ticketId={TICKET_ID} />, { api });
     expect(await screen.findByText('Text 1')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(screen.getByText('Text 1')).toBeInTheDocument();
@@ -176,7 +176,7 @@ describe('Conversation reload', () => {
     expect(await screen.findByText('Text 2')).toBeInTheDocument();
   });
 
-  it('ignores the late response of "Load more" after a refresh', async () => {
+  it('U8 ignores the late response of "Load more" after a refresh', async () => {
     let release: () => void = () => {};
     const { api } = fakeApi(async (r) => {
       if (r.url.searchParams.get('pageToken')) {
@@ -185,12 +185,22 @@ describe('Conversation reload', () => {
       }
       return jsonResponse({ items: [message(1)], nextPageToken: 'next' });
     });
-    renderWithTheme(<Conversation api={api} ticketId={TICKET_ID} version={0} />);
+    renderApp(<Conversation ticketId={TICKET_ID} />, { api });
     await screen.findByText('Text 1');
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.getByText('Text 1')).toBeInTheDocument();
     release();
     expect(await screen.findByRole('button', { name: 'Load more' })).toBeEnabled();
     expect(screen.queryByText('Text 9')).toBeNull();
+  });
+});
+
+describe('Conversation empty state', () => {
+  // U19
+  it('U19 the title of the empty state is an h3', async () => {
+    const { api } = fakeApi(() => jsonResponse({ items: [] }));
+    renderApp(<Conversation ticketId={TICKET_ID} />, { api });
+    expect(await screen.findByRole('heading', { name: 'No messages', level: 3 })).toBeVisible();
   });
 });

@@ -37,3 +37,13 @@ subtle.digest = async (...args: Parameters<SubtleCrypto['digest']>) => {
   new Uint8Array(copy).set(result);
   return copy;
 };
+
+// The app imports this module first (D3). The tests do the same.
+import './src/lib/zod';
+import { afterEach } from 'vitest';
+import { notifications } from '@mantine/notifications';
+
+// The notifications store is global. Each test starts with no notification.
+afterEach(() => {
+  notifications.clean();
+});

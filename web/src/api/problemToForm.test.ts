@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Problem } from '@techorionai/constellation-ui-kit';
-import { problemToForm } from './problemToForm';
+import { vi } from 'vitest';
+import { applyProblem, problemToForm } from './problemToForm';
 
 function problem(code: string, status: number, errors?: Problem['errors']): Problem {
   return { type: 'about:blank', title: 'T', status, code, errors };
@@ -55,5 +56,21 @@ describe('problemToForm', () => {
     expect(problemToForm(problem('internal_error', 500), options).problem?.code).toBe(
       'internal_error',
     );
+  });
+});
+
+describe('applyProblem', () => {
+  it('puts the field errors on the form and gives the general text', () => {
+    const form = { setErrors: vi.fn() };
+    const result = applyProblem(
+      form,
+      problem('validation_failed', 422, [
+        { field: '/subject', code: 'x', message: 'Subject is bad.' },
+        { field: '/other', code: 'x', message: 'Other is bad.' },
+      ]),
+      options,
+    );
+    expect(form.setErrors).toHaveBeenCalledWith({ subject: 'Subject is bad.' });
+    expect(result.text).toBe('Other is bad.');
   });
 });

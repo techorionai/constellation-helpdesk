@@ -50,7 +50,7 @@ function setup(ticket: Record<string, unknown>, items: unknown[] = messages) {
     if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
     return jsonResponse(ticket);
   });
-  renderRoute(<TicketPage api={api} />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`);
+  renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
   return requests;
 }
 
@@ -67,7 +67,7 @@ describe('ticket page conversation', () => {
     const { api } = fakeApi(() =>
       jsonResponse({ items: [ticketOf(1, { channel: 'email' }), ticketOf(2, { channel: 'api' })] }),
     );
-    renderRoute(<TicketListPage api={api} />, '/tickets', '/tickets');
+    renderRoute(<TicketListPage />, '/tickets', '/tickets', api);
     await screen.findByText('Subject 1');
     const rows = screen.getAllByRole('row');
     expect(within(rows[1]!).getByText('Email')).toBeInTheDocument();
@@ -103,10 +103,11 @@ describe('ticket page conversation', () => {
     renderRoute(
       <>
         <Link to={`/tickets/${OTHER}`}>Other ticket</Link>
-        <TicketPage api={api} />
+        <TicketPage />
       </>,
       '/tickets/:ticketId',
       `/tickets/${TICKET_ID}`,
+      api,
     );
     await userEvent.click(await screen.findByRole('textbox', { name: 'Reply' }));
     await userEvent.paste('Draft');
@@ -130,12 +131,12 @@ describe('ticket page conversation', () => {
           ? jsonResponse(customerOf())
           : jsonResponse(ticketOf(1)),
     );
-    renderRoute(<TicketPage api={api} />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`);
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
     expect(await screen.findByText('Problem internal')).toBeInTheDocument();
   });
 
   // R-U10
-  it('R-U10 has no axe violation with a conversation', async () => {
+  it('U15 R-U10 has no axe violation with a conversation', async () => {
     setup(ticketOf(1), [
       ...messages,
       { ...messages[0], id: '0190f0e0-0000-7000-8000-000000000103', senderVerified: false },

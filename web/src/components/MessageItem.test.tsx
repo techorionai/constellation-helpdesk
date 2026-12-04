@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
-import { renderWithTheme } from '../test/render';
+import { renderApp } from '../test/render';
 import { ChannelBadge } from './ChannelBadge';
 import { MessageItem, type TicketMessage } from './MessageItem';
 
@@ -19,13 +19,13 @@ function messageOf(extra: Record<string, unknown>): TicketMessage {
 describe('channel and message of the web form', () => {
   // U9
   it('U9 the badge of the channel web is "Web form"', () => {
-    renderWithTheme(<ChannelBadge channel="web" />);
+    renderApp(<ChannelBadge channel="web" />);
     expect(screen.getByText('Web form')).toBeInTheDocument();
   });
 
   // U9
   it('U9 a customer_web message shows the warning and no email text', () => {
-    renderWithTheme(
+    renderApp(
       <ul>
         <MessageItem message={messageOf({})} />
       </ul>,
@@ -43,7 +43,7 @@ describe('channel and message of the web form', () => {
 
   // U9
   it('U9 a customer_email message keeps the email text', () => {
-    renderWithTheme(
+    renderApp(
       <ul>
         <MessageItem message={messageOf({ kind: 'customer_email' })} />
       </ul>,

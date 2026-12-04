@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { axeCheck, fakeApi, jsonResponse, problemResponse, renderWithTheme } from '../test/render';
+import { axeCheck, fakeApi, jsonResponse, problemResponse, renderApp } from '../test/render';
 import type { Recorded } from '../test/render';
 import { SupportFormPage } from './SupportFormPage';
 
@@ -49,7 +49,7 @@ describe('SupportFormPage', () => {
   // U13
   it('U13 a 202 with no body shows the success text and clears the form', async () => {
     const { api, requests } = server(ACCEPTED);
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     await fill();
     await send();
     expect(
@@ -74,7 +74,7 @@ describe('SupportFormPage', () => {
   // U5
   it('U5 checks the limits before the send', async () => {
     const { api, requests } = server(ACCEPTED);
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     await userEvent.type(screen.getByLabelText('Email'), 'not an email');
     await send();
     expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
@@ -85,9 +85,9 @@ describe('SupportFormPage', () => {
   });
 
   // U6
-  it('U6 the hidden field is out of the tab order, has aria-hidden, and the page has no axe violation', async () => {
+  it('U15 U6 the hidden field is out of the tab order, has aria-hidden, and the page has no axe violation', async () => {
     const { api } = server(ACCEPTED);
-    const { container } = renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    const { container } = renderApp(<SupportFormPage solver={solver()} />, { api });
     const hidden = screen.getByLabelText('Leave this field empty', { selector: 'input' });
     expect(hidden).toHaveAttribute('tabindex', '-1');
     expect(hidden).toHaveAttribute('autocomplete', 'off');
@@ -105,7 +105,7 @@ describe('SupportFormPage', () => {
     [503, 'unavailable', 'The service is not available. Try again later.'],
   ])('U7 the submission gives %i %s', async (status, code, expected) => {
     const { api } = server(() => problemResponse(status, code));
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     await fill();
     await send();
     expect(await screen.findByText(expected)).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe('SupportFormPage', () => {
     const { api } = server(() => {
       throw new TypeError('network');
     });
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     await fill();
     await send();
     expect(
@@ -129,7 +129,7 @@ describe('SupportFormPage', () => {
     const { api } = fakeApi(() =>
       problemResponse(status, status === 429 ? 'rate_limited' : 'unavailable'),
     );
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     const expected =
       status === 429
         ? 'Too many requests. Try again later.'
@@ -140,7 +140,7 @@ describe('SupportFormPage', () => {
   // U7
   it('U7 the challenge gives 404 and the page shows no form', async () => {
     const { api } = fakeApi(() => problemResponse(404, 'web_form_disabled'));
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     expect(await screen.findByText('The request form is not available.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
   });
@@ -155,7 +155,7 @@ describe('SupportFormPage', () => {
         ],
       }),
     );
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     await fill();
     await send();
     expect(await screen.findByText('The address is not valid.')).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe('SupportFormPage', () => {
       n === 1 ? problemResponse(422, 'invalid_proof') : ACCEPTED(),
     );
     const solve = solver();
-    renderWithTheme(<SupportFormPage api={api} solver={solve} />);
+    renderApp(<SupportFormPage solver={solve} />, { api });
     await fill();
     await send();
     expect(
@@ -184,7 +184,7 @@ describe('SupportFormPage', () => {
   // U8
   it('U8 two invalid_proof answers show the check text', async () => {
     const { api, requests } = server(() => problemResponse(422, 'invalid_proof'));
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     await fill();
     await send();
     expect(await screen.findByText('The check failed. Try again.')).toBeInTheDocument();
@@ -195,7 +195,7 @@ describe('SupportFormPage', () => {
   it('U4 a solver that finds no number shows the check text', async () => {
     const { api, requests } = server(ACCEPTED);
     const failing = vi.fn().mockRejectedValue(new Error('no number'));
-    renderWithTheme(<SupportFormPage api={api} solver={failing} />);
+    renderApp(<SupportFormPage solver={failing} />, { api });
     await fill();
     await send();
     expect(await screen.findByText('The check failed. Try again.')).toBeInTheDocument();
@@ -210,7 +210,7 @@ describe('SupportFormPage', () => {
       if (signal) signals.push(signal);
       return new Promise<number>(() => {});
     });
-    const { unmount } = renderWithTheme(<SupportFormPage api={api} solver={solve} />);
+    const { unmount } = renderApp(<SupportFormPage solver={solve} />, { api });
     await waitFor(() => expect(challengeCount(requests)).toBe(1));
     await waitFor(() => expect(signals.length).toBeGreaterThan(0));
     const last = signals[signals.length - 1]!;
@@ -223,7 +223,7 @@ describe('SupportFormPage', () => {
   it('U10 an algorithm that the page cannot compute starts no worker', async () => {
     const { api } = server(ACCEPTED, (n) => challengeOf(n, { algorithm: 'SHA-512' }));
     const solve = solver();
-    renderWithTheme(<SupportFormPage api={api} solver={solve} />);
+    renderApp(<SupportFormPage solver={solve} />, { api });
     expect(
       await screen.findByText('The request form is not available. Try again later.'),
     ).toBeInTheDocument();
@@ -236,7 +236,7 @@ describe('SupportFormPage', () => {
     const { api, requests } = server(ACCEPTED, (n) =>
       challengeOf(n, { salt: n === 3 ? `salt${n}?expires=${past}` : `salt${n}?expires=${FUTURE}` }),
     );
-    renderWithTheme(<SupportFormPage api={api} solver={solver()} />);
+    renderApp(<SupportFormPage solver={solver()} />, { api });
     await waitFor(() => expect(challengeCount(requests)).toBe(1));
     await fill();
     await send();
@@ -258,5 +258,37 @@ describe('SupportFormPage', () => {
     await waitFor(() => expect(submissionsOf(requests)).toHaveLength(3));
     const third = JSON.parse(atob((submissionsOf(requests)[2]!.body as { proof: string }).proof));
     expect(third.salt).toContain('salt4');
+  });
+
+  // U12
+  it('U12 shows the result texts on the page and no notification, and the hidden field has no style', async () => {
+    const { api } = server((_request, n) =>
+      n === 1
+        ? problemResponse(422, 'invalid_proof')
+        : n === 2
+          ? ACCEPTED()
+          : problemResponse(422, 'validation_failed', {
+              errors: [{ field: '/name', code: 'x', message: 'The name is bad.' }],
+            }),
+    );
+    renderApp(<SupportFormPage solver={solver()} />, { api });
+    const hidden = screen.getByLabelText('Leave this field empty', { selector: 'input' });
+    const box = hidden.closest('[aria-hidden="true"]');
+    expect(box).not.toBeNull();
+    expect(box).not.toHaveAttribute('style');
+    expect(box).toHaveClass('honeypot');
+    expect(hidden).toHaveAttribute('tabindex', '-1');
+    await fill();
+    await send();
+    // The first answer is invalid_proof. The page retries one time and gets the 202.
+    expect(
+      await screen.findByText('We received your request. We will reply by email.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Subject')).toHaveValue('');
+    await fill();
+    await send();
+    expect(await screen.findByText('The name is bad.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true');
+    expect(document.querySelector('.mantine-Notification-root')).toBeNull();
   });
 });

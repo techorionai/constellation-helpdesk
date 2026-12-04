@@ -38,7 +38,7 @@ function setup(put?: (r: Recorded) => Response) {
     }
     return jsonResponse({ items: POLICIES });
   });
-  renderRoute(<SlaPoliciesPage api={api} />, '/settings/sla', '/settings/sla');
+  renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
   return requests;
 }
 
@@ -51,7 +51,7 @@ async function rowOf(priority: string) {
 
 describe('SlaPoliciesPage', () => {
   // U10
-  it('U10 has no axe violation and a label for each input', async () => {
+  it('U15 U10 has no axe violation and a label for each input', async () => {
     setup();
     await screen.findByRole('heading', { name: 'SLA policies' });
     expect(
@@ -70,8 +70,9 @@ describe('SlaPoliciesPage', () => {
     expect(low.getAllByText('No target')).toHaveLength(2);
   });
 
-  // U8
+  // U8, U11
   it.each([
+    ['-1', true],
     ['0', true],
     ['1', false],
     ['525600', false],
@@ -155,9 +156,27 @@ describe('SlaPoliciesPage', () => {
     expect(save).toBeDisabled();
   });
 
-  it('shows a Problem for a failed load', async () => {
+  it('shows the permission text for a 403 load', async () => {
     const { api } = fakeApi(() => problemResponse(403, 'insufficient_scope'));
-    renderRoute(<SlaPoliciesPage api={api} />, '/settings/sla', '/settings/sla');
-    expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
+    renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
+    expect(
+      await screen.findByText('You do not have permission to see this page.'),
+    ).toBeInTheDocument();
+  });
+
+  // U11
+  it('U11 shows "SLA policy saved" after a save with 200', async () => {
+    setup();
+    const row = await rowOf('urgent');
+    const input = row.getByRole('textbox', { name: 'First response (minutes)' });
+    await userEvent.clear(input);
+    await userEvent.type(input, '30');
+    await userEvent.click(row.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('SLA policy saved')).toBeInTheDocument();
+    // The new row has the saved value and a disabled "Save" button.
+    const saved = await rowOf('urgent');
+    expect(saved.getByRole('textbox', { name: 'First response (minutes)' })).toHaveValue('30');
+    expect(saved.getByText('30 min')).toBeInTheDocument();
+    expect(saved.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });

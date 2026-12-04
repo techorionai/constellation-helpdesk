@@ -1,13 +1,48 @@
-import type { ReactElement } from 'react';
-import { render } from '@testing-library/react';
+import type { ReactElement, ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { ConstellationProvider } from '@techorionai/constellation-ui-kit';
+import { renderWithProviders } from '@techorionai/constellation-ui-kit/testing';
 import { axe } from 'vitest-axe';
-import { createApi } from '../api/client';
+import { ApiProvider } from '../api/ApiContext';
+import { createApi, type Api } from '../api/client';
 
-/** Render inside the provider of the kit. */
-export function renderWithTheme(ui: ReactElement) {
-  return render(<ConstellationProvider>{ui}</ConstellationProvider>);
+/** A new query client for each test. A failed query does not retry (guideline section 16.3). */
+export function testQueryClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: 0 } },
+  });
+}
+
+/** An API that answers each request with 404. Use `fakeApi` to record the requests. */
+const NO_API = createApi(async () => new Response('{}', { status: 404 }), 'http://localhost');
+
+export interface RenderAppOptions {
+  /** The API of the hooks. The default answers each request with 404. */
+  api?: Api;
+  /** The path of the router. The default is "/". */
+  path?: string;
+  /** The query client. The default is a new client. */
+  queryClient?: QueryClient;
+}
+
+/**
+ * Render inside the providers of the app (D14). The kit `renderWithProviders` gives
+ * `ConstellationProvider` with `env="test"`, `DatesProvider`, and `ModalsProvider`. The wrapper
+ * adds a new query client, the API, and a router.
+ */
+export function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
+  const queryClient = options.queryClient ?? testQueryClient();
+  const api = options.api ?? NO_API;
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={[options.path ?? '/']}>{children}</MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>
+    );
+  }
+  return { ...renderWithProviders(ui, { wrapper: Wrapper }), queryClient };
 }
 
 export function jsonResponse(body: unknown, status = 200, contentType = 'application/json') {
@@ -53,15 +88,22 @@ function Where() {
 }
 
 /** Render a page at a route pattern and a path. `data-testid="where"` shows the location. */
-export function renderRoute(element: ReactElement, pattern: string, path: string) {
-  return renderWithTheme(
-    <MemoryRouter initialEntries={[path]}>
+export function renderRoute(
+  element: ReactElement,
+  pattern: string,
+  path: string,
+  api?: Api,
+  queryClient?: QueryClient,
+) {
+  return renderApp(
+    <>
       <Routes>
         <Route path={pattern} element={element} />
         <Route path="*" element={<p>Other page</p>} />
       </Routes>
       <Where />
-    </MemoryRouter>,
+    </>,
+    { path, ...(api ? { api } : {}), ...(queryClient ? { queryClient } : {}) },
   );
 }
 
@@ -96,7 +138,22 @@ export function customerOf(extra: Record<string, unknown> = {}) {
   };
 }
 
-/** Run axe on the page. The `region` rule is off, because the app shell gives the landmarks. */
-export function axeCheck(element: Element = document.body) {
-  return axe(element, { rules: { region: { enabled: false } } });
+/**
+ * Run axe on the page in the light and the dark scheme. The `region` rule is off, because the app
+ * shell gives the landmarks. The result has the violations of both schemes.
+ */
+export async function axeCheck(element: Element = document.body) {
+  const root = document.documentElement;
+  const before = root.getAttribute('data-mantine-color-scheme');
+  const options = { rules: { region: { enabled: false } } };
+  try {
+    root.setAttribute('data-mantine-color-scheme', 'light');
+    const light = await axe(element, options);
+    root.setAttribute('data-mantine-color-scheme', 'dark');
+    const dark = await axe(element, options);
+    return { ...dark, violations: [...light.violations, ...dark.violations] };
+  } finally {
+    if (before === null) root.removeAttribute('data-mantine-color-scheme');
+    else root.setAttribute('data-mantine-color-scheme', before);
+  }
 }
