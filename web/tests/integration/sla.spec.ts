@@ -2,7 +2,7 @@
 // (run.mjs) starts the containers and makes the users. The tests run in serial mode, and the
 // first test makes the breached ticket. The poll interval of the SLA worker is 2 seconds.
 import { expect, test, type Page } from '@playwright/test';
-import { FORBIDDEN_TEXT, USERS, apiCall, login, watch } from './helpers';
+import { USERS, apiCall, login, userApiCall, watch } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(180_000);
@@ -123,20 +123,24 @@ test.describe('SLA', () => {
     }
   });
 
-  // E4
-  test('E4 shows the role text when the agent user saves a policy', async ({ page }) => {
-    const problems = watch(page, { allowResourceErrors: true });
+  // 32-I5 (replaces E4): the agent sees a read-only table, and the API refuses the change.
+  test('32-I5 shows a read-only table to the agent user, and the API gives 403', async ({
+    page,
+  }) => {
+    const problems = watch(page);
     await login(page, USERS.agent!, '/settings/sla');
-    const box = input(page, 'normal', 'Resolution');
-    await expect(box).toBeVisible();
-    const old = await box.inputValue();
-    await box.fill('5000');
-    const form = page.getByRole('form', { name: 'Change the normal policy' });
-    await form.getByRole('button', { name: 'Save' }).click();
-    await expect(form.getByText(FORBIDDEN_TEXT)).toBeVisible();
-    await page.reload();
-    await expect(input(page, 'normal', 'Resolution')).toHaveValue(old);
-    expect(problems.filter((p) => !p.includes('403'))).toEqual([]);
+    const table = page.getByRole('table');
+    await expect(table.getByRole('row', { name: /normal/ })).toBeVisible();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    const before = await apiCall('GET', '/v1/sla-policies');
+    const result = await userApiCall(page, 'PUT', '/v1/sla-policies/high', {
+      resolutionMinutes: 5000,
+    });
+    expect(result.status).toBe(403);
+    const after = await apiCall('GET', '/v1/sla-policies');
+    expect(after.body).toEqual(before.body);
+    expect(problems).toEqual([]);
   });
 
   // E5

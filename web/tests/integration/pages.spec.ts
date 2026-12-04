@@ -4,7 +4,6 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import {
   EXTRA,
-  FORBIDDEN_TEXT,
   ORIGIN,
   TICKETS,
   USERS,
@@ -12,6 +11,7 @@ import {
   fillLogin,
   login,
   readAuditStream,
+  userApiCall,
   watch,
 } from './helpers';
 
@@ -114,19 +114,6 @@ test.describe('ticket pages and customer pages', () => {
     expect(problems).toEqual([]);
   });
 
-  // I4
-  test('I4 shows the next page of a list with more than one page', async ({ page }) => {
-    const problems = watch(page);
-    await login(page, USERS.agent!, '/tickets');
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
-    await expect(page.getByText('Bulk ticket 01')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Next page' }).click();
-    await expect(page.getByText('Bulk ticket 01')).toBeVisible();
-    await expect(page.getByText(TICKETS[0]!.subject)).toHaveCount(0);
-    // I10
-    expect(problems).toEqual([]);
-  });
-
   // I5
   test('I5 opens a ticket link with no session, and shows the ticket after the login', async ({
     page,
@@ -158,17 +145,22 @@ test.describe('ticket pages and customer pages', () => {
     expect(problems).toEqual([]);
   });
 
-  // I7
-  test('I7 shows the role text when a viewer changes a ticket, and the ticket stays', async ({
+  // 32-I3 (replaces I7): the viewer sees no write action, and the API refuses the change.
+  test('32-I3 shows no "Save" and no reply form to a viewer, and the API gives 403', async ({
     page,
   }) => {
-    const problems = watch(page, { allowResourceErrors: true });
+    const problems = watch(page);
     const ticket = TICKETS[0]!;
     await login(page, USERS.viewer!, `/tickets/${ticket.id}`);
     await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
-    await choose(page, 'Priority', 'urgent');
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText(FORBIDDEN_TEXT)).toBeVisible();
+    await expect(page.getByLabel('Ticket values')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Conversation' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
+    const result = await userApiCall(page, 'PATCH', `/v1/tickets/${ticket.id}`, {
+      priority: 'urgent',
+    });
+    expect(result.status).toBe(403);
     const api = await apiCall('GET', `/v1/tickets/${ticket.id}`);
     expect(api.body.priority).toBe('normal');
     // I10

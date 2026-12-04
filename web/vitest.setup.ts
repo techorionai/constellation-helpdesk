@@ -4,11 +4,13 @@ import * as axeMatchers from 'vitest-axe/matchers';
 
 expect.extend(axeMatchers);
 
+// No media query matches, except the empty query. A browser matches the empty query, and
+// `mantine-datatable` uses it for a column with no `visibleMediaQuery`.
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   configurable: true,
   value: (query: string) => ({
-    matches: false,
+    matches: query.trim() === '',
     media: query,
     onchange: null,
     addListener: () => {},

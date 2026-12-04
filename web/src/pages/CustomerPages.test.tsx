@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   CUSTOMER_ID,
+  VIEWER_SCOPES,
   axeCheck,
   customerOf,
   fakeApi,
@@ -12,6 +13,7 @@ import {
   ticketOf,
   type Recorded,
 } from '../test/render';
+import { SCOPE } from '../lib/scopes';
 import { CustomerListPage } from './CustomerListPage';
 import { CustomerPage } from './CustomerPage';
 import { NewCustomerPage } from './NewCustomerPage';
@@ -19,7 +21,11 @@ import { NewCustomerPage } from './NewCustomerPage';
 const OTHER_ID = '0190f0e0-0000-7000-8000-0000000000bb';
 
 describe('CustomerListPage', () => {
-  function setup(lookup?: (r: Recorded) => Response) {
+  function setup(
+    lookup?: (r: Recorded) => Response,
+    scopes?: readonly string[],
+    path = '/customers',
+  ) {
     const { api, requests } = fakeApi((r) => {
       if (r.url.pathname === '/v1/customers:lookup') {
         return lookup ? lookup(r) : problemResponse(404, 'customer_not_found');
@@ -31,9 +37,82 @@ describe('CustomerListPage', () => {
             nextPageToken: 'tok-2',
           });
     });
-    renderRoute(<CustomerListPage />, '/customers', '/customers', api);
+    renderRoute(<CustomerListPage />, '/customers', path, api, undefined, scopes);
     return requests;
   }
+
+  // U5
+  it('U5 puts the page in the URL, and a page size change clears it', async () => {
+    const requests = setup();
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(requests[0]?.url.searchParams.get('pageSize')).toBe('25');
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent('pageToken=tok-2&page=2'),
+    );
+    expect(await screen.findByText('Page 2')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Rows per page' }));
+    await userEvent.click(await screen.findByRole('option', { name: '50', hidden: true }));
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(/^\/customers\?pageSize=50$/),
+    );
+    await waitFor(() => expect(requests.at(-1)?.url.searchParams.get('pageSize')).toBe('50'));
+    expect(requests.at(-1)?.url.searchParams.has('pageToken')).toBe(false);
+  });
+
+  // U5
+  it('U5 shows the skeleton on the first load', () => {
+    const { api } = fakeApi(() => new Promise<Response>(() => {}));
+    renderRoute(<CustomerListPage />, '/customers', '/customers', api);
+    expect(screen.getByRole('status', { name: 'Loading customers' })).toBeInTheDocument();
+  });
+
+  // U5
+  it('U5 shows the problem alert with "Try again" for a 503', async () => {
+    const { api } = fakeApi(() => problemResponse(503, 'unavailable'));
+    renderRoute(<CustomerListPage />, '/customers', '/customers', api);
+    expect(await screen.findByText('Problem unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  // U5
+  it('U5 shows the empty state with an icon', async () => {
+    const { api } = fakeApi(() => jsonResponse({ items: [] }));
+    renderRoute(<CustomerListPage />, '/customers', '/customers', api);
+    expect(
+      await screen.findByRole('heading', { name: 'No customers', level: 2 }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('svg.tabler-icon-address-book-off')).not.toBeNull();
+  });
+
+  // U5
+  it('U5 shows the text of a page link that is not valid', async () => {
+    const { api } = fakeApi((r) =>
+      r.url.searchParams.get('pageToken')
+        ? problemResponse(400, 'invalid_page_token')
+        : jsonResponse({ items: [customerOf()] }),
+    );
+    renderRoute(<CustomerListPage />, '/customers', '/customers?pageToken=old&page=4', api);
+    expect(await screen.findByText('This page link is not valid.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'First page' }));
+    expect(await screen.findByRole('link', { name: 'Carla Customer' })).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/customers$/);
+  });
+
+  // U7
+  it('U7 shows no "New customer" Button to a viewer', async () => {
+    setup(undefined, VIEWER_SCOPES);
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(screen.queryByRole('link', { name: 'New customer' })).not.toBeInTheDocument();
+  });
+
+  it('shows the "New customer" Button with an icon to an admin', async () => {
+    setup();
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    const button = screen.getByRole('link', { name: 'New customer' });
+    expect(button.querySelector('svg')).toHaveAttribute('width', '16');
+  });
 
   // U17
   it('U17 shows the rows with links and sends the page token', async () => {
@@ -107,16 +186,27 @@ describe('CustomerListPage', () => {
     ).toBeInTheDocument();
   });
 
-  // U22
-  it('U15 U22 has no axe violation', async () => {
+  // U16
+  it('U16 has no axe violation as an admin', async () => {
     setup();
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+
+  // U16
+  it('U16 has no axe violation as a viewer', async () => {
+    setup(undefined, VIEWER_SCOPES);
     await screen.findByRole('link', { name: 'Carla Customer' });
     expect(await axeCheck()).toHaveNoViolations();
   });
 });
 
 describe('CustomerPage', () => {
-  function setup(patch?: (r: Recorded) => Response, path = `/customers/${CUSTOMER_ID}`) {
+  function setup(
+    patch?: (r: Recorded) => Response,
+    path = `/customers/${CUSTOMER_ID}`,
+    scopes?: readonly string[],
+  ) {
     const { api, requests } = fakeApi((r) => {
       if (r.method === 'PATCH') {
         return patch ? patch(r) : jsonResponse({ ...customerOf(), ...(r.body as object) });
@@ -126,7 +216,7 @@ describe('CustomerPage', () => {
       }
       return jsonResponse(customerOf());
     });
-    renderRoute(<CustomerPage />, '/customers/:customerId', path, api);
+    renderRoute(<CustomerPage />, '/customers/:customerId', path, api, undefined, scopes);
     return requests;
   }
 
@@ -144,12 +234,39 @@ describe('CustomerPage', () => {
       'href',
       `/tickets/new?customerId=${CUSTOMER_ID}`,
     );
-    expect(screen.getByRole('link', { name: 'All tickets of this customer' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'View all tickets' })).toHaveAttribute(
       'href',
       `/tickets?customerId=${CUSTOMER_ID}`,
     );
     const list = requests.find((r) => r.url.pathname === '/v1/tickets');
     expect(list?.url.searchParams.get('customerId')).toBe(CUSTOMER_ID);
+    expect(list?.url.searchParams.get('pageSize')).toBe('25');
+  });
+
+  // U6
+  it('U6 shows no "New ticket" Button and a read-only list of values to a viewer', async () => {
+    setup(undefined, undefined, VIEWER_SCOPES);
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    await screen.findByRole('link', { name: 'Subject 1' });
+    expect(screen.queryByRole('link', { name: 'New ticket' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Customer values')).toHaveTextContent('+49 123');
+  });
+
+  it('loads no tickets and shows no "View all tickets" link without ticket:read', async () => {
+    const requests = setup(undefined, undefined, [SCOPE.customerRead]);
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    expect(screen.queryByRole('link', { name: 'View all tickets' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Tickets of the customer')).not.toBeInTheDocument();
+    expect(requests.some((r) => r.url.pathname === '/v1/tickets')).toBe(false);
+  });
+
+  // U16
+  it('U16 the customer page has no axe violation as a viewer', async () => {
+    setup(undefined, undefined, VIEWER_SCOPES);
+    await screen.findByRole('link', { name: 'Subject 1' });
+    expect(await axeCheck()).toHaveNoViolations();
   });
 
   it('shows a note when the ticket list has a next page', async () => {
@@ -159,7 +276,7 @@ describe('CustomerPage', () => {
         : jsonResponse(customerOf()),
     );
     renderRoute(<CustomerPage />, '/customers/:customerId', `/customers/${CUSTOMER_ID}`, api);
-    expect(await screen.findByText(/shows the first 50 tickets/)).toBeInTheDocument();
+    expect(await screen.findByText(/shows the first 25 tickets/)).toBeInTheDocument();
   });
 
   // U19

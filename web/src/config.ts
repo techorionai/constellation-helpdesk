@@ -1,3 +1,5 @@
+import { SCOPE } from './lib/scopes';
+
 /** The runtime config of the UI. The service gives it at /config.json. */
 export interface AppConfig {
   /** The issuer URL of identity. */
@@ -7,13 +9,13 @@ export interface AppConfig {
 }
 
 /** The 6 permission keys that the UI requests. Identity gives the intersection with the user. */
-export const SCOPES = [
-  'helpdesk:ticket:read',
-  'helpdesk:ticket:write',
-  'helpdesk:customer:read',
-  'helpdesk:customer:write',
-  'helpdesk:ticket:reply',
-  'helpdesk:sla_policy:write',
+export const SCOPES: string[] = [
+  SCOPE.ticketRead,
+  SCOPE.ticketWrite,
+  SCOPE.customerRead,
+  SCOPE.customerWrite,
+  SCOPE.ticketReply,
+  SCOPE.slaPolicyWrite,
 ];
 
 /** Get /config.json. It throws an Error if the request or the body is not good. */

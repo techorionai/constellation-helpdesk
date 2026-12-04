@@ -12,7 +12,7 @@ Each page in this table needs a login. The public page `/support` is in its own 
 | ----- | ---- | ---------- | -------------------------- |
 | `/tickets` | Ticket list with filters, the SLA column, and the filter "SLA breached" | `Tickets_list` | `ToolListTickets` |
 | `/tickets/new` | New ticket form | `Tickets_create`, `Customers_list`, `Customers_lookup` | `ToolCreateTicket`, `ToolListCustomers`, `ToolLookupCustomer` |
-| `/tickets/:ticketId` | Ticket page with the SLA panel, the change form, the conversation with the author type of each reply, and the reply form | `Tickets_get`, `Tickets_update`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
+| `/tickets/:ticketId` | Ticket page with the SLA panel, the change form, the conversation with the author of each reply, and the reply form | `Tickets_get`, `Tickets_update`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
 | `/customers` | Customer list and lookup by email | `Customers_list`, `Customers_lookup` | `ToolListCustomers`, `ToolLookupCustomer` |
 | `/customers/new` | New customer form | `Customers_create` | `ToolCreateCustomer` |
 | `/customers/:customerId` | Customer page with the change form and the tickets of the customer | `Customers_get`, `Customers_update`, `Tickets_list` with `customerId` | `ToolGetCustomer`, `ToolUpdateCustomer`, `ToolListTickets` |
@@ -21,12 +21,39 @@ Each page in this table needs a login. The public page `/support` is in its own 
 The ticket page and the customer page are at the paths of the link templates. See `docs/mcp.md`.
 
 - A route parameter that is not a UUID shows the "Page not found" page and sends no request. The UI also ignores a `customerId` query value that is not a UUID.
-- The ticket list keeps the filters `status`, `priority`, `customerId`, and `slaBreached` and the page token in the query string. A link and the back button keep them. A change of a filter clears the page token.
+- The ticket list and the customer list use `DataTable` of `mantine-datatable` `9.8.5` with `dataTableDefaults` of the kit. See "Lists".
 - A change form sends only the changed fields. If no field changed, the save button is off. An update cannot remove the description or the phone number, so the form needs the field if the value exists.
 - A change of the status to `closed` asks for a confirmation.
 - The new ticket form finds a customer by exact email, or by a list of the first page of customers.
 - The forms check the length limits of `docs/api.md` before a request. The server stays the source of truth. See "Forms".
-- Each data area has 4 states. The first load of a list shows a skeleton. A detail page shows a loader. An error shows the Problem with a "Try again" button. A 403 on a page load shows "You do not have permission to see this page." with no button. A list with no data shows an empty state. The ticket list with a filter shows "No tickets match this filter.".
+- Each data area has 4 states. The first load of a list shows a skeleton. A page change of a list shows the old rows with a loader. A detail page shows a loader. An error shows the Problem with a "Try again" button. A 403 on a page load shows "You do not have permission to see this page." with no button. A list with no data shows an empty state with a Tabler icon. The ticket list with a filter shows "No tickets match this filter." and a "Clear filters" button.
+
+### Lists
+
+The API lists have a cursor (`pageToken`) with no total count, no sort parameter, and no previous-page token. The order is `createdAt` descending, so each list shows the description "Newest first.". The columns have no sort control.
+
+- The URL has the filters, `pageSize`, `pageToken`, and `page`. `page` is the page number for the text "Page N" only. A link and the back button of the browser keep the state. Each page is a new history entry, so the back button goes to the previous page.
+- The page sizes are 25, 50, and 100. The default is 25. A value that is not in the list gives 25. The UI sends `pageSize` to the API.
+- The pager has the buttons "First page" and "Next page", the text "Page N", and the select "Rows per page". Without `pageToken`, the pager shows page 1 and ignores `page`. When `page` is not an integer of 2 or more, the pager shows no page number. While the next page loads, the list shows the old rows and "Next page" is disabled.
+- A change of a filter or of the page size clears `pageToken` and `page`.
+- The API gives 400 `invalid_page_token` for an old bookmark or a changed URL. The list then shows "This page link is not valid." and a "First page" button. The button removes `pageToken` and `page` and keeps the filters.
+- Ticket list columns: the number and the subject (one link to the ticket page), status (a badge with `statusColor`), priority, SLA, channel, and created. The created column shows a relative time with the absolute time in a tooltip. The filters "Status", "Priority", and "SLA breached" are above the table. Below the `sm` breakpoint, they are in a drawer that the "Filters" button opens. "Clear filters" removes all filters.
+- Customer list columns: name (a link), email, phone, and created. Phone and created are hidden below the `sm` breakpoint.
+- The customer page shows the first 25 tickets of the customer in a Mantine `Table`, and the link "View all tickets" to `/tickets?customerId=<id>`.
+- `statusColor` of `src/lib/status.ts` gives the badge color of a ticket status: `open` `constellation`, `pending` `orange`, `resolved` `green`, `closed` `gray`, and `gray` for an unknown value.
+
+### Spotlight
+
+`Ctrl K` (`⌘ K` on macOS) or the "Search" button of the header opens the Spotlight.
+
+- Actions: go to "Tickets", "Customers", and "SLA policies" (the nav rule of "Write actions and scopes"). "New ticket" and "New customer" show only with the write scope. Each action has a Tabler icon, a label, and a description.
+- The search waits 300 ms after the last key. A UUID calls `Tickets_get` and `Customers_get`. An email address calls `Customers_lookup`. Each other text shows "Type a ticket ID or a customer email address." and sends no request. The search skips an operation when the user does not have its read scope.
+- A 404 or a 403 gives no result for that operation. When no call finds a record, the Spotlight shows "No ticket or customer found.". A status 0, 408, 429, or 500 to 599 shows "The search failed. Try again.". When another call finds a record, the Spotlight shows the record and the failure text under it. When the user has no scope for a call of the value, the Spotlight shows "You do not have the permission to search for this value." and sends no request. The search shows at most 10 results.
+- The search queries use the keys `ticketKeys.detail(id)`, `customerKeys.detail(id)`, and `customerKeys.lookup(email)`. They do not start the progress bar. The lookup result is stale at once (`staleTime: 0`), so a new search calls `Customers_lookup` again.
+
+### Progress bar
+
+The kit `AppLayout` renders the navigation progress bar. The hook `useFetchProgress` of `src/lib/progress.ts` starts the bar when the first load of a query starts. A first load is a query with no data yet. The hook completes the bar when no first load runs. A background refetch, a page change of a list, and a Spotlight search do not start the bar. A query that shows placeholder data (`keepPreviousData`) is not a first load.
 
 ### The public request form
 
@@ -93,7 +120,7 @@ The ticket page shows the conversation under the ticket fields, and the reply fo
 - A text of more than 2000 characters shows the first 2000 characters and a "Show all" button. A message with `textTruncated` shows "The message is longer. The full message is not stored."
 - A message of the kind `customer_email` shows the badge "Sender not verified" and the text "The email checks found no proof of the sender address." unless `senderVerified` is `true`.
 - An attachment shows its file name and its size. The UI has no download.
-- The reply form has one text area (1 to 65536 characters). A closed ticket has no reply form and shows "This ticket is closed."
+- The reply form has one text area (1 to 65536 characters). For a closed ticket, the form shows with the text area and the "Send reply" button disabled. A tooltip on the button says "You cannot reply to a closed ticket.".
 - The UI accepts an unknown value of each response union. An unknown `kind` shows the label "Message". An unknown `channel` shows its raw value in the badge. An unknown delivery state shows the badge "Unknown". An unknown failure code shows "The email was not sent."
 
 Each reply shows a badge for its delivery state: `pending`, `accepted`, `sent`, or `failed`. A `failed` reply shows the text of its failure code:
@@ -128,12 +155,26 @@ Only a ticket with an `sla` value shows SLA data. A ticket from before `v0.9.0` 
 | No target | "No target" |
 
 - After a priority change, the panel and the badge show the `sla` of the `Tickets_update` response. A target that goes away shows "No target". A new target shows its due time. A target that breaches at once shows "Breached".
-- A reply of the kind `agent_reply` shows a badge of its `authorType`: "Agent" (`agent`), "Person" (`user`), "Service" (`service`), or "Workflow" (`workflow`). A reply with `actId` shows "Agent for a person". An unknown value or no value shows no badge.
-- The page `/settings/sla` lists the 4 policies. Each priority has 2 inputs in minutes and a "Save" button. An empty input means no target. The form accepts 1 to 525600 and shows each value also in hours and days. "Save" is off while the row has no change. The row shows the values of the response after a save. A user without `helpdesk:sla_policy:write` gets "Your role does not permit this action." The navigation has the link "SLA policies".
+- A reply of the kind `agent_reply` shows its author with the kit `ActorBadge`. With `actId`, the badge shows the agent `actId`, the word "for", and the user `authorId`. Without `actId`, the badge has the type `authorType` and the ID `authorId`. A reply with no `authorType` comes from before that field, and only users made replies then, so the type is `user`. The API gives no names. When an ID is the `sub` of the current user, the badge shows the name of that user. Else it shows the type and the first 8 characters of the ID, for example "User 0190f0e0", with the full ID in a tooltip. An unknown type shows "Unknown actor". A customer message keeps the label "Customer".
+- The page `/settings/sla` lists the 4 policies. Each priority has 2 inputs in minutes and a "Save" button. An empty input means no target. The form accepts 1 to 525600 and shows each value also in hours and days. "Save" is off while the row has no change. The row shows the values of the response after a save. A user without `helpdesk:sla_policy:write` sees the policies in a read-only table. The navigation has the link "SLA policies".
 
 ### Write actions and scopes
 
-The UI shows the write actions to each user. The API checks each scope (VISION section 6.7). A 403 of a change shows "Your role does not permit this action." Issue #32 hides the actions by scope.
+The UI hides each action when the user does not have its scope (guideline section 13.2). The UI reads the granted scopes with `ScopeGate` and `hasScope` of the kit. Pages use the constants of `src/lib/scopes.ts` and do not compare scope strings. The API is still the only security check (VISION section 6.7). A 403 of a change shows "Your role does not permit this action."
+
+| Action | MCP tool | Scope | Without the scope |
+| ------ | -------- | ----- | ----------------- |
+| "New ticket" (ticket list, customer page, Spotlight), page `/tickets/new` | `create_ticket` | `helpdesk:ticket:write` | Hidden. The page shows the permission text. |
+| Save ticket, close ticket | `update_ticket` | `helpdesk:ticket:write` | The ticket values show in a read-only list |
+| Send reply | `reply_to_ticket` | `helpdesk:ticket:reply` | No reply form |
+| "New customer" (customer list, Spotlight), page `/customers/new` | `create_customer` | `helpdesk:customer:write` | Hidden. The page shows the permission text. |
+| Save customer | `update_customer` | `helpdesk:customer:write` | The customer values show in a read-only list |
+| Save SLA policy | `update_sla_policy` | `helpdesk:sla_policy:write` | The policies show in a read-only table |
+| Ticket list, filters, pager, SLA policy page | `list_tickets`, `list_sla_policies` | `helpdesk:ticket:read` | The nav items "Tickets" and "SLA policies" are not shown. The page shows the permission text. |
+| Customer list, pager | `list_customers` | `helpdesk:customer:read` | The nav item "Customers" is not shown. The page shows the permission text. |
+| Spotlight search | `get_ticket`, `get_customer`, `lookup_customer` | `helpdesk:ticket:read`, `helpdesk:customer:read` | The search skips the operation |
+
+A page without its read scope shows "You do not have permission to see this page." and sends no request. The ticket page and the customer page need the read scope of their record. A closed ticket shows the reply form to a user with the reply scope. The "Send reply" button is disabled and a tooltip gives the reason.
 
 ## Providers
 
@@ -146,16 +187,16 @@ The UI shows the write actions to each user. The API checks each scope (VISION s
 5. `RouterProvider` with a data router of `createBrowserRouter`.
 6. `AuthProvider` of the kit, with `navigate={(path) => navigate(path, { replace: true })}`.
 7. `ApiProvider` with the API client of the login.
-8. `AppLayout` of the kit with `appIcon` and `userMenu={<UserMenu />}`.
+8. `AppSpotlight`, then `AppLayout` of the kit with `appIcon`, `withSpotlight`, the nav items of the scopes of the user, and `userMenu={<UserMenu />}`. The header has the app icon, the app name, the "Search" button, `ColorSchemeToggle`, and the user menu. Each nav item has a Tabler icon with `ICON_SM` and `ICON_STROKE_SM`.
 9. `ErrorBoundary` and the `Outlet` with the page of the route.
 
-The root route of the router is a layout route. Its element has the items 6 to 9, and the pages are its child routes. The error element of the root route gives a render error to the `ErrorBoundary` outside the router. The router is a data router, because the `useBlocker` hook of the unsaved changes guard works only in a data router.
+The root route of the router is a layout route. Its element has the items 6 to 9 and calls `useFetchProgress`, and the pages are its child routes. The error element of the root route gives a render error to the `ErrorBoundary` outside the router. The router is a data router, because the `useBlocker` hook of the unsaved changes guard works only in a data router.
 
 The router is outside `AuthProvider`, so the kit goes to the return path of the login with the router and with no page load. This order is different from guideline 2.4 of the planner repository. The app does not mount `NavigationProgress`, because `AppLayout` renders it.
 
 The page `/support` has `ConstellationProvider`, its own `QueryClientProvider`, and `ApiProvider`. It has no `AuthProvider`.
 
-`src/main.tsx` imports the styles in this order: `@mantine/core`, `@mantine/dates`, `@mantine/notifications`, `@mantine/spotlight`, `@mantine/nprogress`, and the kit. `postcss.config.cjs` has the breakpoint variables of the kit theme.
+`src/main.tsx` imports the styles in this order: `@mantine/core`, `@mantine/dates`, `@mantine/notifications`, `@mantine/spotlight`, `@mantine/nprogress`, `mantine-datatable`, and the kit. The app installs `mantine-datatable` `9.8.5` and `clsx` `2.1.1` with exact versions, as `docs/components.md` of the kit asks. `postcss.config.cjs` has the breakpoint variables of the kit theme.
 
 ## Forms
 
@@ -179,7 +220,7 @@ The query client has these defaults: `staleTime` 30 seconds, `refetchOnWindowFoc
 | `SlaPolicies_update` | `setQueryData` of the changed policy in `slaPolicyKeys.list()`. |
 | `Customers_lookup` | `setQueryData(customerKeys.detail(id), customer)` for a found customer. |
 
-The ticket list uses `placeholderData: keepPreviousData`, so the rows of the previous page stay on the screen while the next page loads.
+The ticket list and the customer list use `placeholderData: keepPreviousData`, so the rows of the previous page stay on the screen while the next page loads.
 
 ## Change forms and unsaved changes
 
@@ -221,7 +262,8 @@ Each time that a page shows is in a `<time>` element with the `dateTime` attribu
 | `web/src/` | The source code of the app. |
 | `web/src/api/` | The API client, the query client, and one file for each resource with its key factory and its query and mutation hooks: `tickets.ts`, `customers.ts`, `messages.ts`, and `slaPolicies.ts`. |
 | `web/src/forms/` | `schemas.ts` with one Zod schema for each form, and the reply form. |
-| `web/src/lib/` | `zod.ts` (the Zod config), `dayjs.ts` (the dayjs plugins), `format.ts` (the format helpers), `ids.ts` (the checks of IDs and addresses), and `notify.ts` (the success notification). |
+| `web/src/lib/` | The helpers. `zod.ts` (the Zod config), `dayjs.ts` (the dayjs plugins), `format.ts` (the format helpers), `ids.ts` (the checks of IDs and addresses), and `notify.ts` (the success notification). `scopes.ts` (the scope constants), `status.ts` (`statusColor`), `paging.ts` (the URL state of a list), and `progress.ts` (`useFetchProgress`). |
+| `web/src/components/` | The shared parts of the pages, for example `ListPager.tsx`, `AppSpotlight.tsx`, `navItems.tsx`, and `MessageItem.tsx`. |
 | `web/src/api/schema.d.ts` | The API types. `openapi-typescript` generates this file from `api/openapi/Constellation.Helpdesk.openapi.yaml`. It is in git. |
 | `web/embed.go`, `web/embed_none.go` | The embed of `web/dist` with the build tag `webui`, and the empty source without the tag. |
 | `internal/handlers/web/` | The handler that serves the UI. |
@@ -303,7 +345,7 @@ The user goes to the hosted login of identity with a full-page redirect, and com
 
 The UI requests the 6 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, and `helpdesk:sla_policy:write`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. Only an `admin` gets the key `helpdesk:sla_policy:write`. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`, and the kit shows the error.
 
-The API checks the scopes on each request. The UI does not read the claims of the access token. Thus a user with read permissions can see each write action. When the user uses it, the API gives 403 and the UI shows "Your role does not permit this action."
+The UI reads the granted scopes from the `scope` field of the token response through the kit (`useAuth().scopes`). It does not read the claims of the access token. The UI hides the actions that the user does not have the scope for. See "Write actions and scopes". The API still checks the scopes on each request, and it is the only security check. A 403 shows "Your role does not permit this action."
 
 ## Local development
 

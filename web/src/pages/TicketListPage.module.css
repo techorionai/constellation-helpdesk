@@ -1,0 +1,8 @@
+/*
+ * A badge in a table cell keeps the width of its text. The Mantine badge label cuts its text to
+ * fit the cell, so a narrow screen showed "o..." in place of "open". The table scrolls in its
+ * scroll area on a narrow screen (guideline section 9.3).
+ */
+.badgeCell :global(.mantine-Badge-root) {
+  min-width: max-content;
+}

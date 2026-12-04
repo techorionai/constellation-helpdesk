@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { ActorBadge, useAuth, type Actor, type AuthUser } from '@techorionai/constellation-ui-kit';
 import type { TicketMessage } from '../api/messages';
-import { AuthorTypeBadge } from './AuthorTypeBadge';
 import classes from './MessageItem.module.css';
 import { RelativeTime } from './Time';
 
@@ -41,6 +41,33 @@ export function kindLabel(kind: string): string {
   return 'Message';
 }
 
+/** An actor with the name of the current user when the ID is the `sub` of that user (D10). */
+function actorOf(type: string, id: string, user: AuthUser | null): Actor {
+  const name = user && user.sub === id ? user.name : undefined;
+  return name ? { type, id, name } : { type, id };
+}
+
+/** The name of an author with no ID. The API contract has `authorId` as an optional field. */
+export const NO_AUTHOR_ID_NAME = 'Unknown';
+
+/**
+ * The author of an agent reply (D10). With `actId`, an agent acted for the user `authorId`.
+ * A reply from before the field `authorType` came from a user. A reply with no `authorId` shows
+ * the badge of the type with the name "Unknown" and no ID, and no "for" part.
+ */
+export function ReplyAuthor({ message }: { message: TicketMessage }) {
+  const { user } = useAuth();
+  const authorId = message.authorId;
+  if (message.actId !== undefined) {
+    const agent = actorOf('agent', message.actId, user);
+    if (!authorId) return <ActorBadge actor={agent} />;
+    return <ActorBadge actor={agent} forActor={actorOf('user', authorId, user)} />;
+  }
+  const type = message.authorType ?? 'user';
+  if (!authorId) return <ActorBadge actor={{ type, id: '', name: NO_AUTHOR_ID_NAME }} />;
+  return <ActorBadge actor={actorOf(type, authorId, user)} />;
+}
+
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
@@ -69,9 +96,7 @@ export function MessageItem({ message }: { message: TicketMessage }) {
           <Text size="sm" c="dimmed">
             <RelativeTime value={message.createdAt} />
           </Text>
-          {message.kind === 'agent_reply' ? (
-            <AuthorTypeBadge authorType={message.authorType} actId={message.actId} />
-          ) : null}
+          {message.kind === 'agent_reply' ? <ReplyAuthor message={message} /> : null}
           {message.deliveryStatus !== undefined ? (
             <Badge
               variant="light"

@@ -8,6 +8,7 @@ import '@mantine/dates/styles.css';
 import '@mantine/notifications/styles.css';
 import '@mantine/spotlight/styles.css';
 import '@mantine/nprogress/styles.css';
+import 'mantine-datatable/styles.css';
 import '@techorionai/constellation-ui-kit/styles.css';
 import { Root } from './Root';
 

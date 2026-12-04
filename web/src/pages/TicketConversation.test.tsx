@@ -68,7 +68,7 @@ describe('ticket page conversation', () => {
       jsonResponse({ items: [ticketOf(1, { channel: 'email' }), ticketOf(2, { channel: 'api' })] }),
     );
     renderRoute(<TicketListPage />, '/tickets', '/tickets', api);
-    await screen.findByText('Subject 1');
+    await screen.findByRole('link', { name: '#1 Subject 1' });
     const rows = screen.getAllByRole('row');
     expect(within(rows[1]!).getByText('Email')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('API')).toBeInTheDocument();
@@ -115,12 +115,17 @@ describe('ticket page conversation', () => {
     expect(await screen.findByRole('textbox', { name: 'Reply' })).toHaveValue('');
   });
 
-  // R-U9
-  it('R-U9 hides the reply form for a closed ticket', async () => {
-    setup(ticketOf(1, { status: 'closed' }));
+  // U9 (replaces R-U9)
+  it('U9 shows the reply form of a closed ticket with "Send reply" disabled and the reason', async () => {
+    const requests = setup(ticketOf(1, { status: 'closed' }));
     await screen.findByRole('heading', { name: 'Ticket 1' });
-    expect(await screen.findByText('This ticket is closed.')).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
+    expect(await screen.findByRole('textbox', { name: 'Reply' })).toBeDisabled();
+    const send = screen.getByRole('button', { name: 'Send reply' });
+    expect(send).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(send);
+    expect(requests.some((r) => r.method === 'POST')).toBe(false);
+    await userEvent.hover(send);
+    expect(await screen.findByText('You cannot reply to a closed ticket.')).toBeInTheDocument();
   });
 
   it('shows the problem when the conversation does not load', async () => {

@@ -1,6 +1,12 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useHelpdeskApi } from './ApiContext';
-import { unwrap } from './client';
+import { unwrap, type Api } from './client';
 import type { components, operations } from './schema';
 
 export type Ticket = components['schemas']['Ticket'];
@@ -27,13 +33,18 @@ export function useTickets(filters: TicketFilters) {
   });
 }
 
-export function useTicket(id: string) {
-  const api = useHelpdeskApi();
-  return useQuery({
+/** The query of one ticket. The ticket page and the Spotlight search use it. */
+export function ticketQuery(api: Api, id: string) {
+  return queryOptions({
     queryKey: ticketKeys.detail(id),
     queryFn: ({ signal }) =>
       unwrap(api.GET('/v1/tickets/{ticketId}', { params: { path: { ticketId: id } }, signal })),
   });
+}
+
+export function useTicket(id: string) {
+  const api = useHelpdeskApi();
+  return useQuery(ticketQuery(api, id));
 }
 
 /** Create a ticket. The lists load again (D8). */

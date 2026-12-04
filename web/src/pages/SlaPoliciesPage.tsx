@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Group, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Button, Group, Paper, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
-import { PageHeader, type Problem } from '@techorionai/constellation-ui-kit';
+import { PageHeader, ScopeGate, type Problem } from '@techorionai/constellation-ui-kit';
 import { applyProblem, type FormErrors } from '../api/problemToForm';
 import {
   useSlaPolicies,
@@ -17,6 +17,7 @@ import { useRecordValues } from '../forms/useRecordValues';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { formatDuration } from '../lib/format';
 import { notifySuccess } from '../lib/notify';
+import { SCOPE } from '../lib/scopes';
 
 const FIELDS = ['firstResponseMinutes', 'resolutionMinutes'];
 
@@ -52,12 +53,17 @@ export function SlaPoliciesPage() {
     body = <LoadError problem={query.error} onRetry={() => void query.refetch()} />;
   } else {
     body = (
-      <Stack>
-        {query.data.items.map((policy) => (
-          // The row stays for one priority. New data of the policy does not remove a change.
-          <PolicyRow key={policy.priority} policy={policy} register={register} />
-        ))}
-      </Stack>
+      <ScopeGate
+        scope={SCOPE.slaPolicyWrite}
+        fallback={<PolicyTable policies={query.data.items} />}
+      >
+        <Stack>
+          {query.data.items.map((policy) => (
+            // The row stays for one priority. New data of the policy does not remove a change.
+            <PolicyRow key={policy.priority} policy={policy} register={register} />
+          ))}
+        </Stack>
+      </ScopeGate>
     );
   }
   return (
@@ -65,6 +71,42 @@ export function SlaPoliciesPage() {
       <PageHeader title="SLA policies" description={DESCRIPTION} />
       {body}
     </>
+  );
+}
+
+/** The text of a target in minutes, for example "1 d 3 h". No value is "No target". */
+function target(value: number | undefined): string {
+  return value === undefined ? 'No target' : formatDuration(value * 60_000);
+}
+
+/** The policies for a user without `helpdesk:sla_policy:write` (D7). */
+function PolicyTable({ policies }: { policies: SlaPolicy[] }) {
+  return (
+    <Table.ScrollContainer minWidth={500}>
+      <Table withTableBorder>
+        <Table.Caption>The SLA policies. Your role can only read them.</Table.Caption>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Priority</Table.Th>
+            <Table.Th>First response</Table.Th>
+            <Table.Th>Resolution</Table.Th>
+            <Table.Th>Changed</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {policies.map((policy) => (
+            <Table.Tr key={policy.priority}>
+              <Table.Td>{policy.priority}</Table.Td>
+              <Table.Td>{target(policy.firstResponseMinutes)}</Table.Td>
+              <Table.Td>{target(policy.resolutionMinutes)}</Table.Td>
+              <Table.Td>
+                <DateTime value={policy.updatedAt} />
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
   );
 }
 
