@@ -34,7 +34,7 @@ The API lists have a cursor (`pageToken`) with no total count, no sort parameter
 
 - The URL has the filters, `pageSize`, `pageToken`, and `page`. `page` is the page number for the text "Page N" only. A link and the back button of the browser keep the state. Each page is a new history entry, so the back button goes to the previous page.
 - The page sizes are 25, 50, and 100. The default is 25. A value that is not in the list gives 25. The UI sends `pageSize` to the API.
-- The pager has the buttons "First page" and "Next page", the text "Page N", and the select "Rows per page". Without `pageToken`, the pager shows page 1 and ignores `page`. When `page` is not an integer of 2 or more, the pager shows no page number.
+- The pager has the buttons "First page" and "Next page", the text "Page N", and the select "Rows per page". Without `pageToken`, the pager shows page 1 and ignores `page`. When `page` is not an integer of 2 or more, the pager shows no page number. While the next page loads, the list shows the old rows and "Next page" is disabled.
 - A change of a filter or of the page size clears `pageToken` and `page`.
 - The API gives 400 `invalid_page_token` for an old bookmark or a changed URL. The list then shows "This page link is not valid." and a "First page" button. The button removes `pageToken` and `page` and keeps the filters.
 - Ticket list columns: the number and the subject (one link to the ticket page), status (a badge with `statusColor`), priority, SLA, channel, and created. The created column shows a relative time with the absolute time in a tooltip. The filters "Status", "Priority", and "SLA breached" are above the table. Below the `sm` breakpoint, they are in a drawer that the "Filters" button opens. "Clear filters" removes all filters.
@@ -48,12 +48,12 @@ The API lists have a cursor (`pageToken`) with no total count, no sort parameter
 
 - Actions: go to "Tickets", "Customers", and "SLA policies" (the nav rule of "Write actions and scopes"). "New ticket" and "New customer" show only with the write scope. Each action has a Tabler icon, a label, and a description.
 - The search waits 300 ms after the last key. A UUID calls `Tickets_get` and `Customers_get`. An email address calls `Customers_lookup`. Each other text shows "Type a ticket ID or a customer email address." and sends no request. The search skips an operation when the user does not have its read scope.
-- A 404 or a 403 gives no result for that operation. When no call finds a record, the Spotlight shows "No ticket or customer found.". A status 0, 408, 429, or 500 to 599 shows "The search failed. Try again.". The search shows at most 10 results.
-- The search queries use the keys `ticketKeys.detail(id)`, `customerKeys.detail(id)`, and `customerKeys.lookup(email)`. They do not start the progress bar.
+- A 404 or a 403 gives no result for that operation. When no call finds a record, the Spotlight shows "No ticket or customer found.". A status 0, 408, 429, or 500 to 599 shows "The search failed. Try again.". When another call finds a record, the Spotlight shows the record and the failure text under it. When the user has no scope for a call of the value, the Spotlight shows "You do not have the permission to search for this value." and sends no request. The search shows at most 10 results.
+- The search queries use the keys `ticketKeys.detail(id)`, `customerKeys.detail(id)`, and `customerKeys.lookup(email)`. They do not start the progress bar. The lookup result is stale at once (`staleTime: 0`), so a new search calls `Customers_lookup` again.
 
 ### Progress bar
 
-The kit `AppLayout` renders the navigation progress bar. The hook `useFetchProgress` of `src/lib/progress.ts` starts the bar when the first load of a query starts. A first load is a query with no data yet. The hook completes the bar when no first load runs. A background refetch, a page change of a list, and a Spotlight search do not start the bar.
+The kit `AppLayout` renders the navigation progress bar. The hook `useFetchProgress` of `src/lib/progress.ts` starts the bar when the first load of a query starts. A first load is a query with no data yet. The hook completes the bar when no first load runs. A background refetch, a page change of a list, and a Spotlight search do not start the bar. A query that shows placeholder data (`keepPreviousData`) is not a first load.
 
 ### The public request form
 
