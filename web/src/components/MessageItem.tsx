@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
-import type { components } from '../api/schema';
+import type { TicketMessage } from '../api/messages';
 import { AuthorTypeBadge } from './AuthorTypeBadge';
-import { formatTime } from './messages';
+import classes from './MessageItem.module.css';
+import { RelativeTime } from './Time';
 
-export type TicketMessage = components['schemas']['TicketMessage'];
+export type { TicketMessage };
 
 /** A message text with more characters than this shows cut, with a "Show all" button (D9). */
 export const TEXT_LIMIT = 2000;
@@ -61,12 +62,12 @@ export function MessageItem({ message }: { message: TicketMessage }) {
   const failed = message.deliveryStatus === 'failed' || message.failureCode !== undefined;
 
   return (
-    <Paper withBorder p="sm" component="li" style={{ listStyle: 'none' }}>
+    <Paper withBorder p="sm" component="li" className={classes.item}>
       <Stack gap="xs">
         <Group gap="xs">
           <Text fw={600}>{kindLabel(message.kind)}</Text>
           <Text size="sm" c="dimmed">
-            {formatTime(message.createdAt)}
+            <RelativeTime value={message.createdAt} />
           </Text>
           {message.kind === 'agent_reply' ? (
             <AuthorTypeBadge authorType={message.authorType} actId={message.actId} />
@@ -96,7 +97,7 @@ export function MessageItem({ message }: { message: TicketMessage }) {
             {message.kind === 'customer_web' ? WEB_UNVERIFIED_TEXT : UNVERIFIED_TEXT}
           </Text>
         ) : null}
-        <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</Text>
+        <Text className={classes.body}>{text}</Text>
         {cut ? (
           <Group>
             <Button variant="default" size="xs" onClick={() => setShowAll(true)}>

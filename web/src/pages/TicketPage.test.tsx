@@ -28,7 +28,7 @@ function setup(
     if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
     return jsonResponse(ticket);
   });
-  renderRoute(<TicketPage api={api} />, '/tickets/:ticketId', path);
+  renderRoute(<TicketPage />, '/tickets/:ticketId', path, api);
   return requests;
 }
 
@@ -52,7 +52,7 @@ describe('TicketPage', () => {
           ? problemResponse(500, 'internal')
           : jsonResponse(ticketOf(1)),
     );
-    renderRoute(<TicketPage api={api} />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`);
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
     expect(
       await screen.findByRole('link', { name: 'Customer (the customer data did not load)' }),
     ).toBeInTheDocument();
@@ -100,7 +100,7 @@ describe('TicketPage', () => {
   // U10
   it('U10 shows the not found page for a 404 ticket_not_found', async () => {
     const { api } = fakeApi(() => problemResponse(404, 'ticket_not_found'));
-    renderRoute(<TicketPage api={api} />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`);
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 
@@ -154,7 +154,7 @@ describe('TicketPage', () => {
   });
 
   // U22
-  it('U22 has no axe violation, also with field errors', async () => {
+  it('U15 U22 has no axe violation, also with field errors', async () => {
     setup();
     await screen.findByRole('link', { name: /Carla/ });
     await userEvent.clear(screen.getByRole('textbox', { name: 'Subject' }));
@@ -213,5 +213,66 @@ describe('TicketPage SLA panel', () => {
     await change('high');
     await screen.findByText('Priority: high').catch(() => undefined);
     expect(screen.getByRole('row', { name: /^First response/ })).toHaveTextContent('Breached');
+  });
+});
+
+describe('TicketPage queries', () => {
+  // U4
+  it('U4 sends only the priority, shows "Ticket saved" and the SLA of the response, and sends no second GET', async () => {
+    const future = new Date(Date.now() + 3 * 3600_000).toISOString();
+    const requests = setup(ticketOf(1), (r) =>
+      jsonResponse({
+        ...ticketOf(1),
+        ...(r.body as object),
+        updatedAt: '2026-11-02T10:00:00Z',
+        sla: { firstResponse: { dueAt: future, breached: false, paused: false } },
+      }),
+    );
+    await screen.findByRole('heading', { name: 'Ticket 1' });
+    expect(screen.queryByRole('heading', { name: 'SLA' })).toBeNull();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Priority' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'urgent', hidden: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Ticket saved')).toBeInTheDocument();
+    expect(patches(requests)[0]?.body).toEqual({ priority: 'urgent' });
+    expect(screen.getByText('Priority: urgent')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^First response/ })).toHaveTextContent('left');
+    const gets = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname === `/v1/tickets/${TICKET_ID}`,
+    );
+    expect(gets).toHaveLength(1);
+  });
+
+  // U5
+  it('U5 shows ProblemAlert with "Try again" for a 503, and the ticket after the click', async () => {
+    let calls = 0;
+    const { api } = fakeApi((r) => {
+      if (r.url.pathname.endsWith('/messages')) return jsonResponse({ items: [] });
+      if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
+      calls += 1;
+      return calls === 1 ? problemResponse(503, 'unavailable') : jsonResponse(ticketOf(1));
+    });
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
+    expect(await screen.findByText('Problem unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Ticket 1' })).toBeInTheDocument();
+  });
+
+  // U6
+  it('U6 shows the permission text and no "Try again" for a 403', async () => {
+    const { api } = fakeApi(() => problemResponse(403, 'insufficient_scope'));
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
+    expect(
+      await screen.findByText('You do not have permission to see this page.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  // U6
+  it('U6 shows the NotFoundPage text for a 404', async () => {
+    const { api } = fakeApi(() => problemResponse(404, 'ticket_not_found'));
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.getByText('The page that you want does not exist.')).toBeInTheDocument();
   });
 });

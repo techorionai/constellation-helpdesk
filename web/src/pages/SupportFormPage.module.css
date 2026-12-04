@@ -1,0 +1,8 @@
+/* The hidden field of the request form (D3 of #26). It is outside the visible area. */
+.honeypot {
+  position: absolute;
+  left: rem(-10000px);
+  width: rem(1px);
+  height: rem(1px);
+  overflow: hidden;
+}

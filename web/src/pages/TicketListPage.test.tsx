@@ -20,7 +20,7 @@ function setup(path: string, handler?: Parameters<typeof fakeApi>[0]) {
           ? jsonResponse({ items: [ticketOf(3)] })
           : jsonResponse({ items: [ticketOf(1), ticketOf(2)], nextPageToken: 'tok-2' })),
   );
-  renderRoute(<TicketListPage api={api} />, '/tickets', path);
+  renderRoute(<TicketListPage />, '/tickets', path, api);
   return requests;
 }
 
@@ -74,17 +74,42 @@ describe('TicketListPage', () => {
     expect(requests.every((r) => !r.url.searchParams.has('customerId'))).toBe(true);
   });
 
-  it('shows the empty state', async () => {
+  // U19
+  it('U19 shows the empty state with an h2 title', async () => {
     setup('/tickets', () => jsonResponse({ items: [] }));
-    expect(await screen.findByRole('heading', { name: 'No tickets' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'No tickets', level: 2 }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the empty state text of a filter', async () => {
+    setup('/tickets?status=closed', () => jsonResponse({ items: [] }));
+    expect(
+      await screen.findByRole('heading', { name: 'No tickets match this filter.', level: 2 }),
+    ).toBeInTheDocument();
+  });
+
+  // U14
+  it('U14 shows each time in a time element with the absolute time in a tooltip', async () => {
+    setup('/tickets');
+    await screen.findByText('Subject 1');
+    const times = document.querySelectorAll('table time');
+    expect(times).toHaveLength(2);
+    const time = times[0]!;
+    expect(time).toHaveAttribute('dateTime', '2026-11-01T10:00:00Z');
+    expect(time.textContent).toMatch(/ago$/);
+    await userEvent.hover(time);
+    expect(await screen.findByText('1 Nov 2026, 10:00')).toBeInTheDocument();
   });
 
   // U21
-  it('U21 shows the role text for a 403 insufficient_scope', async () => {
+  it('U21 shows the permission text for a 403 insufficient_scope', async () => {
     setup('/tickets', () =>
       problemResponse(403, 'insufficient_scope', { missingScopes: ['helpdesk:ticket:read'] }),
     );
-    expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('You do not have permission to see this page.'),
+    ).toBeInTheDocument();
   });
 
   it('shows the problem alert for a 500', async () => {
@@ -93,7 +118,7 @@ describe('TicketListPage', () => {
   });
 
   // U22
-  it('U22 has no axe violation', async () => {
+  it('U15 U22 has no axe violation', async () => {
     setup('/tickets');
     await screen.findByText('Subject 1');
     expect(await axeCheck()).toHaveNoViolations();

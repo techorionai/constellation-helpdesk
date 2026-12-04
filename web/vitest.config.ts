@@ -8,6 +8,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
-    css: false,
+    // The CSS modules give their class names. The tests examine the classes, not the styles.
+    css: { include: [/\.module\.css$/], modules: { classNameStrategy: 'non-scoped' } },
+    // The format tests use fixed times in UTC.
+    env: { TZ: 'UTC' },
   },
 });

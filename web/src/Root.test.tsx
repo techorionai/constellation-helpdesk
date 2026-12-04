@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
-import { renderWithTheme } from './test/render';
+import { renderApp } from './test/render';
 
 // The App needs a login service, so the test replaces it. The test of the error page does not
 // reach it.
@@ -17,7 +17,7 @@ describe('Root', () => {
       .fn()
       .mockRejectedValueOnce(new Error('down'))
       .mockResolvedValueOnce({ issuer: 'https://id.example.com', clientId: 'helpdesk-ui' });
-    renderWithTheme(<Root load={load} />);
+    renderApp(<Root load={load} />);
     expect(
       await screen.findByRole('heading', { name: 'The app cannot start' }),
     ).toBeInTheDocument();
@@ -30,7 +30,7 @@ describe('Root', () => {
   // U22
   it('U22 the error page has no axe violation', async () => {
     const load = vi.fn().mockRejectedValue(new Error('down'));
-    const { container } = renderWithTheme(<Root load={load} />);
+    const { container } = renderApp(<Root load={load} />);
     await screen.findByRole('heading', { name: 'The app cannot start' });
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -43,7 +43,7 @@ describe('Root at /support', () => {
     window.history.pushState({}, '', '/support/');
     try {
       const load = vi.fn().mockRejectedValue(new Error('down'));
-      renderWithTheme(<Root load={load} />);
+      renderApp(<Root load={load} />);
       expect(await screen.findByRole('heading', { name: 'Contact support' })).toBeInTheDocument();
       expect(load).not.toHaveBeenCalled();
     } finally {
@@ -71,7 +71,7 @@ describe('Root at /support', () => {
     window.history.pushState({}, '', '/support');
     try {
       const load = vi.fn().mockRejectedValue(new Error('down'));
-      renderWithTheme(<Root load={load} />);
+      renderApp(<Root load={load} />);
       expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Contact support' })).toBeInTheDocument();
       expect(load).not.toHaveBeenCalled();

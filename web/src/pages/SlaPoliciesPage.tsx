@@ -1,123 +1,133 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Group, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
-import { LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
-import { settle, type Api } from '../api/client';
-import { problemToForm, type FormErrors } from '../api/problemToForm';
-import { useApi } from '../api/useApi';
-import type { components } from '../api/schema';
-import { formatDuration } from '../components/sla';
-import { FormMessage, LoadError, formatTime } from '../components/messages';
+import { schemaResolver, useForm } from '@mantine/form';
+import { PageHeader, type Problem } from '@techorionai/constellation-ui-kit';
+import { applyProblem, type FormErrors } from '../api/problemToForm';
+import {
+  useSlaPolicies,
+  useUpdateSlaPolicy,
+  type SlaPolicy,
+  type SlaPolicyUpdate,
+} from '../api/slaPolicies';
+import { FormMessage, LoadError } from '../components/messages';
+import { TableSkeleton } from '../components/TableSkeleton';
+import { DateTime } from '../components/Time';
+import { minutes, slaPolicySchema, type SlaPolicyValues } from '../forms/schemas';
+import { useRecordValues } from '../forms/useRecordValues';
+import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
+import { formatDuration } from '../lib/format';
+import { notifySuccess } from '../lib/notify';
 
-type SlaPolicy = components['schemas']['SlaPolicy'];
-type SlaPolicyUpdate = components['schemas']['SlaPolicyUpdate'];
-
-export const MIN_MINUTES = 1;
-export const MAX_MINUTES = 525600;
 const FIELDS = ['firstResponseMinutes', 'resolutionMinutes'];
-
-/** Check one target input. An empty value means "no target". It gives an error text or nothing. */
-export function checkMinutes(value: string): string | undefined {
-  const text = value.trim();
-  if (text === '') return undefined;
-  if (!/^\d+$/.test(text) || Number(text) < MIN_MINUTES || Number(text) > MAX_MINUTES) {
-    return `Enter a whole number from ${MIN_MINUTES} to ${MAX_MINUTES}, or leave the field empty.`;
-  }
-  return undefined;
-}
 
 /** The text of a value in hours and days, for example "1 d 3 h". */
 function readable(value: string): string {
   const text = value.trim();
-  if (text === '' || checkMinutes(text) !== undefined) return 'No target';
+  if (text === '' || minutes(text) !== undefined) return 'No target';
   return formatDuration(Number(text) * 60_000);
 }
 
-const asText = (minutes: number | undefined) => (minutes === undefined ? '' : String(minutes));
+const asText = (value: number | undefined) => (value === undefined ? '' : String(value));
+
+const DESCRIPTION =
+  'The target times of each ticket priority. A change applies to new tickets and to later priority changes. An empty field means no target.';
+
+/** Gives the dirty check of one row to the page. It returns the function that removes it. */
+type RegisterRow = (priority: string, isDirty: () => boolean) => () => void;
 
 /** The page of the SLA policies at /settings/sla. */
-export function SlaPoliciesPage({ api }: { api: Api }) {
-  const list = useApi('sla-policies', (signal) => settle(api.GET('/v1/sla-policies', { signal })));
-  if (list.state.kind === 'loading' || list.state.kind === 'idle') {
-    return <LoadingState text="Loading the SLA policies" />;
-  }
-  if (list.state.kind === 'error') return <LoadError problem={list.state.problem} />;
-  const items = list.state.data.items;
-  const replace = (policy: SlaPolicy) =>
-    list.setData({ items: items.map((i) => (i.priority === policy.priority ? policy : i)) });
-  return (
-    <>
-      <PageHeader
-        title="SLA policies"
-        description="The target times of each ticket priority. A change applies to new tickets and to later priority changes. An empty field means no target."
-      />
+export function SlaPoliciesPage() {
+  const query = useSlaPolicies();
+  // A router has one blocker, so the page has one guard for the forms of all rows.
+  const rows = useRef(new Map<string, () => boolean>());
+  const register = useCallback<RegisterRow>((priority, isDirty) => {
+    rows.current.set(priority, isDirty);
+    return () => rows.current.delete(priority);
+  }, []);
+  useUnsavedChangesGuard(() => [...rows.current.values()].some((isDirty) => isDirty()));
+  let body;
+  if (query.isPending) {
+    body = <TableSkeleton label="Loading the SLA policies" rows={4} />;
+  } else if (query.isError) {
+    body = <LoadError problem={query.error} onRetry={() => void query.refetch()} />;
+  } else {
+    body = (
       <Stack>
-        {items.map((policy) => (
-          <PolicyRow
-            key={`${policy.priority}:${policy.updatedAt}`}
-            api={api}
-            policy={policy}
-            onSaved={replace}
-          />
+        {query.data.items.map((policy) => (
+          // The row stays for one priority. New data of the policy does not remove a change.
+          <PolicyRow key={policy.priority} policy={policy} register={register} />
         ))}
       </Stack>
+    );
+  }
+  return (
+    <>
+      <PageHeader title="SLA policies" description={DESCRIPTION} />
+      {body}
     </>
   );
 }
 
-function PolicyRow({
-  api,
-  policy,
-  onSaved,
-}: {
-  api: Api;
-  policy: SlaPolicy;
-  onSaved: (policy: SlaPolicy) => void;
-}) {
-  const [first, setFirst] = useState(asText(policy.firstResponseMinutes));
-  const [resolution, setResolution] = useState(asText(policy.resolutionMinutes));
-  const [shown, setShown] = useState(false);
-  const [errors, setErrors] = useState<FormErrors | null>(null);
-  const [saving, setSaving] = useState(false);
+function PolicyRow({ policy, register }: { policy: SlaPolicy; register: RegisterRow }) {
+  const update = useUpdateSlaPolicy();
+  const [general, setGeneral] = useState<FormErrors | null>(null);
+  const record = useMemo<SlaPolicyValues>(
+    () => ({
+      firstResponseMinutes: asText(policy.firstResponseMinutes),
+      resolutionMinutes: asText(policy.resolutionMinutes),
+    }),
+    [policy],
+  );
+  // The texts in hours and days and the changed state follow the values. They are not form values.
+  // The changed state compares the values with the initial values of the form. They are the values
+  // of the policy, also after new data of the policy comes (`useRecordValues`).
+  const derive = (values: SlaPolicyValues, initial: SlaPolicyValues) => ({
+    first: readable(values.firstResponseMinutes),
+    resolution: readable(values.resolutionMinutes),
+    changed:
+      values.firstResponseMinutes.trim() !== initial.firstResponseMinutes ||
+      values.resolutionMinutes.trim() !== initial.resolutionMinutes,
+  });
+  const [derived, setDerived] = useState(() => derive(record, record));
+  const form = useForm<SlaPolicyValues>({
+    mode: 'uncontrolled',
+    initialValues: record,
+    validate: schemaResolver(slaPolicySchema, { sync: true }),
+    validateInputOnBlur: true,
+    onValuesChange: (values) => setDerived(derive(values, form.getInitialValues())),
+  });
+  useRecordValues(form, record, () =>
+    setDerived(derive(form.getValues(), form.getInitialValues())),
+  );
+  const isDirty = form.isDirty;
+  useEffect(() => register(policy.priority, isDirty), [register, policy.priority, isDirty]);
+  const changed = derived.changed;
 
-  const changed =
-    first.trim() !== asText(policy.firstResponseMinutes) ||
-    resolution.trim() !== asText(policy.resolutionMinutes);
-  const clientErrors = {
-    firstResponseMinutes: checkMinutes(first),
-    resolutionMinutes: checkMinutes(resolution),
-  };
-  const valid = Object.values(clientErrors).every((e) => e === undefined);
-
-  async function save() {
+  function submit(values: SlaPolicyValues) {
+    if (!changed) return;
     const body: SlaPolicyUpdate = {};
-    if (first.trim() !== '') body.firstResponseMinutes = Number(first.trim());
-    if (resolution.trim() !== '') body.resolutionMinutes = Number(resolution.trim());
-    setSaving(true);
-    setErrors(null);
-    const result = await settle(
-      api.PUT('/v1/sla-policies/{priority}', {
-        params: { path: { priority: policy.priority } },
-        body,
-      }),
+    const first = values.firstResponseMinutes.trim();
+    const resolution = values.resolutionMinutes.trim();
+    if (first !== '') body.firstResponseMinutes = Number(first);
+    if (resolution !== '') body.resolutionMinutes = Number(resolution);
+    setGeneral(null);
+    void update.mutateAsync({ priority: policy.priority, body }).then(
+      () => {
+        // The values are saved. The new data of the policy becomes the initial values.
+        form.resetDirty();
+        notifySuccess('SLA policy saved', `The ${policy.priority} policy is saved.`);
+      },
+      (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
     );
-    setSaving(false);
-    if (result.ok) onSaved(result.data);
-    else setErrors(problemToForm(result.problem, { fields: FIELDS }));
   }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    setShown(true);
-    if (!changed || !valid) return;
-    void save();
-  }
-
-  const fieldError = (name: 'firstResponseMinutes' | 'resolutionMinutes') =>
-    (shown ? clientErrors[name] : undefined) ?? errors?.fields[name];
 
   return (
     <Paper withBorder p="sm" component="section" aria-label={`Policy ${policy.priority}`}>
-      <form onSubmit={submit} noValidate aria-label={`Change the ${policy.priority} policy`}>
+      <form
+        onSubmit={form.onSubmit(submit)}
+        noValidate
+        aria-label={`Change the ${policy.priority} policy`}
+      >
         <Stack gap="xs">
           <Title order={2} size="h4">
             {policy.priority}
@@ -125,28 +135,32 @@ function PolicyRow({
           <Group align="flex-start">
             <TextInput
               label="First response (minutes)"
-              description={readable(first)}
+              description={derived.first}
               inputMode="numeric"
-              value={first}
-              onChange={(e) => setFirst(e.currentTarget.value)}
-              error={fieldError('firstResponseMinutes')}
+              key={form.key('firstResponseMinutes')}
+              {...form.getInputProps('firstResponseMinutes')}
             />
             <TextInput
               label="Resolution (minutes)"
-              description={readable(resolution)}
+              description={derived.resolution}
               inputMode="numeric"
-              value={resolution}
-              onChange={(e) => setResolution(e.currentTarget.value)}
-              error={fieldError('resolutionMinutes')}
+              key={form.key('resolutionMinutes')}
+              {...form.getInputProps('resolutionMinutes')}
             />
           </Group>
-          <FormMessage errors={errors} />
+          <FormMessage errors={general} />
           <Group>
-            <Button type="submit" disabled={!changed || saving} loading={saving}>
+            <Button
+              type="submit"
+              disabled={!changed || update.isPending}
+              loading={update.isPending}
+            >
               Save
             </Button>
           </Group>
-          <Text size="xs">Changed: {formatTime(policy.updatedAt)}</Text>
+          <Text size="xs">
+            Changed: <DateTime value={policy.updatedAt} />
+          </Text>
         </Stack>
       </form>
     </Paper>

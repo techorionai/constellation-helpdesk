@@ -12,7 +12,7 @@ const SUCCESS = 'We received your request. We will reply by email.';
 let ticketId = '';
 
 test.describe('web form', () => {
-  // E1
+  // E1, #31 I4
   test('E1 a visitor sends a request with no login', async ({ page }) => {
     const problems = watch(page);
     const requests: { url: string; headers: Record<string, string> }[] = [];
@@ -21,6 +21,13 @@ test.describe('web form', () => {
     });
     await page.goto(`${ORIGIN}/support`);
     await expect(page.getByRole('heading', { name: 'Contact support' })).toBeVisible();
+    // #31 I4: the hidden field has no inline style. A class puts it outside the visible area.
+    const hidden = page.locator('[aria-hidden="true"]').filter({
+      has: page.locator('input[name="website"]'),
+    });
+    await expect(hidden).toHaveCount(1);
+    expect(await hidden.getAttribute('style')).toBeNull();
+    await expect(page.locator('input[name="website"]')).not.toBeInViewport();
     await page.getByLabel('Name').fill('Vera Visitor');
     await page.getByLabel('Email').fill(`visitor-${stamp}@example.com`);
     await page.getByLabel('Subject').fill(subject);

@@ -1,7 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { notifications } from '@mantine/notifications';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, jsonResponse, problemResponse, renderWithTheme, TICKET_ID } from '../test/render';
+import { createApi } from '../api/client';
+import { messageKeys } from '../api/messages';
+import { ticketKeys } from '../api/tickets';
+import {
+  fakeApi,
+  jsonResponse,
+  problemResponse,
+  renderApp,
+  testQueryClient,
+  TICKET_ID,
+} from '../test/render';
 import { ReplyForm } from './ReplyForm';
 
 const accepted = () =>
@@ -21,9 +32,12 @@ const accepted = () =>
 
 function setup(handler: Parameters<typeof fakeApi>[0]) {
   const { api, requests } = fakeApi(handler);
-  const onSent = vi.fn();
-  renderWithTheme(<ReplyForm api={api} ticketId={TICKET_ID} onSent={onSent} />);
-  return { requests, onSent };
+  const queryClient = testQueryClient();
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+  renderApp(<ReplyForm ticketId={TICKET_ID} />, { api, queryClient });
+  // The form shows the notification after each 202.
+  const sent = () => screen.queryAllByText('Reply sent').length;
+  return { requests, invalidate, sent };
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Reply' });
@@ -57,24 +71,27 @@ describe('ReplyForm', () => {
     expect(requests).toHaveLength(1);
   });
 
-  // R-U8
-  it('R-U8 clears the form and calls onSent after a 202', async () => {
-    const { requests, onSent } = setup(accepted);
+  // R-U8, U7
+  it('U7 clears the form, shows "Reply sent", and loads the messages and the ticket again', async () => {
+    const { requests, invalidate } = setup(accepted);
     await typeText('Hello\nWorld');
     await userEvent.click(send());
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Reply sent')).toBeInTheDocument();
     expect(box()).toHaveValue('');
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: messageKeys.list(TICKET_ID) });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ticketKeys.detail(TICKET_ID) });
     expect(requests[0]?.method).toBe('POST');
     expect(requests[0]?.url.pathname).toBe(`/v1/tickets/${TICKET_ID}/replies`);
     expect(requests[0]?.body).toEqual({ text: 'Hello\nWorld' });
   });
 
   // R-U9
-  it('R-U9 shows the text of a 409 ticket_closed', async () => {
-    setup(() => problemResponse(409, 'ticket_closed'));
+  it('R-U9 shows the text of a 409 ticket_closed and no notification', async () => {
+    const { sent } = setup(() => problemResponse(409, 'ticket_closed'));
     await typeText('Hello');
     await userEvent.click(send());
     expect(await screen.findByText('This ticket is closed.')).toBeInTheDocument();
+    expect(sent()).toBe(0);
   });
 
   // R-U9
@@ -113,7 +130,6 @@ describe('ReplyForm idempotency key', () => {
   function keyed(responses: Array<() => Response | Promise<Response>>) {
     const keys: Array<string | null> = [];
     let n = 0;
-    const onSent = vi.fn();
     const fake: typeof fetch = async (input) => {
       const request = input as Request;
       keys.push(request.headers.get('Idempotency-Key'));
@@ -121,19 +137,29 @@ describe('ReplyForm idempotency key', () => {
       n += 1;
       return respond();
     };
-    return { fake, keys, onSent };
+    return { fake, keys };
   }
 
-  async function render(fake: typeof fetch, onSent: () => void) {
-    const { createApi } = await import('../api/client');
-    renderWithTheme(
-      <ReplyForm api={createApi(fake, 'http://localhost')} ticketId={TICKET_ID} onSent={onSent} />,
-    );
+  function render(fake: typeof fetch) {
+    renderApp(<ReplyForm ticketId={TICKET_ID} />, { api: createApi(fake, 'http://localhost') });
   }
+
+  /** Wait for the notification of the reply number `n` and close the notifications. */
+  async function sentReply(n: number) {
+    await waitFor(() => expect(screen.getAllByText('Reply sent')).toHaveLength(1));
+    sentCount += 1;
+    expect(sentCount).toBe(n);
+    notifications.clean();
+    await waitFor(() => expect(screen.queryByText('Reply sent')).toBeNull());
+  }
+  let sentCount = 0;
+  beforeEach(() => {
+    sentCount = 0;
+  });
 
   // R-U13
   it('R-U13 keeps the key for a retry, changes it for a new text and after a 202', async () => {
-    const { fake, keys, onSent } = keyed([
+    const { fake, keys } = keyed([
       () => {
         throw new TypeError('network');
       },
@@ -141,7 +167,7 @@ describe('ReplyForm idempotency key', () => {
       () => accepted(),
       () => accepted(),
     ]);
-    await render(fake, onSent);
+    render(fake);
     await typeText('Hello');
     await userEvent.click(send());
     await screen.findByRole('button', { name: 'Send reply' });
@@ -149,43 +175,43 @@ describe('ReplyForm idempotency key', () => {
     expect(box()).toHaveValue('Hello');
     // Retry of the same text.
     await userEvent.click(send());
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    await sentReply(1);
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
     // The same text again after the 202 is a new reply with a new key.
     await typeText('Hello');
     await userEvent.click(send());
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(2));
+    await sentReply(2);
     expect(keys[2]).toBeTruthy();
     expect(keys[2]).not.toBe(keys[1]);
   });
 
   // R-U13
   it('R-U13 makes a new key when the text changes after an error', async () => {
-    const { fake, keys, onSent } = keyed([() => problemResponse(503, 'unavailable'), accepted]);
-    await render(fake, onSent);
+    const { fake, keys } = keyed([() => problemResponse(503, 'unavailable'), accepted]);
+    render(fake);
     await typeText('Hello');
     await userEvent.click(send());
     await screen.findByText('Problem unavailable');
     await typeText('Hello again');
     await userEvent.click(send());
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    await sentReply(1);
     expect(keys[1]).not.toBe(keys[0]);
   });
 
   // R-U9
   it('R-U9 sends the same key on the retry after a 409 idempotency_request_in_progress', async () => {
-    const { fake, keys, onSent } = keyed([
+    const { fake, keys } = keyed([
       () => problemResponse(409, 'idempotency_request_in_progress'),
       accepted,
     ]);
-    await render(fake, onSent);
+    render(fake);
     await typeText('Hello');
     await userEvent.click(send());
     await screen.findByText('The reply is in progress. Try again.');
     await userEvent.click(send());
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    await sentReply(1);
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
@@ -193,12 +219,12 @@ describe('ReplyForm idempotency key', () => {
 
   // R-U16
   it('R-U16 keeps the key after a 503 and makes a new key after a 422 idempotency_key_reused', async () => {
-    const { fake, keys, onSent } = keyed([
+    const { fake, keys } = keyed([
       () => problemResponse(503, 'unavailable'),
       () => problemResponse(422, 'idempotency_key_reused'),
       () => accepted(),
     ]);
-    await render(fake, onSent);
+    render(fake);
     await typeText('Hello');
     await userEvent.click(send());
     await screen.findByText('Problem unavailable');
@@ -207,7 +233,7 @@ describe('ReplyForm idempotency key', () => {
     await screen.findByText('Problem idempotency_key_reused');
     expect(keys[1]).toBe(keys[0]);
     await userEvent.click(send());
-    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    await sentReply(1);
     expect(keys[2]).not.toBe(keys[1]);
   });
 });

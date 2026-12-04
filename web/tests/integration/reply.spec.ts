@@ -47,17 +47,24 @@ async function untilBadge(page: Page, item: Locator, text: string) {
 }
 
 test.describe('ticket conversation and reply form', () => {
-  // R-I1, R-I5
+  // R-I1, R-I5, #31 I3
   test('R-I1 sends a reply as agent and the customer gets the email', async ({ page }) => {
     const problems = watch(page);
     const ticket = EXTRA.replyTickets.reply!;
     const token = `token-${Date.now()}`;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
     await expect(page.getByRole('heading', { name: `Ticket ${ticket.number}` })).toBeVisible();
+    // #31 I3: the page loads the conversation again with no page load.
+    const navigations: string[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) navigations.push(frame.url());
+    });
     const response = await sendReply(page, `Hello from the agent ${token}`);
     expect(response.status()).toBe(202);
+    await expect(page.getByText('Reply sent')).toBeVisible();
     const item = page.getByRole('listitem').filter({ hasText: token });
     await expect(item).toBeVisible();
+    expect(navigations).toEqual([]);
     await untilBadge(page, item, 'sent');
     const mails = await mailsWithSubject(replySubject(ticket));
     expect(mails).toHaveLength(1);

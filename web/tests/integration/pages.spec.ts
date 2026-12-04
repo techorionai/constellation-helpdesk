@@ -23,7 +23,7 @@ async function choose(page: Page, label: string, option: string) {
 }
 
 test.describe('ticket pages and customer pages', () => {
-  // I1
+  // I1, #31 I1 and I2
   test('I1 creates a customer, then a ticket for it from the customer page', async ({ page }) => {
     const problems = watch(page);
     const email = `i1-${Date.now()}@example.com`;
@@ -33,6 +33,8 @@ test.describe('ticket pages and customer pages', () => {
     await page.getByRole('button', { name: 'Create customer' }).click();
     await expect(page).toHaveURL(/\/customers\/[0-9a-f-]{36}$/);
     await expect(page.getByRole('heading', { name: 'Ivo Customer' })).toBeVisible();
+    // #31 I2: the notification of each change.
+    await expect(page.getByText('Customer created')).toBeVisible();
     await page.getByRole('link', { name: 'New ticket' }).click();
     await expect(page).toHaveURL(/\/tickets\/new\?customerId=/);
     await expect(page.getByRole('combobox', { name: 'Customer' })).toHaveValue(
@@ -41,6 +43,7 @@ test.describe('ticket pages and customer pages', () => {
     await page.getByLabel('Subject').fill('Ticket of Ivo');
     await page.getByRole('button', { name: 'Create ticket' }).click();
     await expect(page).toHaveURL(/\/tickets\/[0-9a-f-]{36}$/);
+    await expect(page.getByText('Ticket created')).toBeVisible();
     await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
     await expect(page.getByRole('link', { name: `Ivo Customer (${email})` })).toBeVisible();
     const id = new URL(page.url()).pathname.split('/').pop();
@@ -64,6 +67,8 @@ test.describe('ticket pages and customer pages', () => {
     await choose(page, 'Priority', 'urgent');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Priority: urgent')).toBeVisible();
+    // #31 I2
+    await expect(page.getByText('Ticket saved')).toBeVisible();
     await page.reload();
     await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('resolved');
     await expect(page.getByRole('combobox', { name: 'Priority' })).toHaveValue('urgent');
@@ -215,5 +220,56 @@ test.describe('ticket pages and customer pages', () => {
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations, path).toEqual([]);
     }
+  });
+
+  // #31 I5
+  test('31-I5 has no axe violation on each page in the light and the dark scheme', async ({
+    page,
+  }) => {
+    await login(page, USERS.agent!, '/tickets');
+    const pages = [
+      ['/tickets', page.getByText(TICKETS[0]!.subject)],
+      [`/tickets/${TICKETS[0]!.id}`, page.getByRole('heading', { name: /^Ticket \d+$/ })],
+      ['/tickets/new', page.getByRole('heading', { name: 'New ticket' })],
+      ['/customers', page.getByRole('heading', { name: 'Customers' })],
+      [`/customers/${EXTRA.customer.id}`, page.getByRole('heading', { name: EXTRA.customer.name })],
+      ['/customers/new', page.getByRole('heading', { name: 'New customer' })],
+      ['/settings/sla', page.getByRole('heading', { name: 'SLA policies' })],
+      ['/support', page.getByRole('button', { name: 'Send' })],
+    ] as const;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [path, ready] of pages) {
+        await page.goto(`${ORIGIN}${path}`);
+        await expect(ready).toBeVisible();
+        await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
+        const results = await new AxeBuilder({ page }).analyze();
+        expect(results.violations, `${scheme} ${path}`).toEqual([]);
+      }
+    }
+  });
+
+  // #31 review finding R11 (guideline 7.4)
+  test('31-R11 asks before the user leaves a page with a changed form', async ({ page }) => {
+    const problems = watch(page);
+    const ticket = TICKETS[0]!;
+    await login(page, USERS.agent!, `/tickets/${ticket.id}`);
+    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
+    await page.getByLabel('Subject').fill(`${ticket.subject} changed`);
+    const nav = page.getByRole('link', { name: 'Customers', exact: true });
+    await nav.click();
+    const modal = page.getByRole('dialog', { name: 'Unsaved changes' });
+    await expect(modal).toBeVisible();
+    await modal.getByRole('button', { name: 'Stay on page' }).click();
+    await expect(modal).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/tickets/${ticket.id}$`));
+    await expect(page.getByLabel('Subject')).toHaveValue(`${ticket.subject} changed`);
+    await nav.click();
+    await modal.getByRole('button', { name: 'Leave page' }).click();
+    await expect(page).toHaveURL(/\/customers$/);
+    // The change was not saved.
+    const api = await apiCall('GET', `/v1/tickets/${ticket.id}`);
+    expect(api.body.subject).toBe(ticket.subject);
+    expect(problems).toEqual([]);
   });
 });

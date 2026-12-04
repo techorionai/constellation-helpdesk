@@ -81,3 +81,22 @@ export function problemToForm(problem: Problem, options: ProblemToFormOptions): 
 export function isNotFound(problem: Problem): boolean {
   return problem.code === 'ticket_not_found' || problem.code === 'customer_not_found';
 }
+
+/** The part of a Mantine form that `applyProblem` uses. */
+export interface ErrorTarget {
+  setErrors: (errors: Record<string, string>) => void;
+}
+
+/**
+ * Put the field errors of a Problem on the form, and give the errors for `FormMessage` (D5). The
+ * field errors replace the old errors of the form.
+ */
+export function applyProblem(
+  form: ErrorTarget,
+  problem: Problem,
+  options: ProblemToFormOptions,
+): FormErrors {
+  const errors = problemToForm(problem, options);
+  form.setErrors(errors.fields);
+  return errors;
+}

@@ -31,18 +31,20 @@ export const FAILED_PROBLEM: Problem = {
   code: 'request_failed',
 };
 
-/** The result of one API call: the data, or a Problem. */
-export type Result<T> = { ok: true; data: T } | { ok: false; problem: Problem };
-
-/** Wait for an openapi-fetch call and make a Result. A network error gives FAILED_PROBLEM. */
-export async function settle<T>(
+/**
+ * Wait for an openapi-fetch call and give the data. It throws the Problem of a response that is
+ * not a success. A network error throws FAILED_PROBLEM (D7).
+ */
+export async function unwrap<T>(
   call: Promise<{ data?: T; error?: unknown; response: Response }>,
-): Promise<Result<T>> {
+): Promise<T> {
+  let result: { data?: T; error?: unknown; response: Response };
   try {
-    const { data, error, response } = await call;
-    if (data !== undefined && response.ok) return { ok: true, data };
-    return { ok: false, problem: toProblem(error, response) };
+    result = await call;
   } catch {
-    return { ok: false, problem: FAILED_PROBLEM };
+    throw FAILED_PROBLEM;
   }
+  const { data, error, response } = result;
+  if (data !== undefined && response.ok) return data;
+  throw toProblem(error, response);
 }

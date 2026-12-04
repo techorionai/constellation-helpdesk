@@ -1,8 +1,8 @@
 # Web UI
 
-The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.2.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
+The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.4.1` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
-The UI has a page for each operation of the current API: the ticket list, the ticket page, the new ticket form, the customer list, the customer page, the new customer form, and the SLA policy page. It also has one public page, the request form at `/support`.
+The UI has a page for each operation of the current API. For tickets and for customers, it has a list, a detail page, and a form for a new record. It also has the SLA policy page. It also has one public page, the request form at `/support`.
 
 ## Pages
 
@@ -25,7 +25,8 @@ The ticket page and the customer page are at the paths of the link templates. Se
 - A change form sends only the changed fields. If no field changed, the save button is off. An update cannot remove the description or the phone number, so the form needs the field if the value exists.
 - A change of the status to `closed` asks for a confirmation.
 - The new ticket form finds a customer by exact email, or by a list of the first page of customers.
-- The forms check the length limits of `docs/api.md` before a request. The server stays the source of truth.
+- The forms check the length limits of `docs/api.md` before a request. The server stays the source of truth. See "Forms".
+- Each data area has 4 states. The first load of a list shows a skeleton. A detail page shows a loader. An error shows the Problem with a "Try again" button. A 403 on a page load shows "You do not have permission to see this page." with no button. A list with no data shows an empty state. The ticket list with a filter shows "No tickets match this filter.".
 
 ### The public request form
 
@@ -40,7 +41,8 @@ The route `/support` is a public page. It needs no login. It is the page of the 
 - A challenge is for one request. The page asks for a new challenge after each 202, after each `invalid_proof`, and before a send with an `expires` value in `salt` that is in the past. After an `invalid_proof` the page tries one more time with a new challenge, then it shows "The check failed. Try again."
 - `crypto.subtle` exists only in a secure context (HTTPS or a loopback address). On plain HTTP to another host, the page shows "The service is not available. Try again later."
 - If the algorithm of the challenge is not `SHA-256`, the page starts no worker and shows "The request form is not available. Try again later."
-- The hidden field `website` is outside the visible area, is out of the tab order, and has `aria-hidden="true"`. A person does not fill it. A bot fills it.
+- The hidden field `website` is outside the visible area, is out of the tab order, and has `aria-hidden="true"`. The class `honeypot` of `SupportFormPage.module.css` moves it. It has no inline `style`. A person does not fill it. A bot fills it.
+- The page has its own query client and no `AuthProvider`. It sends the challenge and the submission with `useMutation`. It shows the result on the page and shows no notification.
 - A 202 has no body and no ticket number. The page shows "We received your request. We will reply by email.", clears the form, and asks for a new challenge.
 - The page has no third-party script and sends no request to a third party.
 
@@ -60,7 +62,7 @@ A ticket of the web form has the channel badge "Web form". Its first message has
 
 ### Problem map
 
-The function `problemToForm` maps a Problem of the API to the form.
+The function `problemToForm` maps a Problem of the API to the form. The function `applyProblem` puts the field errors on the Mantine form with `form.setErrors` and gives the general text to `FormMessage`.
 
 | Problem `code` | Result in the UI |
 | -------------- | ---------------- |
@@ -73,7 +75,8 @@ The function `problemToForm` maps a Problem of the API to the form.
 | `empty_update` | The UI sends no empty update. If it comes, the form shows the Problem. |
 | `sla_policy_not_found` of `SlaPolicies_update` | "This SLA policy does not exist." on the row of the policy. |
 | `validation_failed` of `SlaPolicies_update` | The error of the pointer `/firstResponseMinutes` or `/resolutionMinutes` goes to the input of that field. |
-| `insufficient_scope` | "Your role does not permit this action." |
+| `insufficient_scope` of a change | "Your role does not permit this action." |
+| A 403 on a page load | "You do not have permission to see this page." |
 | `invalid_request` of `Customers_lookup` | Error on the email field of the lookup: "Enter a valid email address." |
 | `ticket_not_found`, `customer_not_found` on a page load | The "Page not found" page. |
 | Other codes | The Problem with its title. |
@@ -84,7 +87,8 @@ The UI shows no value of the request in an error, the same as the API. A lookup 
 
 The ticket page shows the conversation under the ticket fields, and the reply form under the conversation. The ticket list and the ticket page show the channel of the ticket as a badge (`API` or `Email`).
 
-- The conversation loads the first page of `TicketMessages_list` with `pageSize` 50. The order is the API order (oldest first). The "Load more" button loads the next page. The "Refresh" button and a sent reply load the first page again. The page has no live updates.
+- The conversation loads the first page of `TicketMessages_list` with `pageSize` 50 with `useInfiniteQuery`. The order is the API order (oldest first). The "Load more" button loads the next page (`fetchNextPage`). The "Refresh" button and a sent reply load the loaded pages again (`refetch` and the invalidation of the messages). The old messages stay on screen while a refresh runs. A refresh stops a "Load more" request that runs, so the page of that request does not come into the list. The page has no live updates.
+- Each message shows its time as a relative time, for example "5 minutes ago", with the absolute time in a tooltip.
 - The UI shows the text of a message as plain text in a `pre-wrap` block. It never makes HTML or a link from the text, because the text of a customer message is from an unknown sender.
 - A text of more than 2000 characters shows the first 2000 characters and a "Show all" button. A message with `textTruncated` shows "The message is longer. The full message is not stored."
 - A message of the kind `customer_email` shows the badge "Sender not verified" and the text "The email checks found no proof of the sender address." unless `senderVerified` is `true`.
@@ -108,9 +112,9 @@ The form makes a random `Idempotency-Key` (a UUID) at the first send of a text. 
 
 Only a ticket with an `sla` value shows SLA data. A ticket from before `v0.9.0` has no `sla` and shows no badge and no panel. The times use the clock of the browser and update every 60 seconds. A paused target does not use the clock.
 
-- The ticket list has an SLA badge for each ticket. The rules, in this order: (1) "Breached" (red) if a target has `breached = true`, also if the target is complete or stopped. (2) Else, the running target with the nearest `dueAt`: "Overdue <time>" (red) if `dueAt` is in the past, else "Due in <time>" (yellow if less than 1 hour). (3) Else, if the resolution pauses: "Paused, <time> left" (gray). The time left is `dueAt - pausedAt`. (4) Else no badge.
+- The ticket list has an SLA badge for each ticket. The rules, in this order: (1) "Breached" (red) if a target has `breached = true`, also if the target is complete or stopped. (2) Else, the running target with the nearest `dueAt`. It shows "Overdue <time>" (red) if `dueAt` is in the past. Else it shows "Due in <time>" (yellow if less than 1 hour). (3) Else, if the resolution pauses: "Paused, <time> left" (gray). The time left is `dueAt - pausedAt`. (4) Else no badge.
 - The filter "SLA breached" has the values all (no `slaBreached`), "Breached" (`slaBreached=true`), and "Not breached" (`slaBreached=false`). The value is in the query string. A change clears the page token.
-- The ticket page has the SLA panel with the rows "First response" and "Resolution". The times are absolute, in the time zone of the browser.
+- The ticket page has the SLA panel with the rows "First response" and "Resolution". The times are absolute, in the time zone of the browser, for example "4 Dec 2026, 14:05". The durations are "45 min", "2 h 15 min", or for 24 hours or more "1 d 3 h".
 
 | State of a target | Text of the row |
 | ----------------- | --------------- |
@@ -129,7 +133,85 @@ Only a ticket with an `sla` value shows SLA data. A ticket from before `v0.9.0` 
 
 ### Write actions and scopes
 
-The UI shows the write actions to each user. The kit does not give the granted scope to the app, and the API checks each scope (VISION section 6.7). A 403 shows "Your role does not permit this action."
+The UI shows the write actions to each user. The API checks each scope (VISION section 6.7). A 403 of a change shows "Your role does not permit this action." Issue #32 hides the actions by scope.
+
+## Providers
+
+`App.tsx` has the providers in this order. The outer provider is first.
+
+1. `ConstellationProvider` of the kit. It has the theme and `Notifications`.
+2. `QueryClientProvider` with the query client of `src/api/queryClient.ts`.
+3. `DatesProvider` with `constellationDatesSettings` of the kit.
+4. `ModalsProvider`.
+5. `RouterProvider` with a data router of `createBrowserRouter`.
+6. `AuthProvider` of the kit, with `navigate={(path) => navigate(path, { replace: true })}`.
+7. `ApiProvider` with the API client of the login.
+8. `AppLayout` of the kit with `appIcon` and `userMenu={<UserMenu />}`.
+9. `ErrorBoundary` and the `Outlet` with the page of the route.
+
+The root route of the router is a layout route. Its element has the items 6 to 9, and the pages are its child routes. The error element of the root route gives a render error to the `ErrorBoundary` outside the router. The router is a data router, because the `useBlocker` hook of the unsaved changes guard works only in a data router.
+
+The router is outside `AuthProvider`, so the kit goes to the return path of the login with the router and with no page load. This order is different from guideline 2.4 of the planner repository. The app does not mount `NavigationProgress`, because `AppLayout` renders it.
+
+The page `/support` has `ConstellationProvider`, its own `QueryClientProvider`, and `ApiProvider`. It has no `AuthProvider`.
+
+`src/main.tsx` imports the styles in this order: `@mantine/core`, `@mantine/dates`, `@mantine/notifications`, `@mantine/spotlight`, `@mantine/nprogress`, and the kit. `postcss.config.cjs` has the breakpoint variables of the kit theme.
+
+## Forms
+
+Each form uses `useForm` of `@mantine/form` with `mode: 'uncontrolled'`, one Zod schema of `src/forms/schemas.ts`, `schemaResolver(schema, { sync: true })`, and `validateInputOnBlur: true`. The two customer lookups check on "Find customer" only, so an empty lookup field shows no error on blur. The error texts are the texts of the table "Problem map" and of the field rules. A length counts code points, not UTF-16 units.
+
+The CSP has no `'unsafe-eval'`. Zod v4 tests `new Function('')` to turn on its compiler, and the browser reports a CSP violation for this test. Thus `src/lib/zod.ts` calls `z.config({ jitless: true })`, and `src/main.tsx` imports it before all other modules. `src/forms/schemas.ts` also imports it.
+
+## Data
+
+All server data uses TanStack Query. The pages call the hooks of `src/api/`. They do not call `fetch` and do not write query keys.
+
+The query client has these defaults: `staleTime` 30 seconds, `refetchOnWindowFocus`, one retry of a query (never for a 4xx status), and no retry of a mutation. `unwrap` in `src/api/client.ts` throws the Problem of a response that is not a success. A network error gives a Problem with the status 0.
+
+| Mutation | Change of the cache |
+| -------- | ------------------- |
+| `Tickets_create` | Invalidate `ticketKeys.lists()`. |
+| `Tickets_update` | `setQueryData(ticketKeys.detail(id), response)`. Invalidate `ticketKeys.lists()`. |
+| `TicketMessages_reply` | Invalidate `messageKeys.list(ticketId)` and `ticketKeys.detail(ticketId)`. |
+| `Customers_create` | Invalidate `customerKeys.lists()`. |
+| `Customers_update` | `setQueryData(customerKeys.detail(id), response)`. Invalidate `customerKeys.lists()`. |
+| `SlaPolicies_update` | `setQueryData` of the changed policy in `slaPolicyKeys.list()`. |
+| `Customers_lookup` | `setQueryData(customerKeys.detail(id), customer)` for a found customer. |
+
+The ticket list uses `placeholderData: keepPreviousData`, so the rows of the previous page stay on the screen while the next page loads.
+
+## Change forms and unsaved changes
+
+The change forms of the ticket, the customer, and each SLA policy stay mounted for one record ID. New data of the record can come after a save or after a refetch on window focus. Then the new values become the initial values of the form (`src/forms/useRecordValues.ts`). A field that the user did not change shows the new value. A field that the user changed keeps the value of the user. Thus a refetch does not remove a change that is not saved, and a save sends only the fields that the user changed. After a successful save, the form calls `form.resetDirty()`.
+
+When the user goes to another page with a changed form, the page asks a question with `modals.openConfirmModal` (`src/forms/useUnsavedChangesGuard.tsx`, guideline 7.4). The title is "Unsaved changes". The buttons are "Leave page" and "Stay on page". A router has one blocker, so the SLA policies page has one guard for the forms of all rows. The guard does not stop a full page load.
+
+## Notifications
+
+Each successful change shows a green notification for 4 seconds. The notification has no personal data. An error stays in the form and shows no notification.
+
+| Action | Title | Message |
+| ------ | ----- | ------- |
+| New ticket | "Ticket created" | "The ticket is created." |
+| Change of a ticket | "Ticket saved" | "The ticket is saved." |
+| Reply | "Reply sent" | "The email to the customer is in the send queue." |
+| New customer | "Customer created" | "The customer is created." |
+| Change of a customer | "Customer saved" | "The customer is saved." |
+| Change of an SLA policy | "SLA policy saved" | "The <priority> policy is saved." |
+
+## Dates
+
+`src/lib/dayjs.ts` loads the dayjs plugins `utc`, `timezone`, and `relativeTime` one time. `src/lib/format.ts` has the format helpers. The times show in the time zone of the browser.
+
+| Helper | Use | Example |
+| ------ | --- | ------- |
+| `formatRelative` | Lists and the conversation. The absolute time is in a tooltip. | "5 minutes ago" |
+| `formatDateTime` | Detail pages and the SLA panel | "4 Dec 2026, 14:05" |
+| `formatDate` | A date with no time | "4 Dec 2026" |
+| `formatDuration` | SLA times | "45 min", "2 h 15 min", "1 d 3 h" |
+
+Each time that a page shows is in a `<time>` element with the `dateTime` attribute. This includes the times of the SLA panel: `slaTargetState` gives the time as a separate field, and the panel shows it with the `DateTime` component.
 
 ## Folders
 
@@ -137,6 +219,9 @@ The UI shows the write actions to each user. The kit does not give the granted s
 | ---- | ------- |
 | `web/` | The npm project of the SPA. It has its own `package.json` and `package-lock.json`. |
 | `web/src/` | The source code of the app. |
+| `web/src/api/` | The API client, the query client, and one file for each resource with its key factory and its query and mutation hooks: `tickets.ts`, `customers.ts`, `messages.ts`, and `slaPolicies.ts`. |
+| `web/src/forms/` | `schemas.ts` with one Zod schema for each form, and the reply form. |
+| `web/src/lib/` | `zod.ts` (the Zod config), `dayjs.ts` (the dayjs plugins), `format.ts` (the format helpers), `ids.ts` (the checks of IDs and addresses), and `notify.ts` (the success notification). |
 | `web/src/api/schema.d.ts` | The API types. `openapi-typescript` generates this file from `api/openapi/Constellation.Helpdesk.openapi.yaml`. It is in git. |
 | `web/embed.go`, `web/embed_none.go` | The embed of `web/dist` with the build tag `webui`, and the empty source without the tag. |
 | `internal/handlers/web/` | The handler that serves the UI. |

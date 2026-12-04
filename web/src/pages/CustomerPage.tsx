@@ -1,58 +1,83 @@
-import { useState, type FormEvent } from 'react';
-import { Anchor, Badge, Button, Group, Stack, Table, Text, TextInput } from '@mantine/core';
+import { useMemo, useState } from 'react';
+import {
+  Anchor,
+  Badge,
+  Button,
+  EmptyState,
+  Group,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { schemaResolver, useForm } from '@mantine/form';
 import { Link, useParams } from 'react-router';
-import { EmptyState, LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
-import { settle, type Api } from '../api/client';
-import { isNotFound, problemToForm, type FormErrors } from '../api/problemToForm';
-import { useApi } from '../api/useApi';
-import type { components } from '../api/schema';
-import { FormMessage, LoadError, formatTime } from '../components/messages';
-import { checkEmail, checkName, checkPhone, compact, isUuid } from '../forms/validate';
+import { IconTicket } from '@tabler/icons-react';
+import {
+  ICON_STROKE_LG,
+  ICON_XL,
+  LoadingState,
+  PageHeader,
+  type Problem,
+} from '@techorionai/constellation-ui-kit';
+import {
+  useCustomer,
+  useUpdateCustomer,
+  type Customer,
+  type CustomerUpdate,
+} from '../api/customers';
+import { applyProblem, isNotFound, type FormErrors } from '../api/problemToForm';
+import { useTickets } from '../api/tickets';
+import { FormMessage, LoadError } from '../components/messages';
+import { TableSkeleton } from '../components/TableSkeleton';
+import { DateTime } from '../components/Time';
+import { customerUpdateSchema, type CustomerUpdateValues } from '../forms/schemas';
+import { useRecordValues } from '../forms/useRecordValues';
+import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
+import { isUuid } from '../lib/ids';
+import { notifySuccess } from '../lib/notify';
 import { NotFound } from './NotFound';
 
-type Customer = components['schemas']['Customer'];
-type CustomerUpdate = components['schemas']['CustomerUpdate'];
-
 const FIELDS = ['name', 'email', 'phone'];
+const TICKET_PAGE_SIZE = 50;
 
 /** The customer page at /customers/:customerId. */
-export function CustomerPage({ api }: { api: Api }) {
+export function CustomerPage() {
   const { customerId } = useParams();
   if (!isUuid(customerId)) return <NotFound />;
-  return <CustomerView api={api} customerId={customerId} />;
+  return <CustomerView key={customerId} customerId={customerId} />;
 }
 
-function CustomerView({ api, customerId }: { api: Api; customerId: string }) {
-  const customer = useApi(`customer:${customerId}`, (signal) =>
-    settle(api.GET('/v1/customers/{customerId}', { params: { path: { customerId } }, signal })),
-  );
-  const tickets = useApi(`customer-tickets:${customerId}`, (signal) =>
-    settle(api.GET('/v1/tickets', { params: { query: { customerId, pageSize: 50 } }, signal })),
-  );
+function CustomerView({ customerId }: { customerId: string }) {
+  const customer = useCustomer(customerId);
+  const tickets = useTickets({ customerId, pageSize: TICKET_PAGE_SIZE });
 
-  if (customer.state.kind === 'loading' || customer.state.kind === 'idle') {
-    return <LoadingState text="Loading the customer" />;
-  }
-  if (customer.state.kind === 'error') {
-    return isNotFound(customer.state.problem) ? (
+  if (customer.isPending) return <LoadingState text="Loading the customer" />;
+  if (customer.isError) {
+    return isNotFound(customer.error) ? (
       <NotFound />
     ) : (
-      <LoadError problem={customer.state.problem} />
+      <LoadError problem={customer.error} onRetry={() => void customer.refetch()} />
     );
   }
-  const data = customer.state.data;
+  const data = customer.data;
 
   let ticketBody;
-  if (tickets.state.kind === 'loading' || tickets.state.kind === 'idle') {
-    ticketBody = <LoadingState text="Loading the tickets" />;
-  } else if (tickets.state.kind === 'error') {
-    ticketBody = <LoadError problem={tickets.state.problem} />;
-  } else if (tickets.state.data.items.length === 0) {
-    ticketBody = <EmptyState title="No tickets" text="This customer has no ticket." />;
+  if (tickets.isPending) {
+    ticketBody = <TableSkeleton label="Loading the tickets" rows={3} />;
+  } else if (tickets.isError) {
+    ticketBody = <LoadError problem={tickets.error} onRetry={() => void tickets.refetch()} />;
+  } else if (tickets.data.items.length === 0) {
+    ticketBody = (
+      <EmptyState icon={<IconTicket size={ICON_XL} stroke={ICON_STROKE_LG} />}>
+        <EmptyState.Title order={3}>No tickets</EmptyState.Title>
+        <EmptyState.Description>This customer has no ticket.</EmptyState.Description>
+      </EmptyState>
+    );
   } else {
     ticketBody = (
       <Table.ScrollContainer minWidth={500}>
-        <Table striped>
+        <Table>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Number</Table.Th>
@@ -62,7 +87,7 @@ function CustomerView({ api, customerId }: { api: Api; customerId: string }) {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {tickets.state.data.items.map((ticket) => (
+            {tickets.data.items.map((ticket) => (
               <Table.Tr key={ticket.id}>
                 <Table.Td>{ticket.number}</Table.Td>
                 <Table.Td>
@@ -80,7 +105,7 @@ function CustomerView({ api, customerId }: { api: Api; customerId: string }) {
         </Table>
       </Table.ScrollContainer>
     );
-    if (tickets.state.data.nextPageToken) {
+    if (tickets.data.nextPageToken) {
       ticketBody = (
         <>
           {ticketBody}
@@ -106,10 +131,15 @@ function CustomerView({ api, customerId }: { api: Api; customerId: string }) {
       <Stack gap="xs" mb="lg">
         <Text>Email: {data.email}</Text>
         <Text>Phone: {data.phone ?? 'No phone number.'}</Text>
-        <Text>Created: {formatTime(data.createdAt)}</Text>
-        <Text>Changed: {formatTime(data.updatedAt)}</Text>
+        <Text>
+          Created: <DateTime value={data.createdAt} />
+        </Text>
+        <Text>
+          Changed: <DateTime value={data.updatedAt} />
+        </Text>
       </Stack>
-      <CustomerForm key={data.updatedAt} api={api} customer={data} onSaved={customer.setData} />
+      {/* The form stays for one customer. New data of the customer does not remove a change. */}
+      <CustomerForm key={data.id} customer={data} />
       <Group justify="space-between" mt="xl" mb="sm">
         <Text fw={600} component="h2">
           Tickets of the customer
@@ -123,77 +153,68 @@ function CustomerView({ api, customerId }: { api: Api; customerId: string }) {
   );
 }
 
-function CustomerForm({
-  api,
-  customer,
-  onSaved,
-}: {
-  api: Api;
-  customer: Customer;
-  onSaved: (customer: Customer) => void;
-}) {
-  const [name, setName] = useState(customer.name);
-  const [email, setEmail] = useState(customer.email);
-  const [phone, setPhone] = useState(customer.phone ?? '');
-  const [shown, setShown] = useState(false);
-  const [errors, setErrors] = useState<FormErrors | null>(null);
-  const [saving, setSaving] = useState(false);
+/** The form values of a customer. A customer with no phone number has an empty text. */
+function valuesOf(customer: Customer): CustomerUpdateValues {
+  return { name: customer.name, email: customer.email, phone: customer.phone ?? '' };
+}
 
+/**
+ * The request body has only the fields that are not equal to the initial values. The initial
+ * values are the values of the customer. An empty phone number is never sent.
+ */
+function changes(values: CustomerUpdateValues, initial: CustomerUpdateValues): CustomerUpdate {
   const body: CustomerUpdate = {};
-  if (name !== customer.name) body.name = name;
-  if (email !== customer.email) body.email = email;
-  if (phone !== (customer.phone ?? '') && phone !== '') body.phone = phone;
-  const changed = Object.keys(body).length > 0 || phone !== (customer.phone ?? '');
+  if (values.name !== initial.name) body.name = values.name;
+  if (values.email !== initial.email) body.email = values.email;
+  if (values.phone !== initial.phone && values.phone !== '') body.phone = values.phone;
+  return body;
+}
 
-  const clientErrors = compact({
-    name: checkName(name),
-    email: checkEmail(email),
-    phone: checkPhone(phone, customer.phone !== undefined),
+function CustomerForm({ customer }: { customer: Customer }) {
+  const update = useUpdateCustomer();
+  const [general, setGeneral] = useState<FormErrors | null>(null);
+  const [changed, setChanged] = useState(false);
+  const record = useMemo(() => valuesOf(customer), [customer]);
+  // The changed state compares the values with the initial values of the form. They are the values
+  // of the customer, also after new data of the customer comes (`useRecordValues`).
+  const isChanged = (values: CustomerUpdateValues) => {
+    const initial = form.getInitialValues();
+    return Object.keys(changes(values, initial)).length > 0 || values.phone !== initial.phone;
+  };
+  const form = useForm<CustomerUpdateValues>({
+    mode: 'uncontrolled',
+    initialValues: record,
+    validate: schemaResolver(customerUpdateSchema(customer.phone !== undefined), { sync: true }),
+    validateInputOnBlur: true,
+    onValuesChange: (values) => setChanged(isChanged(values)),
   });
-  const fieldError = (field: string) =>
-    (shown ? clientErrors[field] : undefined) ?? errors?.fields[field];
+  useRecordValues(form, record, () => setChanged(isChanged(form.getValues())));
+  useUnsavedChangesGuard(() => form.isDirty());
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setShown(true);
-    if (!changed || Object.keys(clientErrors).length > 0) return;
-    setSaving(true);
-    setErrors(null);
-    const result = await settle(
-      api.PATCH('/v1/customers/{customerId}', {
-        params: { path: { customerId: customer.id } },
-        body,
-      }),
-    );
-    setSaving(false);
-    if (result.ok) onSaved(result.data);
-    else setErrors(problemToForm(result.problem, { fields: FIELDS }));
+  function submit(values: CustomerUpdateValues) {
+    if (!changed) return;
+    setGeneral(null);
+    void update
+      .mutateAsync({ id: customer.id, body: changes(values, form.getInitialValues()) })
+      .then(
+        () => {
+          // The values are saved. The new data of the customer becomes the initial values.
+          form.resetDirty();
+          notifySuccess('Customer saved', 'The customer is saved.');
+        },
+        (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
+      );
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate aria-label="Change the customer">
+    <form onSubmit={form.onSubmit(submit)} noValidate aria-label="Change the customer">
       <Stack>
-        <TextInput
-          label="Name"
-          value={name}
-          onChange={(e) => setName(e.currentTarget.value)}
-          error={fieldError('name')}
-        />
-        <TextInput
-          label="Email"
-          value={email}
-          onChange={(e) => setEmail(e.currentTarget.value)}
-          error={fieldError('email')}
-        />
-        <TextInput
-          label="Phone"
-          value={phone}
-          onChange={(e) => setPhone(e.currentTarget.value)}
-          error={fieldError('phone')}
-        />
-        <FormMessage errors={errors} />
+        <TextInput label="Name" key={form.key('name')} {...form.getInputProps('name')} />
+        <TextInput label="Email" key={form.key('email')} {...form.getInputProps('email')} />
+        <TextInput label="Phone" key={form.key('phone')} {...form.getInputProps('phone')} />
+        <FormMessage errors={general} />
         <Group>
-          <Button type="submit" disabled={!changed || saving} loading={saving}>
+          <Button type="submit" disabled={!changed || update.isPending} loading={update.isPending}>
             Save
           </Button>
         </Group>

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -10,12 +10,18 @@ import {
   jsonResponse,
   problemResponse,
   renderRoute,
+  testQueryClient,
   ticketOf,
   type Recorded,
 } from '../test/render';
+import { ticketKeys } from '../api/tickets';
 import { NewTicketPage } from './NewTicketPage';
 
-function setup(path = '/tickets/new', post?: (r: Recorded) => Response) {
+function setup(
+  path = '/tickets/new',
+  post?: (r: Recorded) => Response,
+  queryClient = testQueryClient(),
+) {
   const { api, requests } = fakeApi((r) => {
     if (r.url.pathname === '/v1/customers:lookup') {
       return (r.body as { email: string }).email === 'carla@example.com'
@@ -26,7 +32,7 @@ function setup(path = '/tickets/new', post?: (r: Recorded) => Response) {
     if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
     return post ? post(r) : jsonResponse(ticketOf(1, { id: TICKET_ID }), 201);
   });
-  renderRoute(<NewTicketPage api={api} />, '/tickets/new', path);
+  renderRoute(<NewTicketPage />, '/tickets/new', path, api, queryClient);
   return requests;
 }
 
@@ -155,11 +161,60 @@ describe('NewTicketPage', () => {
   });
 
   // U22
-  it('U22 has no axe violation, also with field errors', async () => {
+  it('U15 U22 has no axe violation, also with field errors', async () => {
     setup();
     await screen.findByRole('combobox', { name: 'Customer' });
     await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
     expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();
     expect(await axeCheck()).toHaveNoViolations();
+  });
+
+  // U1
+  it('U1 shows the subject error on blur, and the length error on submit with no request', async () => {
+    const requests = setup();
+    const subject = screen.getByRole('textbox', { name: 'Subject' });
+    await userEvent.click(subject);
+    await userEvent.tab();
+    expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();
+    await chooseCustomer();
+    await userEvent.click(subject);
+    // 201 code points: each emoji is 2 UTF-16 units and 1 code point.
+    await userEvent.paste('\u{1F600}'.repeat(201));
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(
+      await screen.findByText('The subject has a maximum of 200 characters.'),
+    ).toBeInTheDocument();
+    expect(posts(requests)).toHaveLength(0);
+  });
+
+  // U2
+  it('U2 shows the field error of a 422 under the subject and no notification', async () => {
+    setup('/tickets/new', () =>
+      problemResponse(422, 'validation_failed', {
+        errors: [{ field: '/subject', code: 'x', message: 'The server rejects this subject.' }],
+      }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'A subject');
+    await chooseCustomer();
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByText('The server rejects this subject.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.queryByText('Ticket created')).toBeNull();
+  });
+
+  // U3
+  it('U3 shows "Ticket created", goes to the ticket, and loads the lists again', async () => {
+    const queryClient = testQueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    setup('/tickets/new', undefined, queryClient);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'Printer is broken');
+    await chooseCustomer();
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByText('Ticket created')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(`/tickets/${TICKET_ID}`);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ticketKeys.lists() });
   });
 });

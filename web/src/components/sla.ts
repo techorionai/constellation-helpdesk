@@ -1,23 +1,10 @@
 import type { components } from '../api/schema';
-import { formatTime } from './messages';
+import { formatDuration } from '../lib/format';
 
 export type SlaTarget = components['schemas']['SlaTarget'];
 export type TicketSla = components['schemas']['TicketSla'];
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-
-/** The text of a duration in milliseconds, for example "30 min", "2 h", "1 d 3 h". */
-export function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / MINUTE));
-  if (total < 1) return 'less than 1 min';
-  const days = Math.floor(total / 1440);
-  const hours = Math.floor((total % 1440) / 60);
-  const minutes = total % 60;
-  if (days > 0) return hours > 0 ? `${days} d ${hours} h` : `${days} d`;
-  if (hours > 0) return minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`;
-  return `${minutes} min`;
-}
+const HOUR = 60 * 60_000;
 
 function time(value: string): number {
   return new Date(value).getTime();
@@ -85,9 +72,16 @@ export interface SlaTargetState {
     | 'breached'
     | 'breached_complete'
     | 'breached_stopped';
-  /** The main text of the row. */
+  /** The main text of the row. If the state has a time, it is the text before the time. */
   text: string;
-  /** The text about the time, if the state has one. */
+  /**
+   * The time of the state as an ISO 8601 text, if the state has one. The panel shows it in a
+   * `<time>` element after `text` (guideline section 12.2).
+   */
+  at?: string;
+  /** The text after the time, if the state has one. */
+  after?: string;
+  /** The text about the duration, if the state has one. */
   detail?: string;
 }
 
@@ -103,43 +97,50 @@ export function slaTargetState(
     if (target.completedAt !== undefined) {
       return {
         state: 'breached_complete',
-        text: `Complete at ${formatTime(target.completedAt)}, breached`,
+        text: 'Complete at',
+        at: target.completedAt,
+        after: ', breached',
         detail: `${formatDuration(time(target.completedAt) - due)} over`,
       };
     }
     if (target.stoppedAt !== undefined) {
       return {
         state: 'breached_stopped',
-        text: `Stopped at ${formatTime(target.stoppedAt)}, breached`,
+        text: 'Stopped at',
+        at: target.stoppedAt,
+        after: ', breached',
       };
     }
     return { state: 'breached', text: 'Breached', detail: `${formatDuration(now - due)} over` };
   }
   if (target.completedAt !== undefined) {
-    return { state: 'complete', text: `Complete at ${formatTime(target.completedAt)}` };
+    return { state: 'complete', text: 'Complete at', at: target.completedAt };
   }
   if (target.stoppedAt !== undefined) {
     const reason =
       kind === 'first_response' ? '. A person resolved the ticket before the first reply.' : '.';
-    return { state: 'stopped', text: `Stopped at ${formatTime(target.stoppedAt)}${reason}` };
+    return { state: 'stopped', text: 'Stopped at', at: target.stoppedAt, after: reason };
   }
   if (target.paused && target.pausedAt !== undefined) {
     return {
       state: 'paused',
-      text: `Paused since ${formatTime(target.pausedAt)}`,
+      text: 'Paused since',
+      at: target.pausedAt,
       detail: `${formatDuration(due - time(target.pausedAt))} left. The due time moves at the end of the pause.`,
     };
   }
   if (due < now) {
     return {
       state: 'overdue',
-      text: `Due ${formatTime(target.dueAt)}`,
+      text: 'Due',
+      at: target.dueAt,
       detail: `Overdue ${formatDuration(now - due)}`,
     };
   }
   return {
     state: 'running',
-    text: `Due ${formatTime(target.dueAt)}`,
+    text: 'Due',
+    at: target.dueAt,
     detail: `${formatDuration(due - now)} left`,
   };
 }

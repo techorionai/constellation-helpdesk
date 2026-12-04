@@ -39,7 +39,14 @@ async function setPolicy(
   const old = await box.inputValue();
   await box.fill(value);
   const form = page.getByRole('form', { name: `Change the ${priority} policy` });
-  await form.getByRole('button', { name: 'Save' }).click();
+  // Wait for the response. "Save" is also off while the request runs, so the button state alone
+  // does not show that the service saved the policy.
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes(`/v1/sla-policies/${priority}`) && r.request().method() === 'PUT',
+    ),
+    form.getByRole('button', { name: 'Save' }).click(),
+  ]);
   // After a save the row shows the response, and "Save" is off.
   await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(input(page, priority, field)).toHaveValue(value);

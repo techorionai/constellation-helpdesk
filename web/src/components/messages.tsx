@@ -1,18 +1,17 @@
 import { Text } from '@mantine/core';
 import { ProblemAlert, type Problem } from '@techorionai/constellation-ui-kit';
-import { FORBIDDEN_TEXT, type FormErrors } from '../api/problemToForm';
+import type { FormErrors } from '../api/problemToForm';
 
-export function formatTime(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
+/** The text of a page load with the status 403 (guideline section 8.3). */
+export const NO_PERMISSION_TEXT = 'You do not have permission to see this page.';
 
-/** The error of a page load. A 403 shows the role text. */
-export function LoadError({ problem }: { problem: Problem }) {
-  if (problem.status === 403 && problem.code === 'insufficient_scope') {
-    return <Text role="alert">{FORBIDDEN_TEXT}</Text>;
-  }
-  return <ProblemAlert problem={problem} />;
+/**
+ * The error of a data load. A 403 shows the permission text. Another Problem shows in
+ * `ProblemAlert` with a "Try again" button that calls `onRetry`.
+ */
+export function LoadError({ problem, onRetry }: { problem: Problem; onRetry?: () => void }) {
+  if (problem.status === 403) return <Text role="alert">{NO_PERMISSION_TEXT}</Text>;
+  return <ProblemAlert problem={problem} {...(onRetry ? { onRetry } : {})} />;
 }
 
 /** The general error of a form: a text or a Problem. */

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Anchor,
   Badge,
@@ -10,70 +10,64 @@ import {
   TextInput,
   Textarea,
 } from '@mantine/core';
+import { schemaResolver, useForm } from '@mantine/form';
 import { Link, useParams } from 'react-router';
-import { ConfirmAction, LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
-import { settle, type Api } from '../api/client';
+import {
+  ConfirmAction,
+  LoadingState,
+  PageHeader,
+  type Problem,
+} from '@techorionai/constellation-ui-kit';
+import { useCustomer } from '../api/customers';
 import {
   TICKET_CLOSED_TEXT,
+  applyProblem,
   isNotFound,
-  problemToForm,
   type FormErrors,
 } from '../api/problemToForm';
-import { useApi } from '../api/useApi';
-import type { components } from '../api/schema';
+import { useTicket, useUpdateTicket, type Ticket, type TicketUpdate } from '../api/tickets';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { Conversation } from '../components/Conversation';
-import { FormMessage, LoadError, formatTime } from '../components/messages';
+import { FormMessage, LoadError } from '../components/messages';
 import { SlaPanel } from '../components/SlaPanel';
+import { DateTime } from '../components/Time';
 import { ReplyForm } from '../forms/ReplyForm';
-import { checkDescription, checkSubject, compact, isUuid } from '../forms/validate';
+import { ticketUpdateSchema, type TicketUpdateValues } from '../forms/schemas';
+import { useRecordValues } from '../forms/useRecordValues';
+import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
+import { isUuid } from '../lib/ids';
+import { notifySuccess } from '../lib/notify';
 import { NotFound } from './NotFound';
 import { PRIORITIES, STATUSES } from './TicketListPage';
-
-type Ticket = components['schemas']['Ticket'];
-type TicketUpdate = components['schemas']['TicketUpdate'];
 
 const FIELDS = ['subject', 'description', 'status', 'priority'];
 
 /** The ticket page at /tickets/:ticketId. */
-export function TicketPage({ api }: { api: Api }) {
+export function TicketPage() {
   const { ticketId } = useParams();
   if (!isUuid(ticketId)) return <NotFound />;
-  return <TicketView key={ticketId} api={api} ticketId={ticketId} />;
+  return <TicketView key={ticketId} ticketId={ticketId} />;
 }
 
-function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {
-  const [version, setVersion] = useState(0);
-  const ticket = useApi(`ticket:${ticketId}`, (signal) =>
-    settle(api.GET('/v1/tickets/{ticketId}', { params: { path: { ticketId } }, signal })),
-  );
-  const customerId = ticket.state.kind === 'ready' ? ticket.state.data.customerId : null;
-  const customer = useApi(customerId === null ? null : `customer:${customerId}`, (signal) =>
-    settle(
-      api.GET('/v1/customers/{customerId}', {
-        params: { path: { customerId: customerId ?? '' } },
-        signal,
-      }),
-    ),
-  );
+function TicketView({ ticketId }: { ticketId: string }) {
+  const ticket = useTicket(ticketId);
+  const customerId = ticket.data?.customerId ?? '';
+  const customer = useCustomer(customerId, { enabled: customerId !== '' });
 
-  if (ticket.state.kind === 'loading' || ticket.state.kind === 'idle') {
-    return <LoadingState text="Loading the ticket" />;
-  }
-  if (ticket.state.kind === 'error') {
-    return isNotFound(ticket.state.problem) ? (
+  if (ticket.isPending) return <LoadingState text="Loading the ticket" />;
+  if (ticket.isError) {
+    return isNotFound(ticket.error) ? (
       <NotFound />
     ) : (
-      <LoadError problem={ticket.state.problem} />
+      <LoadError problem={ticket.error} onRetry={() => void ticket.refetch()} />
     );
   }
-  const data = ticket.state.data;
-  const customerLabel =
-    customer.state.kind === 'ready'
-      ? `${customer.state.data.name} (${customer.state.data.email})`
-      : customer.state.kind === 'error'
-        ? 'Customer (the customer data did not load)'
-        : 'Customer';
+  const data = ticket.data;
+  const customerLabel = customer.data
+    ? `${customer.data.name} (${customer.data.email})`
+    : customer.isError
+      ? 'Customer (the customer data did not load)'
+      : 'Customer';
   return (
     <>
       <PageHeader title={`Ticket ${data.number}`} description={data.subject} />
@@ -92,117 +86,136 @@ function TicketView({ api, ticketId }: { api: Api; ticketId: string }) {
           </Anchor>
         </Text>
         <Text>Description: {data.description ?? 'No description.'}</Text>
-        <Text>Created: {formatTime(data.createdAt)}</Text>
-        <Text>Changed: {formatTime(data.updatedAt)}</Text>
+        <Text>
+          Created: <DateTime value={data.createdAt} />
+        </Text>
+        <Text>
+          Changed: <DateTime value={data.updatedAt} />
+        </Text>
       </Stack>
       <SlaPanel sla={data.sla} />
-      <TicketForm key={data.updatedAt} api={api} ticket={data} onSaved={ticket.setData} />
+      {/* The form stays for one ticket. New data of the ticket does not remove a change. */}
+      <TicketForm key={data.id} ticket={data} />
       <Stack mt="xl" gap="lg">
-        <Conversation api={api} ticketId={data.id} version={version} />
+        <Conversation ticketId={data.id} />
         {data.status === 'closed' ? (
           <Text>{TICKET_CLOSED_TEXT}</Text>
         ) : (
-          <ReplyForm api={api} ticketId={data.id} onSent={() => setVersion((n) => n + 1)} />
+          <ReplyForm ticketId={data.id} />
         )}
       </Stack>
     </>
   );
 }
 
-function TicketForm({
-  api,
-  ticket,
-  onSaved,
-}: {
-  api: Api;
-  ticket: Ticket;
-  onSaved: (ticket: Ticket) => void;
-}) {
-  const [subject, setSubject] = useState(ticket.subject);
-  const [description, setDescription] = useState(ticket.description ?? '');
-  const [status, setStatus] = useState<string>(ticket.status);
-  const [priority, setPriority] = useState<string>(ticket.priority);
-  const [shown, setShown] = useState(false);
-  const [errors, setErrors] = useState<FormErrors | null>(null);
-  const [saving, setSaving] = useState(false);
+/** The form values of a ticket. A ticket with no description has an empty text. */
+function valuesOf(ticket: Ticket): TicketUpdateValues {
+  return {
+    subject: ticket.subject,
+    description: ticket.description ?? '',
+    status: ticket.status,
+    priority: ticket.priority,
+  };
+}
 
+/**
+ * The request body has only the fields that are not equal to the initial values. The initial
+ * values are the values of the ticket. An empty description is never sent.
+ */
+function changes(values: TicketUpdateValues, initial: TicketUpdateValues): TicketUpdate {
   const body: TicketUpdate = {};
-  if (subject !== ticket.subject) body.subject = subject;
-  if (description !== (ticket.description ?? '') && description !== '') {
-    body.description = description;
+  if (values.subject !== initial.subject) body.subject = values.subject;
+  if (values.description !== initial.description && values.description !== '') {
+    body.description = values.description;
   }
-  if (status !== ticket.status) body.status = status as Ticket['status'];
-  if (priority !== ticket.priority) body.priority = priority as Ticket['priority'];
+  if (values.status !== initial.status) body.status = values.status;
+  if (values.priority !== initial.priority) body.priority = values.priority;
+  return body;
+}
 
-  const clientErrors = compact({
-    subject: checkSubject(subject),
-    description: checkDescription(description, ticket.description !== undefined),
+interface Derived {
+  /** A field has a value that is not the value of the ticket. */
+  changed: boolean;
+  /** The status changes to closed. */
+  closing: boolean;
+  valid: boolean;
+}
+
+function TicketForm({ ticket }: { ticket: Ticket }) {
+  const update = useUpdateTicket();
+  const [general, setGeneral] = useState<FormErrors | null>(null);
+  const [derived, setDerived] = useState<Derived>({ changed: false, closing: false, valid: true });
+  const schema = ticketUpdateSchema(ticket.description !== undefined);
+  const record = useMemo(() => valuesOf(ticket), [ticket]);
+  // The derived state compares the values with the initial values of the form. They are the values
+  // of the ticket, also after new data of the ticket comes (`useRecordValues`).
+  const derive = (values: TicketUpdateValues): Derived => {
+    const initial = form.getInitialValues();
+    return {
+      changed:
+        Object.keys(changes(values, initial)).length > 0 ||
+        values.description !== initial.description,
+      closing: values.status === 'closed' && initial.status !== 'closed',
+      valid: schema.safeParse(values).success,
+    };
+  };
+  const form = useForm<TicketUpdateValues>({
+    mode: 'uncontrolled',
+    initialValues: record,
+    validate: schemaResolver(schema, { sync: true }),
+    validateInputOnBlur: true,
+    onValuesChange: (values) => setDerived(derive(values)),
   });
-  const changed = Object.keys(body).length > 0 || description !== (ticket.description ?? '');
-  const valid = Object.keys(clientErrors).length === 0;
+  useRecordValues(form, record, () => setDerived(derive(form.getValues())));
+  useUnsavedChangesGuard(() => form.isDirty());
 
-  async function save() {
-    setSaving(true);
-    setErrors(null);
-    const result = await settle(
-      api.PATCH('/v1/tickets/{ticketId}', {
-        params: { path: { ticketId: ticket.id } },
-        body,
-      }),
+  function save(): Promise<void> {
+    setGeneral(null);
+    const body = changes(form.getValues(), form.getInitialValues());
+    return update.mutateAsync({ id: ticket.id, body }).then(
+      () => {
+        // The values are saved. The new data of the ticket becomes the initial values.
+        form.resetDirty();
+        notifySuccess('Ticket saved', 'The ticket is saved.');
+      },
+      (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
     );
-    setSaving(false);
-    if (result.ok) onSaved(result.data);
-    else setErrors(problemToForm(result.problem, { fields: FIELDS }));
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    setShown(true);
-    if (!changed || !valid) return;
+  function submit() {
+    if (!derived.changed) return;
     void save();
   }
 
-  const fieldError = (name: string) =>
-    (shown ? clientErrors[name] : undefined) ?? errors?.fields[name];
-  const closing = status === 'closed' && ticket.status !== 'closed';
-
   return (
-    <form onSubmit={submit} noValidate aria-label="Change the ticket">
+    <form onSubmit={form.onSubmit(submit)} noValidate aria-label="Change the ticket">
       <Stack>
-        <TextInput
-          label="Subject"
-          value={subject}
-          onChange={(e) => setSubject(e.currentTarget.value)}
-          error={fieldError('subject')}
-        />
+        <TextInput label="Subject" key={form.key('subject')} {...form.getInputProps('subject')} />
         <Textarea
           label="Description"
-          value={description}
-          onChange={(e) => setDescription(e.currentTarget.value)}
-          error={fieldError('description')}
           rows={4}
+          key={form.key('description')}
+          {...form.getInputProps('description')}
         />
         <Group align="flex-start">
           <Select
             label="Status"
             data={STATUSES}
-            value={status}
-            onChange={(value) => value && setStatus(value)}
             allowDeselect={false}
-            error={errors?.fields['status']}
+            key={form.key('status')}
+            {...form.getInputProps('status')}
           />
           <Select
             label="Priority"
             data={PRIORITIES}
-            value={priority}
-            onChange={(value) => value && setPriority(value)}
             allowDeselect={false}
-            error={errors?.fields['priority']}
+            key={form.key('priority')}
+            {...form.getInputProps('priority')}
           />
         </Group>
-        <FormMessage errors={errors} />
+        <FormMessage errors={general} />
         <Group>
-          {closing && changed && valid ? (
+          {derived.closing && derived.changed && derived.valid ? (
             <ConfirmAction
               label="Save"
               title="Close the ticket"
@@ -211,7 +224,11 @@ function TicketForm({
               onConfirm={save}
             />
           ) : (
-            <Button type="submit" disabled={!changed || saving} loading={saving}>
+            <Button
+              type="submit"
+              disabled={!derived.changed || update.isPending}
+              loading={update.isPending}
+            >
               Save
             </Button>
           )}

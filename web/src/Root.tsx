@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Button, Center, Stack, Text, Title } from '@mantine/core';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ConstellationProvider, LoadingState } from '@techorionai/constellation-ui-kit';
 import { App } from './App';
+import { ApiProvider } from './api/ApiContext';
 import { createApi } from './api/client';
+import { createQueryClient } from './api/queryClient';
 import { SupportFormPage } from './pages/SupportFormPage';
 import { loadConfig, type AppConfig } from './config';
 
@@ -16,11 +19,17 @@ function isSupportPath(pathname: string): boolean {
 // The public page sends no `Authorization` header. The wrapper reads `fetch` at call time.
 const publicFetch: typeof fetch = (input, init) => fetch(input, init);
 
+/** The public page has its own query client and no `AuthProvider` (D2). */
 function PublicSupport() {
   const [api] = useState(() => createApi(publicFetch));
+  const [queryClient] = useState(createQueryClient);
   return (
     <ConstellationProvider>
-      <SupportFormPage api={api} />
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider api={api}>
+          <SupportFormPage />
+        </ApiProvider>
+      </QueryClientProvider>
     </ConstellationProvider>
   );
 }
