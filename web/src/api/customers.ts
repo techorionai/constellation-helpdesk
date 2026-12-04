@@ -1,0 +1,84 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useHelpdeskApi } from './ApiContext';
+import { unwrap } from './client';
+import { lookupCustomer } from './lookup';
+import type { components, operations } from './schema';
+
+export type Customer = components['schemas']['Customer'];
+export type CustomerCreate = components['schemas']['CustomerCreate'];
+export type CustomerUpdate = components['schemas']['CustomerUpdate'];
+export type CustomerListParams = NonNullable<operations['Customers_list']['parameters']['query']>;
+
+/** The query keys of the customers. Pages do not write keys. */
+export const customerKeys = {
+  all: ['customers'] as const,
+  lists: () => [...customerKeys.all, 'list'] as const,
+  list: (params: CustomerListParams) => [...customerKeys.lists(), params] as const,
+  details: () => [...customerKeys.all, 'detail'] as const,
+  detail: (id: string) => [...customerKeys.details(), id] as const,
+};
+
+export function useCustomers(params: CustomerListParams) {
+  const api = useHelpdeskApi();
+  return useQuery({
+    queryKey: customerKeys.list(params),
+    queryFn: ({ signal }) =>
+      unwrap(api.GET('/v1/customers', { params: { query: params }, signal })),
+  });
+}
+
+/** One customer. `enabled: false` sends no request. */
+export function useCustomer(id: string, { enabled = true }: { enabled?: boolean } = {}) {
+  const api = useHelpdeskApi();
+  return useQuery({
+    queryKey: customerKeys.detail(id),
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/v1/customers/{customerId}', { params: { path: { customerId: id } }, signal }),
+      ),
+    enabled,
+  });
+}
+
+/** Create a customer. The lists load again (D8). */
+export function useCreateCustomer() {
+  const api = useHelpdeskApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CustomerCreate) => unwrap(api.POST('/v1/customers', { body })),
+    onSuccess: () => void client.invalidateQueries({ queryKey: customerKeys.lists() }),
+  });
+}
+
+/** Change a customer. The response holds the full customer, so it goes into the cache (D8). */
+export function useUpdateCustomer() {
+  const api = useHelpdeskApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CustomerUpdate }) =>
+      unwrap(
+        api.PATCH('/v1/customers/{customerId}', { params: { path: { customerId: id } }, body }),
+      ),
+    onSuccess: (customer) => {
+      client.setQueryData(customerKeys.detail(customer.id), customer);
+      void client.invalidateQueries({ queryKey: customerKeys.lists() });
+    },
+  });
+}
+
+/**
+ * Find a customer by exact email. The result is the customer or an error text for the email field.
+ * A found customer goes into the cache.
+ */
+export function useLookupCustomer() {
+  const api = useHelpdeskApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (email: string) => lookupCustomer(api, email),
+    onSuccess: (result) => {
+      if ('customer' in result) {
+        client.setQueryData(customerKeys.detail(result.customer.id), result.customer);
+      }
+    },
+  });
+}

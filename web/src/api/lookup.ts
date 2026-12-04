@@ -1,9 +1,10 @@
 import { LOOKUP_EMAIL_TEXT, problemToForm } from './problemToForm';
-import { settle, type Api } from './client';
+import { unwrap, type Api } from './client';
 import type { components } from './schema';
-import { isPlainEmail } from '../forms/validate';
+import { isProblem } from '@techorionai/constellation-ui-kit';
+import { isPlainEmail } from '../lib/ids';
 
-export type Customer = components['schemas']['Customer'];
+type Customer = components['schemas']['Customer'];
 
 export const NOT_FOUND_EMAIL_TEXT = 'No customer has this email address.';
 
@@ -11,12 +12,14 @@ export const NOT_FOUND_EMAIL_TEXT = 'No customer has this email address.';
 export async function lookupCustomer(
   api: Api,
   email: string,
-  signal?: AbortSignal,
 ): Promise<{ customer: Customer } | { error: string }> {
   if (!isPlainEmail(email)) return { error: LOOKUP_EMAIL_TEXT };
-  const result = await settle(api.POST('/v1/customers:lookup', { body: { email }, signal }));
-  if (result.ok) return { customer: result.data };
-  if (result.problem.code === 'customer_not_found') return { error: NOT_FOUND_EMAIL_TEXT };
-  const form = problemToForm(result.problem, { fields: ['email'], lookup: true });
-  return { error: form.fields['email'] ?? form.text ?? result.problem.title };
+  try {
+    return { customer: await unwrap(api.POST('/v1/customers:lookup', { body: { email } })) };
+  } catch (problem) {
+    if (!isProblem(problem)) throw problem;
+    if (problem.code === 'customer_not_found') return { error: NOT_FOUND_EMAIL_TEXT };
+    const form = problemToForm(problem, { fields: ['email'], lookup: true });
+    return { error: form.fields['email'] ?? form.text ?? problem.title };
+  }
 }
