@@ -103,6 +103,20 @@ describe('reply author', () => {
     expect(badges()).toContain('Test User');
   });
 
+  it('a reply with no authorId shows the user badge with no ID', () => {
+    show(reply({ authorType: 'user', authorId: undefined }));
+    expect(badges()).toContain('Unknown');
+    expect(badges()).not.toContain('User ');
+    expect(screen.getByRole('img', { name: 'User Unknown' })).toBeInTheDocument();
+    expect(document.querySelector('.tabler-icon-user')).not.toBeNull();
+  });
+
+  it('an agent reply with no authorId shows the agent badge with no "for" part', () => {
+    show(reply({ authorType: 'agent', actId: AGENT, authorId: undefined }));
+    expect(badges()).toContain('Agent 0190f0e0');
+    expect(screen.queryByText('for')).toBeNull();
+  });
+
   // Acceptance: no grape badge is left
   it('shows no grape badge', () => {
     show(reply({ authorType: 'agent', actId: AGENT }));

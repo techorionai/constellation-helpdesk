@@ -7,10 +7,8 @@ import { useNavigate } from 'react-router';
 import { IconPlus, IconSearch, IconTicket, IconUser } from '@tabler/icons-react';
 import { ICON_SM, ICON_STROKE_SM, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
 import { useHelpdeskApi } from '../api/ApiContext';
-import { unwrap } from '../api/client';
-import { customerKeys } from '../api/customers';
-import { lookupCustomer } from '../api/lookup';
-import { ticketKeys } from '../api/tickets';
+import { customerLookupQuery, customerQuery } from '../api/customers';
+import { ticketQuery } from '../api/tickets';
 import { isPlainEmail, isUuid } from '../lib/ids';
 import { SCOPE } from '../lib/scopes';
 import { NAV_ITEMS } from './navItems';
@@ -18,6 +16,7 @@ import { NAV_ITEMS } from './navItems';
 export const SEARCH_HELP_TEXT = 'Type a ticket ID or a customer email address.';
 export const SEARCH_EMPTY_TEXT = 'No ticket or customer found.';
 export const SEARCH_FAILED_TEXT = 'The search failed. Try again.';
+export const SEARCH_NO_SCOPE_TEXT = 'You do not have the permission to search for this value.';
 
 /** The debounce of the search (guideline section 5.6). */
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -130,24 +129,17 @@ function SpotlightSearch({ text, onOpen }: { text: string; onOpen: (path: string
   const canCustomers = auth.hasScope(SCOPE.customerRead);
 
   const ticket = useQuery({
-    queryKey: ticketKeys.detail(id ?? ''),
-    queryFn: ({ signal }) =>
-      unwrap(api.GET('/v1/tickets/{ticketId}', { params: { path: { ticketId: id! } }, signal })),
+    ...ticketQuery(api, id ?? ''),
     enabled: id !== null && canTickets,
     meta: SEARCH_META,
   });
   const customer = useQuery({
-    queryKey: customerKeys.detail(id ?? ''),
-    queryFn: ({ signal }) =>
-      unwrap(
-        api.GET('/v1/customers/{customerId}', { params: { path: { customerId: id! } }, signal }),
-      ),
+    ...customerQuery(api, id ?? ''),
     enabled: id !== null && canCustomers,
     meta: SEARCH_META,
   });
   const lookup = useQuery({
-    queryKey: customerKeys.lookup(email ?? ''),
-    queryFn: () => lookupCustomer(api, email!, isSearchFailure),
+    ...customerLookupQuery(api, email ?? '', isSearchFailure),
     enabled: email !== null && canCustomers,
     meta: SEARCH_META,
   });
@@ -170,9 +162,9 @@ function SpotlightSearch({ text, onOpen }: { text: string; onOpen: (path: string
       </Spotlight.Empty>
     );
   }
-  if (calls.some((call) => call.query.isError && isSearchFailure(call.query.error))) {
-    return <Spotlight.Empty>{SEARCH_FAILED_TEXT}</Spotlight.Empty>;
-  }
+  // No call is permitted for this value, so no search occurred (guideline 8.3).
+  if (calls.length === 0) return <Spotlight.Empty>{SEARCH_NO_SCOPE_TEXT}</Spotlight.Empty>;
+  const failed = calls.some((call) => call.query.isError && isSearchFailure(call.query.error));
 
   const results: SpotlightItem[] = [];
   if (ticket.data && calls.some((call) => call.query === ticket)) {
@@ -198,7 +190,10 @@ function SpotlightSearch({ text, onOpen }: { text: string; onOpen: (path: string
       path: `/customers/${item.id}`,
     });
   }
-  if (results.length === 0) return <Spotlight.Empty>{SEARCH_EMPTY_TEXT}</Spotlight.Empty>;
+  if (results.length === 0) {
+    return <Spotlight.Empty>{failed ? SEARCH_FAILED_TEXT : SEARCH_EMPTY_TEXT}</Spotlight.Empty>;
+  }
+  // A failed call does not hide the records that the other calls found (D12).
   return (
     <>
       {results.slice(0, MAX_RESULTS).map((result) => (
@@ -210,6 +205,7 @@ function SpotlightSearch({ text, onOpen }: { text: string; onOpen: (path: string
           onClick={() => onOpen(result.path)}
         />
       ))}
+      {failed ? <Spotlight.Empty>{SEARCH_FAILED_TEXT}</Spotlight.Empty> : null}
     </>
   );
 }

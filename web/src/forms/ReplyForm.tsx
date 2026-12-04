@@ -5,10 +5,10 @@ import { useReply } from '../api/messages';
 import { applyProblem, type FormErrors } from '../api/problemToForm';
 import { FormMessage } from '../components/messages';
 import { notifySuccess } from '../lib/notify';
+import { replySchema, type ReplyValues } from './schemas';
 
 /** The reason of the disabled "Send reply" Button of a closed ticket (D8). */
 export const CLOSED_REPLY_TEXT = 'You cannot reply to a closed ticket.';
-import { replySchema, type ReplyValues } from './schemas';
 
 const FIELDS = ['text'];
 

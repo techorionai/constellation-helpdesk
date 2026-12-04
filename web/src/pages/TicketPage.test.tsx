@@ -14,6 +14,7 @@ import {
   ticketOf,
   type Recorded,
 } from '../test/render';
+import { SCOPE } from '../lib/scopes';
 import { TicketPage } from './TicketPage';
 
 function setup(
@@ -67,6 +68,14 @@ describe('TicketPage', () => {
     expect(screen.getAllByText('Some description', { exact: false })[0]).toBeInTheDocument();
     const link = await screen.findByRole('link', { name: 'Carla Customer (carla@example.com)' });
     expect(link).toHaveAttribute('href', `/customers/${CUSTOMER_ID}`);
+  });
+
+  it('loads no customer and shows no customer link without customer:read', async () => {
+    const requests = setup(ticketOf(1), undefined, `/tickets/${TICKET_ID}`, [SCOPE.ticketRead]);
+    await screen.findByRole('heading', { name: 'Ticket 1' });
+    expect(screen.getByText('Customer:', { exact: false })).toHaveTextContent('Customer: Customer');
+    expect(screen.queryByRole('link', { name: /Customer/ })).not.toBeInTheDocument();
+    expect(requests.some((r) => r.url.pathname.startsWith('/v1/customers/'))).toBe(false);
   });
 
   it('shows a text in the customer label when the customer request fails', async () => {

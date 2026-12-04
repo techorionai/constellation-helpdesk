@@ -4,10 +4,16 @@ import { nprogress } from '@mantine/nprogress';
 
 /**
  * True for the first load of a query: the query has no data yet. A query with
- * `meta: { progress: false }` does not count, for example a Spotlight search (D14).
+ * `meta: { progress: false }` does not count, for example a Spotlight search (D14). A query that
+ * shows placeholder data does not count, for example a list page change with `keepPreviousData`:
+ * the old rows stay on screen (D14).
  */
 export function isFirstLoad(query: Query): boolean {
-  return query.state.status === 'pending' && query.meta?.['progress'] !== false;
+  return (
+    query.state.status === 'pending' &&
+    query.meta?.['progress'] !== false &&
+    !query.observers.some((observer) => observer.getCurrentResult().isPlaceholderData)
+  );
 }
 
 /**

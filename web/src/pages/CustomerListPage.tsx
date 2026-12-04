@@ -19,9 +19,8 @@ import { LoadError } from '../components/messages';
 import { TableSkeleton } from '../components/TableSkeleton';
 import { RelativeTime } from '../components/Time';
 import { lookupSchema, type LookupValues } from '../forms/schemas';
-import { useListParams } from '../lib/paging';
+import { NEWEST_FIRST, useListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
-import { NEWEST_FIRST } from './TicketListPage';
 
 /** Phone and created show from the `sm` breakpoint (D4). */
 const fromSm = (theme: MantineTheme) => `(min-width: ${theme.breakpoints.sm})`;
@@ -100,7 +99,12 @@ export function CustomerListPage() {
           records={query.data.items}
           fetching={query.isPlaceholderData}
         />
-        <ListPager list={list} nextPageToken={query.data.nextPageToken} label="customers" />
+        <ListPager
+          list={list}
+          nextPageToken={query.data.nextPageToken}
+          loading={query.isPlaceholderData}
+          label="customers"
+        />
       </>
     );
   }

@@ -238,7 +238,7 @@ describe('TicketListPage', () => {
   });
 
   // U16
-  it('U16 has no axe violation as an admin and as a viewer', async () => {
+  it('U16 has no axe violation as an admin', async () => {
     setup('/tickets');
     await screen.findByRole('link', { name: link(1) });
     expect(await axeCheck()).toHaveNoViolations();

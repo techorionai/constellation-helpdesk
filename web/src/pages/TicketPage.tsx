@@ -18,6 +18,7 @@ import {
   LoadingState,
   PageHeader,
   ScopeGate,
+  useAuth,
   type Problem,
 } from '@techorionai/constellation-ui-kit';
 import { useCustomer } from '../api/customers';
@@ -51,7 +52,9 @@ export function TicketPage() {
 function TicketView({ ticketId }: { ticketId: string }) {
   const ticket = useTicket(ticketId);
   const customerId = ticket.data?.customerId ?? '';
-  const customer = useCustomer(customerId, { enabled: customerId !== '' });
+  // The customer data and the link to the customer page need the customer read scope (13.2).
+  const canCustomers = useAuth().hasScope(SCOPE.customerRead);
+  const customer = useCustomer(customerId, { enabled: customerId !== '' && canCustomers });
 
   if (ticket.isPending) return <LoadingState text="Loading the ticket" />;
   if (ticket.isError) {
@@ -80,9 +83,13 @@ function TicketView({ ticketId }: { ticketId: string }) {
         </Text>
         <Text>
           Customer:{' '}
-          <Anchor component={Link} to={`/customers/${data.customerId}`}>
-            {customerLabel}
-          </Anchor>
+          {canCustomers ? (
+            <Anchor component={Link} to={`/customers/${data.customerId}`}>
+              {customerLabel}
+            </Anchor>
+          ) : (
+            customerLabel
+          )}
         </Text>
         <Text>Description: {data.description ?? 'No description.'}</Text>
         <Text>

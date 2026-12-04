@@ -57,7 +57,6 @@ export function CustomerPage() {
 
 function CustomerView({ customerId }: { customerId: string }) {
   const customer = useCustomer(customerId);
-  const tickets = useTickets({ customerId, pageSize: TICKET_PAGE_SIZE });
 
   if (customer.isPending) return <LoadingState text="Loading the customer" />;
   if (customer.isError) {
@@ -68,6 +67,48 @@ function CustomerView({ customerId }: { customerId: string }) {
     );
   }
   const data = customer.data;
+
+  return (
+    <>
+      <PageHeader
+        title={data.name}
+        actions={
+          <ScopeGate scope={SCOPE.ticketWrite}>
+            <Button
+              component={Link}
+              to={`/tickets/new?customerId=${data.id}`}
+              leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+            >
+              New ticket
+            </Button>
+          </ScopeGate>
+        }
+      />
+      <Stack gap="xs" mb="lg">
+        <Text>Email: {data.email}</Text>
+        <Text>Phone: {data.phone ?? 'No phone number.'}</Text>
+        <Text>
+          Created: <DateTime value={data.createdAt} />
+        </Text>
+        <Text>
+          Changed: <DateTime value={data.updatedAt} />
+        </Text>
+      </Stack>
+      {/* The form stays for one customer. New data of the customer does not remove a change. */}
+      <ScopeGate scope={SCOPE.customerWrite} fallback={<CustomerValues customer={data} />}>
+        <CustomerForm key={data.id} customer={data} />
+      </ScopeGate>
+      {/* The tickets and the link to the ticket list need the ticket read scope (guideline 13.2). */}
+      <ScopeGate scope={SCOPE.ticketRead}>
+        <CustomerTickets customerId={data.id} />
+      </ScopeGate>
+    </>
+  );
+}
+
+/** The first tickets of a customer and the link to all tickets (D5). */
+function CustomerTickets({ customerId }: { customerId: string }) {
+  const tickets = useTickets({ customerId, pageSize: TICKET_PAGE_SIZE });
 
   let ticketBody;
   if (tickets.isPending) {
@@ -127,39 +168,11 @@ function CustomerView({ customerId }: { customerId: string }) {
 
   return (
     <>
-      <PageHeader
-        title={data.name}
-        actions={
-          <ScopeGate scope={SCOPE.ticketWrite}>
-            <Button
-              component={Link}
-              to={`/tickets/new?customerId=${data.id}`}
-              leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
-            >
-              New ticket
-            </Button>
-          </ScopeGate>
-        }
-      />
-      <Stack gap="xs" mb="lg">
-        <Text>Email: {data.email}</Text>
-        <Text>Phone: {data.phone ?? 'No phone number.'}</Text>
-        <Text>
-          Created: <DateTime value={data.createdAt} />
-        </Text>
-        <Text>
-          Changed: <DateTime value={data.updatedAt} />
-        </Text>
-      </Stack>
-      {/* The form stays for one customer. New data of the customer does not remove a change. */}
-      <ScopeGate scope={SCOPE.customerWrite} fallback={<CustomerValues customer={data} />}>
-        <CustomerForm key={data.id} customer={data} />
-      </ScopeGate>
       <Group justify="space-between" mt="xl" mb="sm">
         <Text fw={600} component="h2">
           Tickets of the customer
         </Text>
-        <Anchor component={Link} to={`/tickets?customerId=${data.id}`}>
+        <Anchor component={Link} to={`/tickets?customerId=${customerId}`}>
           View all tickets
         </Anchor>
       </Group>

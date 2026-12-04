@@ -22,7 +22,7 @@ import { TableSkeleton } from '../components/TableSkeleton';
 import { RelativeTime } from '../components/Time';
 import { useNow } from '../components/useNow';
 import { isUuid } from '../lib/ids';
-import { useListParams, type ListParams } from '../lib/paging';
+import { NEWEST_FIRST, useListParams, type ListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
 import { statusColor } from '../lib/status';
 import classes from './TicketListPage.module.css';
@@ -41,9 +41,6 @@ const SLA_FILTERS = [
   { value: 'breached', label: 'Breached' },
   { value: 'not_breached', label: 'Not breached' },
 ];
-
-/** The API gives the newest tickets first and has no sort parameter (D2). */
-export const NEWEST_FIRST = 'Newest first.';
 
 interface Filters {
   status: Status | undefined;
@@ -162,7 +159,12 @@ export function TicketListPage() {
           records={query.data.items}
           fetching={query.isPlaceholderData}
         />
-        <ListPager list={list} nextPageToken={query.data.nextPageToken} label="tickets" />
+        <ListPager
+          list={list}
+          nextPageToken={query.data.nextPageToken}
+          loading={query.isPlaceholderData}
+          label="tickets"
+        />
       </>
     );
   }

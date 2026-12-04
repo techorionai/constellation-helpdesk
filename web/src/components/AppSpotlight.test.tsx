@@ -14,6 +14,7 @@ import {
   jsonResponse,
   problemResponse,
   renderApp,
+  testQueryClient,
   ticketOf,
   type Recorded,
 } from '../test/render';
@@ -26,7 +27,7 @@ function Where() {
 }
 
 function setup(
-  handler: (r: Recorded) => Response = () => problemResponse(404, 'not_found'),
+  handler: (r: Recorded) => Response | Promise<Response> = () => problemResponse(404, 'not_found'),
   scopes: readonly string[] = ADMIN_SCOPES,
 ) {
   const { api, requests } = fakeApi(handler);
@@ -153,6 +154,56 @@ describe('AppSpotlight', () => {
     setup(() => problemResponse(500, 'internal'));
     await userEvent.type(search(), 'carla@example.com');
     expect(await screen.findByText('The search failed. Try again.')).toBeInTheDocument();
+  });
+
+  it('shows the found ticket and the failure text when Customers_get gives 503', async () => {
+    setup((r) =>
+      r.url.pathname.startsWith('/v1/tickets/')
+        ? jsonResponse(ticketOf(1))
+        : problemResponse(503, 'unavailable'),
+    );
+    await userEvent.type(search(), TICKET_ID);
+    expect(await screen.findByText('Ticket #1')).toBeInTheDocument();
+    expect(screen.getByText('The search failed. Try again.')).toBeInTheDocument();
+  });
+
+  it('shows the permission text and makes no request for an email without customer:read', async () => {
+    const requests = setup(found, [SCOPE.ticketRead]);
+    await userEvent.type(search(), 'carla@example.com');
+    expect(
+      await screen.findByText('You do not have the permission to search for this value.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No ticket or customer found.')).toBeNull();
+    expect(requests).toEqual([]);
+  });
+
+  it('searches again after a "not found" lookup, also with the global staleTime', async () => {
+    let created = false;
+    const { api } = fakeApi(() =>
+      created ? jsonResponse(customerOf()) : problemResponse(404, 'customer_not_found'),
+    );
+    const queryClient = testQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } });
+    renderApp(<AppSpotlight />, { api, queryClient });
+    act(() => spotlight.open());
+    await userEvent.type(search(), 'carla@example.com');
+    expect(await screen.findByText('No ticket or customer found.')).toBeInTheDocument();
+    created = true;
+    await userEvent.clear(search());
+    await userEvent.type(search(), 'carla@example.com');
+    expect(await screen.findByText('Carla Customer')).toBeInTheDocument();
+  });
+
+  it('cancels the lookup request when the search text is cleared', async () => {
+    const signals: AbortSignal[] = [];
+    setup((r) => {
+      signals.push(r.signal);
+      return new Promise<Response>(() => undefined);
+    });
+    await userEvent.type(search(), 'carla@example.com');
+    await waitFor(() => expect(signals).toHaveLength(1));
+    await userEvent.clear(search());
+    await waitFor(() => expect(signals[0]?.aborted).toBe(true));
   });
 
   // U16

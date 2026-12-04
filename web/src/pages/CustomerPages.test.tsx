@@ -13,6 +13,7 @@ import {
   ticketOf,
   type Recorded,
 } from '../test/render';
+import { SCOPE } from '../lib/scopes';
 import { CustomerListPage } from './CustomerListPage';
 import { CustomerPage } from './CustomerPage';
 import { NewCustomerPage } from './NewCustomerPage';
@@ -251,6 +252,14 @@ describe('CustomerPage', () => {
     expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Customer values')).toHaveTextContent('+49 123');
+  });
+
+  it('loads no tickets and shows no "View all tickets" link without ticket:read', async () => {
+    const requests = setup(undefined, undefined, [SCOPE.customerRead]);
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    expect(screen.queryByRole('link', { name: 'View all tickets' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Tickets of the customer')).not.toBeInTheDocument();
+    expect(requests.some((r) => r.url.pathname === '/v1/tickets')).toBe(false);
   });
 
   // U16

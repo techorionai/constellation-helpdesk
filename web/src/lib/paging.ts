@@ -4,6 +4,9 @@ import { useSearchParams } from 'react-router';
 export const PAGE_SIZES = [25, 50, 100] as const;
 export const DEFAULT_PAGE_SIZE = 25;
 
+/** The API gives the newest records of a list first and has no sort parameter (D2). */
+export const NEWEST_FIRST = 'Newest first.';
+
 /** The names of the paging values in the URL. */
 const PAGING_KEYS = ['pageToken', 'page'];
 

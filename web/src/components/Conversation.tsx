@@ -1,6 +1,12 @@
 import { Button, EmptyState, Group, Stack, Title } from '@mantine/core';
-import { IconMessages } from '@tabler/icons-react';
-import { ICON_STROKE_LG, ICON_XL, LoadingState } from '@techorionai/constellation-ui-kit';
+import { IconMessageOff, IconRefresh } from '@tabler/icons-react';
+import {
+  ICON_SM,
+  ICON_STROKE_LG,
+  ICON_STROKE_SM,
+  ICON_XL,
+  LoadingState,
+} from '@techorionai/constellation-ui-kit';
 import { useMessages } from '../api/messages';
 import { LoadError } from './messages';
 import { MessageItem } from './MessageItem';
@@ -18,7 +24,13 @@ export function Conversation({ ticketId }: { ticketId: string }) {
       <Title order={2} size="h3">
         Conversation
       </Title>
-      <Button variant="default" size="xs" loading={refreshing} onClick={() => void query.refetch()}>
+      <Button
+        variant="default"
+        size="xs"
+        loading={refreshing}
+        leftSection={<IconRefresh size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+        onClick={() => void query.refetch()}
+      >
         Refresh
       </Button>
     </Group>
@@ -37,7 +49,7 @@ export function Conversation({ ticketId }: { ticketId: string }) {
     body = (
       <>
         {items.length === 0 ? (
-          <EmptyState icon={<IconMessages size={ICON_XL} stroke={ICON_STROKE_LG} />}>
+          <EmptyState icon={<IconMessageOff size={ICON_XL} stroke={ICON_STROKE_LG} />}>
             <EmptyState.Title order={3}>No messages</EmptyState.Title>
             <EmptyState.Description>The ticket has no message.</EmptyState.Description>
           </EmptyState>

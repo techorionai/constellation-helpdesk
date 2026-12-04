@@ -9,19 +9,24 @@ const SIZE_OPTIONS = PAGE_SIZES.map((size) => String(size));
 /**
  * The pager of a list with a cursor (D2). The API gives no total count and no previous-page token,
  * so the pager has "First page", "Next page", and the text "Page N". The back button of the browser
- * goes to the previous page.
+ * goes to the previous page. While the next page loads, the list shows the old rows and their
+ * token, so "Next page" is disabled.
  */
 export function ListPager({
   list,
   nextPageToken,
+  loading = false,
   label,
 }: {
   list: ListParams;
   nextPageToken: string | undefined;
+  /** True while the list shows the old rows and the next rows load (`isPlaceholderData`). */
+  loading?: boolean;
   /** The name of the list for the accessible name of the pager, for example "tickets". */
   label: string;
 }) {
   const { paging } = list;
+  const token = loading ? undefined : nextPageToken;
   return (
     <Group mt="md" justify="space-between" component="nav" aria-label={`Pages of ${label}`}>
       <Group gap="xs">
@@ -33,11 +38,7 @@ export function ListPager({
           First page
         </Button>
         {paging.page !== undefined ? <Text>Page {paging.page}</Text> : null}
-        <Button
-          variant="default"
-          disabled={!nextPageToken}
-          onClick={() => nextPageToken && list.nextPage(nextPageToken)}
-        >
+        <Button variant="default" disabled={!token} onClick={() => token && list.nextPage(token)}>
           Next page
         </Button>
       </Group>

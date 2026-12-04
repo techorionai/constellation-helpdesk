@@ -35,11 +35,12 @@ describe('MessageItem', () => {
 
   // U7
   it('U7 shows the author type badge on an agent reply, not on a customer email', () => {
-    const { unmount } = show({ kind: 'agent_reply', authorType: 'agent' });
-    expect(screen.getByText('Agent')).toBeInTheDocument();
+    const authorId = '0190f0e0-0000-7000-8000-00000000b002';
+    const { unmount } = show({ kind: 'agent_reply', authorType: 'agent', authorId });
+    expect(screen.getByText('Agent 0190f0e0')).toBeInTheDocument();
     unmount();
-    show({ kind: 'customer_email', authorType: 'agent' });
-    expect(screen.queryByText('Agent')).toBeNull();
+    show({ kind: 'customer_email', authorType: 'agent', authorId });
+    expect(screen.queryByText('Agent 0190f0e0')).toBeNull();
   });
 
   // R-U3
@@ -202,5 +203,15 @@ describe('Conversation empty state', () => {
     const { api } = fakeApi(() => jsonResponse({ items: [] }));
     renderApp(<Conversation ticketId={TICKET_ID} />, { api });
     expect(await screen.findByRole('heading', { name: 'No messages', level: 3 })).toBeVisible();
+  });
+
+  // D13
+  it('D13 the empty state has IconMessageOff and "Refresh" has IconRefresh', async () => {
+    const { api } = fakeApi(() => jsonResponse({ items: [] }));
+    const { container } = renderApp(<Conversation ticketId={TICKET_ID} />, { api });
+    await screen.findByRole('heading', { name: 'No messages', level: 3 });
+    expect(container.querySelector('.tabler-icon-message-off')).not.toBeNull();
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    expect(refresh.querySelector('.tabler-icon-refresh')).not.toBeNull();
   });
 });

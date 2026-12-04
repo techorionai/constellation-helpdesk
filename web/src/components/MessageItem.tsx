@@ -47,22 +47,25 @@ function actorOf(type: string, id: string, user: AuthUser | null): Actor {
   return name ? { type, id, name } : { type, id };
 }
 
+/** The name of an author with no ID. The API contract has `authorId` as an optional field. */
+export const NO_AUTHOR_ID_NAME = 'Unknown';
+
 /**
  * The author of an agent reply (D10). With `actId`, an agent acted for the user `authorId`.
- * A reply from before the field `authorType` came from a user.
+ * A reply from before the field `authorType` came from a user. A reply with no `authorId` shows
+ * the badge of the type with the name "Unknown" and no ID, and no "for" part.
  */
 export function ReplyAuthor({ message }: { message: TicketMessage }) {
   const { user } = useAuth();
-  const authorId = message.authorId ?? '';
+  const authorId = message.authorId;
   if (message.actId !== undefined) {
-    return (
-      <ActorBadge
-        actor={actorOf('agent', message.actId, user)}
-        forActor={actorOf('user', authorId, user)}
-      />
-    );
+    const agent = actorOf('agent', message.actId, user);
+    if (!authorId) return <ActorBadge actor={agent} />;
+    return <ActorBadge actor={agent} forActor={actorOf('user', authorId, user)} />;
   }
-  return <ActorBadge actor={actorOf(message.authorType ?? 'user', authorId, user)} />;
+  const type = message.authorType ?? 'user';
+  if (!authorId) return <ActorBadge actor={{ type, id: '', name: NO_AUTHOR_ID_NAME }} />;
+  return <ActorBadge actor={actorOf(type, authorId, user)} />;
 }
 
 function formatSize(bytes: number): string {

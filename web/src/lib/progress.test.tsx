@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { focusManager, useQuery } from '@tanstack/react-query';
+import { focusManager, keepPreviousData, useQuery } from '@tanstack/react-query';
 import { renderApp, testQueryClient } from '../test/render';
 import { useFetchProgress } from './progress';
 
@@ -30,6 +30,21 @@ function Page({ load }: { load: () => Promise<string> }) {
 function Search({ load }: { load: () => Promise<string> }) {
   const query = useQuery({ queryKey: ['search'], queryFn: load, meta: { progress: false } });
   return <p>{query.data ?? 'searching'}</p>;
+}
+
+function List({ load }: { load: (page: number) => Promise<string> }) {
+  const [page, setPage] = useState(1);
+  const query = useQuery({
+    queryKey: ['list', page],
+    queryFn: () => load(page),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <>
+      <p>{query.data ?? 'loading'}</p>
+      <button onClick={() => setPage(page + 1)}>Next page</button>
+    </>
+  );
 }
 
 describe('useFetchProgress', () => {
@@ -81,5 +96,36 @@ describe('useFetchProgress', () => {
     expect(bar.start).toHaveBeenCalledTimes(1);
     expect(bar.complete).toHaveBeenCalledTimes(1);
     focusManager.setFocused(undefined);
+  });
+
+  // U21
+  it('U21 does not start the bar for a list page change with keepPreviousData', async () => {
+    const first = deferred();
+    const second = deferred();
+    const load = vi.fn().mockReturnValueOnce(first.promise).mockReturnValue(second.promise);
+    function Shell() {
+      useFetchProgress();
+      return <List load={load} />;
+    }
+    bar.start.mockClear();
+    bar.complete.mockClear();
+    const queryClient = testQueryClient();
+    renderApp(<Shell />, { queryClient });
+
+    // The first load of the list starts the bar.
+    await waitFor(() => expect(bar.start).toHaveBeenCalledTimes(1));
+    await act(async () => first.resolve('page 1'));
+    expect(await screen.findByText('page 1')).toBeInTheDocument();
+    await waitFor(() => expect(bar.complete).toHaveBeenCalledTimes(1));
+
+    // "Next page" shows the old rows while the next page loads, so the bar does not start.
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('page 1')).toBeInTheDocument();
+    await act(async () => second.resolve('page 2'));
+    expect(await screen.findByText('page 2')).toBeInTheDocument();
+
+    expect(bar.start).toHaveBeenCalledTimes(1);
+    expect(bar.complete).toHaveBeenCalledTimes(1);
   });
 });
