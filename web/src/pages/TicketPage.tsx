@@ -3,6 +3,7 @@ import {
   Anchor,
   Badge,
   Button,
+  DataList,
   Group,
   Select,
   Stack,
@@ -16,15 +17,11 @@ import {
   ConfirmAction,
   LoadingState,
   PageHeader,
+  ScopeGate,
   type Problem,
 } from '@techorionai/constellation-ui-kit';
 import { useCustomer } from '../api/customers';
-import {
-  TICKET_CLOSED_TEXT,
-  applyProblem,
-  isNotFound,
-  type FormErrors,
-} from '../api/problemToForm';
+import { applyProblem, isNotFound, type FormErrors } from '../api/problemToForm';
 import { useTicket, useUpdateTicket, type Ticket, type TicketUpdate } from '../api/tickets';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { Conversation } from '../components/Conversation';
@@ -37,6 +34,8 @@ import { useRecordValues } from '../forms/useRecordValues';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { notifySuccess } from '../lib/notify';
+import { SCOPE } from '../lib/scopes';
+import { statusColor } from '../lib/status';
 import { NotFound } from './NotFound';
 import { PRIORITIES, STATUSES } from './TicketListPage';
 
@@ -73,7 +72,7 @@ function TicketView({ ticketId }: { ticketId: string }) {
       <PageHeader title={`Ticket ${data.number}`} description={data.subject} />
       <Stack gap="xs" mb="lg">
         <Text>
-          Status: <Badge variant="light">{data.status}</Badge>
+          Status: <Badge color={statusColor(data.status)}>{data.status}</Badge>
         </Text>
         <Text>Priority: {data.priority}</Text>
         <Text>
@@ -95,16 +94,43 @@ function TicketView({ ticketId }: { ticketId: string }) {
       </Stack>
       <SlaPanel sla={data.sla} />
       {/* The form stays for one ticket. New data of the ticket does not remove a change. */}
-      <TicketForm key={data.id} ticket={data} />
+      <ScopeGate scope={SCOPE.ticketWrite} fallback={<TicketValues ticket={data} />}>
+        <TicketForm key={data.id} ticket={data} />
+      </ScopeGate>
       <Stack mt="xl" gap="lg">
         <Conversation ticketId={data.id} />
-        {data.status === 'closed' ? (
-          <Text>{TICKET_CLOSED_TEXT}</Text>
-        ) : (
-          <ReplyForm ticketId={data.id} />
-        )}
+        {/* A closed ticket keeps the form, with "Send reply" disabled and the reason (D8). */}
+        <ScopeGate scope={SCOPE.ticketReply}>
+          <ReplyForm ticketId={data.id} closed={data.status === 'closed'} />
+        </ScopeGate>
       </Stack>
     </>
+  );
+}
+
+/** The values of a ticket for a user without the write scope (D7). */
+function TicketValues({ ticket }: { ticket: Ticket }) {
+  return (
+    <DataList aria-label="Ticket values">
+      <DataList.Item>
+        <DataList.ItemLabel>Subject</DataList.ItemLabel>
+        <DataList.ItemValue>{ticket.subject}</DataList.ItemValue>
+      </DataList.Item>
+      <DataList.Item>
+        <DataList.ItemLabel>Description</DataList.ItemLabel>
+        <DataList.ItemValue>{ticket.description ?? 'No description.'}</DataList.ItemValue>
+      </DataList.Item>
+      <DataList.Item>
+        <DataList.ItemLabel>Status</DataList.ItemLabel>
+        <DataList.ItemValue>
+          <Badge color={statusColor(ticket.status)}>{ticket.status}</Badge>
+        </DataList.ItemValue>
+      </DataList.Item>
+      <DataList.Item>
+        <DataList.ItemLabel>Priority</DataList.ItemLabel>
+        <DataList.ItemValue>{ticket.priority}</DataList.ItemValue>
+      </DataList.Item>
+    </DataList>
   );
 }
 

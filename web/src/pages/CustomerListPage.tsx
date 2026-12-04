@@ -1,22 +1,65 @@
-import { Anchor, Button, EmptyState, Group, Table, TextInput } from '@mantine/core';
+import { Anchor, Button, EmptyState, Group, TextInput } from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { IconUsers } from '@tabler/icons-react';
-import { ICON_STROKE_LG, ICON_XL, PageHeader } from '@techorionai/constellation-ui-kit';
-import { useCustomers, useLookupCustomer } from '../api/customers';
+import { Link, useNavigate } from 'react-router';
+import { DataTable, type DataTableColumn } from 'mantine-datatable';
+import { IconAddressBookOff, IconPlus } from '@tabler/icons-react';
+import {
+  ICON_SM,
+  ICON_STROKE_LG,
+  ICON_STROKE_SM,
+  ICON_XL,
+  PageHeader,
+  ScopeGate,
+  dataTableDefaults,
+} from '@techorionai/constellation-ui-kit';
+import type { MantineTheme } from '@mantine/core';
+import { useCustomers, useLookupCustomer, type Customer } from '../api/customers';
+import { InvalidPageAlert, ListPager, isInvalidPageToken } from '../components/ListPager';
 import { LoadError } from '../components/messages';
 import { TableSkeleton } from '../components/TableSkeleton';
 import { RelativeTime } from '../components/Time';
 import { lookupSchema, type LookupValues } from '../forms/schemas';
+import { useListParams } from '../lib/paging';
+import { SCOPE } from '../lib/scopes';
+import { NEWEST_FIRST } from './TicketListPage';
 
-const PAGE_SIZE = 50;
+/** Phone and created show from the `sm` breakpoint (D4). */
+const fromSm = (theme: MantineTheme) => `(min-width: ${theme.breakpoints.sm})`;
 
-/** The customer list and the lookup by exact email. */
+const COLUMNS: DataTableColumn<Customer>[] = [
+  {
+    accessor: 'name',
+    title: 'Name',
+    render: (customer) => (
+      <Anchor component={Link} to={`/customers/${customer.id}`}>
+        {customer.name}
+      </Anchor>
+    ),
+  },
+  { accessor: 'email', title: 'Email' },
+  {
+    accessor: 'phone',
+    title: 'Phone',
+    visibleMediaQuery: fromSm,
+    render: (customer) => customer.phone ?? '',
+  },
+  {
+    accessor: 'createdAt',
+    title: 'Created',
+    visibleMediaQuery: fromSm,
+    render: (customer) => <RelativeTime value={customer.createdAt} />,
+  },
+];
+
+/** The customer list and the lookup by exact email. The page size and the page are in the URL. */
 export function CustomerListPage() {
-  const [params, setParams] = useSearchParams();
-  const token = params.get('pageToken') ?? undefined;
+  const list = useListParams();
+  const { paging } = list;
   const navigate = useNavigate();
-  const query = useCustomers({ pageSize: PAGE_SIZE, ...(token ? { pageToken: token } : {}) });
+  const query = useCustomers({
+    pageSize: paging.pageSize,
+    ...(paging.pageToken ? { pageToken: paging.pageToken } : {}),
+  });
   const lookup = useLookupCustomer();
   const form = useForm<LookupValues>({
     mode: 'uncontrolled',
@@ -33,67 +76,31 @@ export function CustomerListPage() {
     });
   }
 
-  function setToken(value: string | null) {
-    const next = new URLSearchParams(params);
-    if (value) next.set('pageToken', value);
-    else next.delete('pageToken');
-    setParams(next);
-  }
-
   let body;
   if (query.isPending) {
     body = <TableSkeleton label="Loading customers" />;
+  } else if (query.isError && isInvalidPageToken(query.error)) {
+    body = <InvalidPageAlert problem={query.error} list={list} />;
   } else if (query.isError) {
     body = <LoadError problem={query.error} onRetry={() => void query.refetch()} />;
-  } else if (query.data.items.length === 0 && token === undefined) {
+  } else if (query.data.items.length === 0 && paging.pageToken === undefined) {
     body = (
-      <EmptyState icon={<IconUsers size={ICON_XL} stroke={ICON_STROKE_LG} />}>
+      <EmptyState icon={<IconAddressBookOff size={ICON_XL} stroke={ICON_STROKE_LG} />}>
         <EmptyState.Title order={2}>No customers</EmptyState.Title>
         <EmptyState.Description>No customer exists yet.</EmptyState.Description>
       </EmptyState>
     );
   } else {
-    const { items, nextPageToken } = query.data;
     body = (
       <>
-        <Table.ScrollContainer minWidth={600}>
-          <Table>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Name</Table.Th>
-                <Table.Th>Email</Table.Th>
-                <Table.Th>Phone</Table.Th>
-                <Table.Th>Created</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {items.map((customer) => (
-                <Table.Tr key={customer.id}>
-                  <Table.Td>
-                    <Anchor component={Link} to={`/customers/${customer.id}`}>
-                      {customer.name}
-                    </Anchor>
-                  </Table.Td>
-                  <Table.Td>{customer.email}</Table.Td>
-                  <Table.Td>{customer.phone ?? ''}</Table.Td>
-                  <Table.Td>
-                    <RelativeTime value={customer.createdAt} />
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-        <Group mt="md">
-          {token !== undefined ? (
-            <Button variant="default" onClick={() => setToken(null)}>
-              First page
-            </Button>
-          ) : null}
-          {nextPageToken ? (
-            <Button onClick={() => setToken(nextPageToken)}>Next page</Button>
-          ) : null}
-        </Group>
+        <DataTable
+          {...dataTableDefaults}
+          aria-label="Customers"
+          columns={COLUMNS}
+          records={query.data.items}
+          fetching={query.isPlaceholderData}
+        />
+        <ListPager list={list} nextPageToken={query.data.nextPageToken} label="customers" />
       </>
     );
   }
@@ -102,10 +109,17 @@ export function CustomerListPage() {
     <>
       <PageHeader
         title="Customers"
+        description={NEWEST_FIRST}
         actions={
-          <Button component={Link} to="/customers/new">
-            New customer
-          </Button>
+          <ScopeGate scope={SCOPE.customerWrite}>
+            <Button
+              component={Link}
+              to="/customers/new"
+              leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+            >
+              New customer
+            </Button>
+          </ScopeGate>
         }
       />
       <form onSubmit={form.onSubmit(find)} noValidate aria-label="Customer email lookup">

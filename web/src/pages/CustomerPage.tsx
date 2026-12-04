@@ -3,6 +3,7 @@ import {
   Anchor,
   Badge,
   Button,
+  DataList,
   EmptyState,
   Group,
   Stack,
@@ -12,12 +13,15 @@ import {
 } from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
 import { Link, useParams } from 'react-router';
-import { IconTicket } from '@tabler/icons-react';
+import { IconPlus, IconTicketOff } from '@tabler/icons-react';
 import {
+  ICON_SM,
   ICON_STROKE_LG,
+  ICON_STROKE_SM,
   ICON_XL,
   LoadingState,
   PageHeader,
+  ScopeGate,
   type Problem,
 } from '@techorionai/constellation-ui-kit';
 import {
@@ -36,10 +40,13 @@ import { useRecordValues } from '../forms/useRecordValues';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { notifySuccess } from '../lib/notify';
+import { SCOPE } from '../lib/scopes';
+import { statusColor } from '../lib/status';
 import { NotFound } from './NotFound';
 
 const FIELDS = ['name', 'email', 'phone'];
-const TICKET_PAGE_SIZE = 50;
+/** The customer page shows the first 25 tickets in a `Table` (D5). */
+const TICKET_PAGE_SIZE = 25;
 
 /** The customer page at /customers/:customerId. */
 export function CustomerPage() {
@@ -69,7 +76,7 @@ function CustomerView({ customerId }: { customerId: string }) {
     ticketBody = <LoadError problem={tickets.error} onRetry={() => void tickets.refetch()} />;
   } else if (tickets.data.items.length === 0) {
     ticketBody = (
-      <EmptyState icon={<IconTicket size={ICON_XL} stroke={ICON_STROKE_LG} />}>
+      <EmptyState icon={<IconTicketOff size={ICON_XL} stroke={ICON_STROKE_LG} />}>
         <EmptyState.Title order={3}>No tickets</EmptyState.Title>
         <EmptyState.Description>This customer has no ticket.</EmptyState.Description>
       </EmptyState>
@@ -96,7 +103,7 @@ function CustomerView({ customerId }: { customerId: string }) {
                   </Anchor>
                 </Table.Td>
                 <Table.Td>
-                  <Badge variant="light">{ticket.status}</Badge>
+                  <Badge color={statusColor(ticket.status)}>{ticket.status}</Badge>
                 </Table.Td>
                 <Table.Td>{ticket.priority}</Table.Td>
               </Table.Tr>
@@ -110,8 +117,8 @@ function CustomerView({ customerId }: { customerId: string }) {
         <>
           {ticketBody}
           <Text role="status" mt="xs">
-            This list shows the first 50 tickets. Use the link "All tickets of this customer" to see
-            all tickets.
+            This list shows the first 25 tickets. Use the link "View all tickets" to see all
+            tickets.
           </Text>
         </>
       );
@@ -123,9 +130,15 @@ function CustomerView({ customerId }: { customerId: string }) {
       <PageHeader
         title={data.name}
         actions={
-          <Button component={Link} to={`/tickets/new?customerId=${data.id}`}>
-            New ticket
-          </Button>
+          <ScopeGate scope={SCOPE.ticketWrite}>
+            <Button
+              component={Link}
+              to={`/tickets/new?customerId=${data.id}`}
+              leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+            >
+              New ticket
+            </Button>
+          </ScopeGate>
         }
       />
       <Stack gap="xs" mb="lg">
@@ -139,17 +152,39 @@ function CustomerView({ customerId }: { customerId: string }) {
         </Text>
       </Stack>
       {/* The form stays for one customer. New data of the customer does not remove a change. */}
-      <CustomerForm key={data.id} customer={data} />
+      <ScopeGate scope={SCOPE.customerWrite} fallback={<CustomerValues customer={data} />}>
+        <CustomerForm key={data.id} customer={data} />
+      </ScopeGate>
       <Group justify="space-between" mt="xl" mb="sm">
         <Text fw={600} component="h2">
           Tickets of the customer
         </Text>
         <Anchor component={Link} to={`/tickets?customerId=${data.id}`}>
-          All tickets of this customer
+          View all tickets
         </Anchor>
       </Group>
       {ticketBody}
     </>
+  );
+}
+
+/** The values of a customer for a user without the write scope (D7). */
+function CustomerValues({ customer }: { customer: Customer }) {
+  return (
+    <DataList aria-label="Customer values">
+      <DataList.Item>
+        <DataList.ItemLabel>Name</DataList.ItemLabel>
+        <DataList.ItemValue>{customer.name}</DataList.ItemValue>
+      </DataList.Item>
+      <DataList.Item>
+        <DataList.ItemLabel>Email</DataList.ItemLabel>
+        <DataList.ItemValue>{customer.email}</DataList.ItemValue>
+      </DataList.Item>
+      <DataList.Item>
+        <DataList.ItemLabel>Phone</DataList.ItemLabel>
+        <DataList.ItemValue>{customer.phone ?? 'No phone number.'}</DataList.ItemValue>
+      </DataList.Item>
+    </DataList>
   );
 }
 

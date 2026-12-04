@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useHelpdeskApi } from './ApiContext';
 import { unwrap } from './client';
 import { lookupCustomer } from './lookup';
@@ -16,14 +16,18 @@ export const customerKeys = {
   list: (params: CustomerListParams) => [...customerKeys.lists(), params] as const,
   details: () => [...customerKeys.all, 'detail'] as const,
   detail: (id: string) => [...customerKeys.details(), id] as const,
+  /** The result of a lookup by exact email (the Spotlight search). */
+  lookup: (email: string) => [...customerKeys.all, 'lookup', email] as const,
 };
 
+/** A page of customers. The old page stays on screen while the next page loads. */
 export function useCustomers(params: CustomerListParams) {
   const api = useHelpdeskApi();
   return useQuery({
     queryKey: customerKeys.list(params),
     queryFn: ({ signal }) =>
       unwrap(api.GET('/v1/customers', { params: { query: params }, signal })),
+    placeholderData: keepPreviousData,
   });
 }
 
