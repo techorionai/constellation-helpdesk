@@ -1,162 +1,73 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Group, Stack, Title } from '@mantine/core';
-import { EmptyState, LoadingState } from '@techorionai/constellation-ui-kit';
-import { settle, type Api } from '../api/client';
-import type { components } from '../api/schema';
-import { useApi } from '../api/useApi';
+import { Button, EmptyState, Group, Stack, Title } from '@mantine/core';
+import { IconMessages } from '@tabler/icons-react';
+import { ICON_STROKE_LG, ICON_XL, LoadingState } from '@techorionai/constellation-ui-kit';
+import { useMessages } from '../api/messages';
 import { LoadError } from './messages';
-import { MessageItem, type TicketMessage } from './MessageItem';
-
-const PAGE_SIZE = 50;
-
-interface Extra {
-  /** The key of the first page that these items follow. */
-  forKey: string;
-  items: TicketMessage[];
-  next: string | undefined;
-}
+import { MessageItem } from './MessageItem';
 
 /**
  * The conversation of a ticket. It loads the first page, then "Load more" loads the next pages. The
- * order is the API order (oldest first). `version` changes after a reply, and the list loads again.
+ * order is the API order (oldest first). The old messages stay on screen while a refresh runs (D9).
  */
-export function Conversation({
-  api,
-  ticketId,
-  version,
-}: {
-  api: Api;
-  ticketId: string;
-  version: number;
-}) {
-  const [refresh, setRefresh] = useState(0);
-  const key = `messages:${ticketId}:${version}:${refresh}`;
-  const first = useApi(key, (signal) =>
-    settle(
-      api.GET('/v1/tickets/{ticketId}/messages', {
-        params: { path: { ticketId }, query: { pageSize: PAGE_SIZE } },
-        signal,
-      }),
-    ),
-  );
-  const [extra, setExtra] = useState<Extra | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<ReactNode>(null);
-  // The last first page of this ticket. It stays on screen while a reload runs.
-  const [last, setLast] = useState<{
-    ticketId: string;
-    key: string;
-    page: components['schemas']['TicketMessagePage'];
-  } | null>(null);
-  const moreAbort = useRef<AbortController | null>(null);
-
-  if (first.state.kind === 'ready' && (last === null || last.key !== key)) {
-    setLast({ ticketId, key, page: first.state.data });
-  }
-
-  // A new key or an unmount aborts a "Load more" request that runs.
-  useEffect(
-    () => () => {
-      moreAbort.current?.abort();
-      moreAbort.current = null;
-      setLoadingMore(false);
-    },
-    [key],
-  );
+export function Conversation({ ticketId }: { ticketId: string }) {
+  const query = useMessages(ticketId);
+  const refreshing = query.isFetching && !query.isFetchingNextPage;
 
   const heading = (
     <Group justify="space-between" mb="xs">
       <Title order={2} size="h3">
         Conversation
       </Title>
-      <Button
-        variant="default"
-        size="xs"
-        loading={first.state.kind === 'loading'}
-        onClick={() => setRefresh((n) => n + 1)}
-      >
+      <Button variant="default" size="xs" loading={refreshing} onClick={() => void query.refetch()}>
         Refresh
       </Button>
     </Group>
   );
 
-  const stale =
-    (first.state.kind === 'loading' || first.state.kind === 'idle') &&
-    last !== null &&
-    last.ticketId === ticketId
-      ? last
-      : null;
-
-  if (stale === null && (first.state.kind === 'loading' || first.state.kind === 'idle')) {
-    return (
-      <section aria-label="Conversation">
-        {heading}
-        <LoadingState text="Loading the conversation" />
-      </section>
+  let body;
+  if (query.isPending) {
+    body = <LoadingState text="Loading the conversation" />;
+  } else if (query.data === undefined) {
+    body = <LoadError problem={query.error} onRetry={() => void query.refetch()} />;
+  } else {
+    const items = query.data.pages.flatMap((page) => page.items);
+    // A failed refresh or a failed "Load more" keeps the loaded messages on screen.
+    const failed = query.isError ? query.error : null;
+    const retry = query.isFetchNextPageError ? query.fetchNextPage : query.refetch;
+    body = (
+      <>
+        {items.length === 0 ? (
+          <EmptyState icon={<IconMessages size={ICON_XL} stroke={ICON_STROKE_LG} />}>
+            <EmptyState.Title order={3}>No messages</EmptyState.Title>
+            <EmptyState.Description>The ticket has no message.</EmptyState.Description>
+          </EmptyState>
+        ) : (
+          <Stack component="ol" gap="sm" m={0} p={0}>
+            {items.map((message) => (
+              <MessageItem key={message.id} message={message} />
+            ))}
+          </Stack>
+        )}
+        {failed ? <LoadError problem={failed} onRetry={() => void retry()} /> : null}
+        {query.hasNextPage ? (
+          <Group mt="sm">
+            <Button
+              variant="default"
+              onClick={() => void query.fetchNextPage()}
+              loading={query.isFetchingNextPage}
+            >
+              Load more
+            </Button>
+          </Group>
+        ) : null}
+      </>
     );
-  }
-  if (first.state.kind === 'error') {
-    return (
-      <section aria-label="Conversation">
-        {heading}
-        <LoadError problem={first.state.problem} />
-      </section>
-    );
-  }
-
-  const page = stale ? stale.page : first.state.kind === 'ready' ? first.state.data : null;
-  if (page === null) return null;
-  const pageKey = stale ? stale.key : key;
-  const own = extra !== null && extra.forKey === pageKey ? extra : null;
-  const items = [...page.items, ...(own?.items ?? [])];
-  const next = own ? own.next : page.nextPageToken;
-
-  async function loadMore() {
-    if (!next) return;
-    const controller = new AbortController();
-    moreAbort.current = controller;
-    setLoadingMore(true);
-    setMoreError(null);
-    const result = await settle(
-      api.GET('/v1/tickets/{ticketId}/messages', {
-        params: { path: { ticketId }, query: { pageSize: PAGE_SIZE, pageToken: next } },
-        signal: controller.signal,
-      }),
-    );
-    if (controller.signal.aborted) return;
-    moreAbort.current = null;
-    setLoadingMore(false);
-    if (result.ok) {
-      setExtra({
-        forKey: pageKey,
-        items: [...(own?.items ?? []), ...result.data.items],
-        next: result.data.nextPageToken,
-      });
-    } else {
-      setMoreError(<LoadError problem={result.problem} />);
-    }
   }
 
   return (
     <section aria-label="Conversation">
       {heading}
-      {items.length === 0 ? (
-        <EmptyState title="No messages" text="The ticket has no message." />
-      ) : (
-        <Stack component="ol" gap="sm" m={0} p={0}>
-          {items.map((message) => (
-            <MessageItem key={message.id} message={message} />
-          ))}
-        </Stack>
-      )}
-      {moreError}
-      {next ? (
-        <Group mt="sm">
-          <Button variant="default" onClick={() => void loadMore()} loading={loadingMore}>
-            Load more
-          </Button>
-        </Group>
-      ) : null}
+      {body}
     </section>
   );
 }

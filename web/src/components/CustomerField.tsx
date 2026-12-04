@@ -1,15 +1,20 @@
-import { useState } from 'react';
+import { useState, type FocusEventHandler, type ReactNode } from 'react';
 import { Button, Group, Select, Stack, Text, TextInput } from '@mantine/core';
-import { settle, type Api } from '../api/client';
-import { lookupCustomer, type Customer } from '../api/lookup';
-import { useApi } from '../api/useApi';
+import { schemaResolver, useForm } from '@mantine/form';
+import { useCustomer, useCustomers, useLookupCustomer, type Customer } from '../api/customers';
+import { lookupSchema, type LookupValues } from '../forms/schemas';
 
-interface Props {
-  api: Api;
+export interface CustomerFieldProps {
+  /** `form.key('customerId')`. A change of the key shows a value that the form set. */
+  inputKey: string;
   /** The ID of the chosen customer, or an empty text. */
-  value: string;
+  defaultValue?: string;
   onChange: (customerId: string) => void;
-  error?: string;
+  onFocus?: FocusEventHandler<HTMLInputElement>;
+  onBlur?: FocusEventHandler<HTMLInputElement>;
+  error?: ReactNode;
+  /** Called with the ID of a customer that the email lookup found. */
+  onFound: (customerId: string) => void;
 }
 
 function label(customer: Customer): string {
@@ -17,55 +22,65 @@ function label(customer: Customer): string {
 }
 
 /**
- * The customer field of the ticket form. The user finds a customer by exact email, or chooses one
- * from the first page of the customer list.
+ * The customer field of the ticket form. It takes the props of `form.getInputProps('customerId')`
+ * (D6). The user finds a customer by exact email, or chooses one from the first page of the
+ * customer list.
  */
-export function CustomerField({ api, value, onChange, error }: Props) {
-  const [known, setKnown] = useState<Record<string, Customer>>({});
-  const [email, setEmail] = useState('');
-  const [lookupError, setLookupError] = useState<string | undefined>(undefined);
+export function CustomerField({
+  inputKey,
+  defaultValue = '',
+  onChange,
+  onFocus,
+  onBlur,
+  error,
+  onFound,
+}: CustomerFieldProps) {
   const [found, setFound] = useState<string | undefined>(undefined);
-
-  const list = useApi('customer-field-list', (signal) =>
-    settle(api.GET('/v1/customers', { params: { query: { pageSize: 200 } }, signal })),
-  );
-  const items = list.state.kind === 'ready' ? list.state.data.items : [];
-  const inList = items.some((c) => c.id === value);
-  // The chosen customer can be outside the first page, for example from a link.
-  const needsLoad = value !== '' && list.state.kind !== 'loading' && !inList && !known[value];
-  useApi(needsLoad ? `customer-field:${value}` : null, async (signal) => {
-    const result = await settle(
-      api.GET('/v1/customers/{customerId}', { params: { path: { customerId: value } }, signal }),
-    );
-    if (result.ok) setKnown((current) => ({ ...current, [result.data.id]: result.data }));
-    return result;
+  const lookup = useLookupCustomer();
+  const lookupForm = useForm<LookupValues>({
+    mode: 'uncontrolled',
+    initialValues: { email: '' },
+    validate: schemaResolver(lookupSchema, { sync: true }),
   });
+
+  const list = useCustomers({ pageSize: 200 });
+  const items = list.data?.items ?? [];
+  // The chosen customer can be outside the first page, for example from a link.
+  const outside =
+    defaultValue !== '' && list.isSuccess && !items.some((c) => c.id === defaultValue);
+  const chosen = useCustomer(defaultValue, { enabled: outside });
 
   const options = new Map<string, Customer>();
   for (const customer of items) options.set(customer.id, customer);
-  for (const customer of Object.values(known)) options.set(customer.id, customer);
+  if (outside && chosen.data) options.set(chosen.data.id, chosen.data);
 
-  async function find() {
+  function find() {
     setFound(undefined);
-    const result = await lookupCustomer(api, email);
-    if ('error' in result) {
-      setLookupError(result.error);
-      return;
-    }
-    setLookupError(undefined);
-    setKnown((current) => ({ ...current, [result.customer.id]: result.customer }));
-    setFound(label(result.customer));
-    onChange(result.customer.id);
+    const check = lookupForm.validate();
+    if (check.hasErrors) return;
+    lookup.mutate(lookupForm.getValues().email, {
+      onSuccess: (result) => {
+        if ('error' in result) {
+          lookupForm.setFieldError('email', result.error);
+          return;
+        }
+        setFound(label(result.customer));
+        onFound(result.customer.id);
+      },
+    });
   }
 
   return (
     <Stack gap="xs">
       <Select
+        key={inputKey}
         label="Customer"
         placeholder="Choose a customer"
         data={[...options.values()].map((c) => ({ value: c.id, label: label(c) }))}
-        value={value === '' ? null : value}
+        defaultValue={defaultValue === '' ? null : defaultValue}
         onChange={(next) => onChange(next ?? '')}
+        onFocus={onFocus}
+        onBlur={onBlur}
         error={error}
         description="The list shows the first 200 customers. To find another customer, use the email field below."
         searchable
@@ -73,11 +88,10 @@ export function CustomerField({ api, value, onChange, error }: Props) {
       <Group align="flex-start" gap="xs">
         <TextInput
           label="Find a customer by email"
-          value={email}
-          onChange={(e) => setEmail(e.currentTarget.value)}
-          error={lookupError}
+          key={lookupForm.key('email')}
+          {...lookupForm.getInputProps('email')}
         />
-        <Button variant="default" mt={25} onClick={() => void find()}>
+        <Button variant="default" mt="lg" onClick={find} loading={lookup.isPending}>
           Find customer
         </Button>
       </Group>

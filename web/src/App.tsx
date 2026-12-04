@@ -1,17 +1,28 @@
-import { useMemo } from 'react';
-import { BrowserRouter, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
+import { useMemo, useState } from 'react';
+import { NavLink } from '@mantine/core';
+import { DatesProvider } from '@mantine/dates';
+import { ModalsProvider } from '@mantine/modals';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Link, Navigate, Route, Routes, useMatch, useNavigate } from 'react-router';
+import { IconHeadset } from '@tabler/icons-react';
 import {
   AppLayout,
   AuthCallback,
   AuthProvider,
   ConstellationProvider,
   ErrorBoundary,
+  ICON_MD,
+  ICON_STROKE_SM,
   RequireAuth,
   UserMenu,
+  constellationDatesSettings,
   createAuthFetch,
   useAuth,
+  type NavItem,
 } from '@techorionai/constellation-ui-kit';
-import { createApi, type Api } from './api/client';
+import { ApiProvider } from './api/ApiContext';
+import { createApi } from './api/client';
+import { createQueryClient } from './api/queryClient';
 import { SCOPES, type AppConfig } from './config';
 import { NotFound } from './pages/NotFound';
 import { CustomerListPage } from './pages/CustomerListPage';
@@ -22,14 +33,20 @@ import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketListPage } from './pages/TicketListPage';
 import { TicketPage } from './pages/TicketPage';
 
-const NAV_ITEMS = [
+const NAV_ITEMS: NavItem[] = [
   { label: 'Tickets', path: '/tickets' },
   { label: 'Customers', path: '/customers' },
   { label: 'SLA policies', path: '/settings/sla' },
 ];
 
+/** One link of the navigation. It is active on its path and on the paths below it. */
+function AppNavLink({ item }: { item: NavItem }) {
+  const match = useMatch({ path: item.path, end: false });
+  return <NavLink component={Link} to={item.path} label={item.label} active={match !== null} />;
+}
+
 /** The routes of the app. */
-export function AppRoutes({ api }: { api: Api }) {
+export function AppRoutes() {
   return (
     <Routes>
       <Route path="/auth/callback" element={<AuthCallback />} />
@@ -38,7 +55,7 @@ export function AppRoutes({ api }: { api: Api }) {
         path="/tickets"
         element={
           <RequireAuth>
-            <TicketListPage api={api} />
+            <TicketListPage />
           </RequireAuth>
         }
       />
@@ -46,7 +63,7 @@ export function AppRoutes({ api }: { api: Api }) {
         path="/tickets/new"
         element={
           <RequireAuth>
-            <NewTicketPage api={api} />
+            <NewTicketPage />
           </RequireAuth>
         }
       />
@@ -54,7 +71,7 @@ export function AppRoutes({ api }: { api: Api }) {
         path="/tickets/:ticketId"
         element={
           <RequireAuth>
-            <TicketPage api={api} />
+            <TicketPage />
           </RequireAuth>
         }
       />
@@ -62,7 +79,7 @@ export function AppRoutes({ api }: { api: Api }) {
         path="/customers"
         element={
           <RequireAuth>
-            <CustomerListPage api={api} />
+            <CustomerListPage />
           </RequireAuth>
         }
       />
@@ -70,7 +87,7 @@ export function AppRoutes({ api }: { api: Api }) {
         path="/customers/new"
         element={
           <RequireAuth>
-            <NewCustomerPage api={api} />
+            <NewCustomerPage />
           </RequireAuth>
         }
       />
@@ -78,7 +95,7 @@ export function AppRoutes({ api }: { api: Api }) {
         path="/customers/:customerId"
         element={
           <RequireAuth>
-            <CustomerPage api={api} />
+            <CustomerPage />
           </RequireAuth>
         }
       />
@@ -86,7 +103,7 @@ export function AppRoutes({ api }: { api: Api }) {
         path="/settings/sla"
         element={
           <RequireAuth>
-            <SlaPoliciesPage api={api} />
+            <SlaPoliciesPage />
           </RequireAuth>
         }
       />
@@ -102,28 +119,32 @@ export function AppRoutes({ api }: { api: Api }) {
   );
 }
 
-function AuthedApp() {
+/** The shell of a logged-in user: the API client, the layout, and the routes. */
+export function AuthedApp() {
   const auth = useAuth();
   const api = useMemo(() => createApi(createAuthFetch(auth)), [auth]);
   return (
-    <AppLayout
-      appName="Helpdesk"
-      navItems={NAV_ITEMS}
-      renderLink={(item) => (
-        <NavLink to={item.path} style={{ display: 'block', padding: '8px 12px' }}>
-          {item.label}
-        </NavLink>
-      )}
-      headerRight={<UserMenu />}
-    >
-      <ErrorBoundary>
-        <AppRoutes api={api} />
-      </ErrorBoundary>
-    </AppLayout>
+    <ApiProvider api={api}>
+      <AppLayout
+        appName="Helpdesk"
+        appIcon={<IconHeadset size={ICON_MD} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+        navItems={NAV_ITEMS}
+        renderLink={(item) => <AppNavLink item={item} />}
+        userMenu={<UserMenu />}
+      >
+        <ErrorBoundary>
+          <AppRoutes />
+        </ErrorBoundary>
+      </AppLayout>
+    </ApiProvider>
   );
 }
 
-function Shell({ config }: { config: AppConfig }) {
+/**
+ * The login of the app. It is inside the router, so the kit goes to the return path of the login
+ * with the router and with no page load (D2).
+ */
+export function AuthShell({ config }: { config: AppConfig }) {
   const navigate = useNavigate();
   return (
     <AuthProvider
@@ -138,15 +159,25 @@ function Shell({ config }: { config: AppConfig }) {
   );
 }
 
-/** The app. The config comes from /config.json. */
+/**
+ * The app. The config comes from /config.json. The provider order is the order of guideline
+ * section 2.4, but `BrowserRouter` is outside `AuthProvider` (D2).
+ */
 export function App({ config }: { config: AppConfig }) {
+  const [queryClient] = useState(createQueryClient);
   return (
     <ConstellationProvider>
-      <ErrorBoundary>
-        <BrowserRouter>
-          <Shell config={config} />
-        </BrowserRouter>
-      </ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <DatesProvider settings={constellationDatesSettings}>
+          <ModalsProvider>
+            <ErrorBoundary>
+              <BrowserRouter>
+                <AuthShell config={config} />
+              </BrowserRouter>
+            </ErrorBoundary>
+          </ModalsProvider>
+        </DatesProvider>
+      </QueryClientProvider>
     </ConstellationProvider>
   );
 }

@@ -1,14 +1,16 @@
-import { Anchor, Badge, Button, Group, Select, Table } from '@mantine/core';
+import { Anchor, Badge, Button, EmptyState, Group, Select, Table } from '@mantine/core';
 import { Link, useSearchParams } from 'react-router';
-import { EmptyState, LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
-import { settle, type Api } from '../api/client';
-import { useApi } from '../api/useApi';
+import { IconTicket } from '@tabler/icons-react';
+import { ICON_STROKE_LG, ICON_XL, PageHeader } from '@techorionai/constellation-ui-kit';
 import type { components } from '../api/schema';
+import { useTickets } from '../api/tickets';
 import { ChannelBadge } from '../components/ChannelBadge';
-import { LoadError, formatTime } from '../components/messages';
+import { LoadError } from '../components/messages';
 import { SlaBadge } from '../components/SlaBadge';
+import { TableSkeleton } from '../components/TableSkeleton';
+import { RelativeTime } from '../components/Time';
 import { useNow } from '../components/useNow';
-import { isUuid } from '../forms/validate';
+import { isUuid } from '../lib/ids';
 
 type Status = components['schemas']['TicketStatus'];
 type Priority = components['schemas']['TicketPriority'];
@@ -25,7 +27,7 @@ const SLA_FILTERS = [
 ];
 
 /** The ticket list. The filters and the page token are in the query string of the URL. */
-export function TicketListPage({ api }: { api: Api }) {
+export function TicketListPage() {
   const [params, setParams] = useSearchParams();
   const rawStatus = params.get('status');
   const rawPriority = params.get('priority');
@@ -38,25 +40,19 @@ export function TicketListPage({ api }: { api: Api }) {
   const slaBreached = rawSla === 'true' ? true : rawSla === 'false' ? false : undefined;
   const now = useNow();
 
-  const { state } = useApi(
-    JSON.stringify(['tickets', status, priority, customerId, slaBreached, token]),
-    (signal) =>
-      settle(
-        api.GET('/v1/tickets', {
-          params: {
-            query: {
-              pageSize: PAGE_SIZE,
-              ...(status ? { status } : {}),
-              ...(priority ? { priority } : {}),
-              ...(customerId ? { customerId } : {}),
-              ...(slaBreached !== undefined ? { slaBreached } : {}),
-              ...(token ? { pageToken: token } : {}),
-            },
-          },
-          signal,
-        }),
-      ),
-  );
+  const query = useTickets({
+    pageSize: PAGE_SIZE,
+    ...(status ? { status } : {}),
+    ...(priority ? { priority } : {}),
+    ...(customerId ? { customerId } : {}),
+    ...(slaBreached !== undefined ? { slaBreached } : {}),
+    ...(token ? { pageToken: token } : {}),
+  });
+  const filtered =
+    status !== undefined ||
+    priority !== undefined ||
+    customerId !== undefined ||
+    slaBreached !== undefined;
 
   /** Change a filter or the page token. A change of a filter clears the page token. */
   function update(name: string, value: string | null) {
@@ -68,14 +64,23 @@ export function TicketListPage({ api }: { api: Api }) {
   }
 
   let body;
-  if (state.kind === 'loading' || state.kind === 'idle') {
-    body = <LoadingState text="Loading tickets" />;
-  } else if (state.kind === 'error') {
-    body = <LoadError problem={state.problem} />;
-  } else if (state.data.items.length === 0 && token === undefined) {
-    body = <EmptyState title="No tickets" text="No ticket matches." />;
+  if (query.isPending) {
+    body = <TableSkeleton label="Loading tickets" />;
+  } else if (query.isError) {
+    body = <LoadError problem={query.error} onRetry={() => void query.refetch()} />;
+  } else if (query.data.items.length === 0 && token === undefined) {
+    body = (
+      <EmptyState icon={<IconTicket size={ICON_XL} stroke={ICON_STROKE_LG} />}>
+        <EmptyState.Title order={2}>
+          {filtered ? 'No tickets match this filter.' : 'No tickets'}
+        </EmptyState.Title>
+        <EmptyState.Description>
+          {filtered ? 'Change or clear the filters.' : 'No ticket exists yet.'}
+        </EmptyState.Description>
+      </EmptyState>
+    );
   } else {
-    const { items, nextPageToken } = state.data;
+    const { items, nextPageToken } = query.data;
     body = (
       <>
         <Table.ScrollContainer minWidth={600}>
@@ -110,7 +115,9 @@ export function TicketListPage({ api }: { api: Api }) {
                   <Table.Td>
                     <ChannelBadge channel={ticket.channel} />
                   </Table.Td>
-                  <Table.Td>{formatTime(ticket.createdAt)}</Table.Td>
+                  <Table.Td>
+                    <RelativeTime value={ticket.createdAt} />
+                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>

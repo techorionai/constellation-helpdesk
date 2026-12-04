@@ -1,35 +1,36 @@
-import { useState } from 'react';
-import { Anchor, Button, Group, Table, TextInput } from '@mantine/core';
+import { Anchor, Button, EmptyState, Group, Table, TextInput } from '@mantine/core';
+import { schemaResolver, useForm } from '@mantine/form';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { EmptyState, LoadingState, PageHeader } from '@techorionai/constellation-ui-kit';
-import { settle, type Api } from '../api/client';
-import { lookupCustomer } from '../api/lookup';
-import { useApi } from '../api/useApi';
-import { LoadError, formatTime } from '../components/messages';
+import { IconUsers } from '@tabler/icons-react';
+import { ICON_STROKE_LG, ICON_XL, PageHeader } from '@techorionai/constellation-ui-kit';
+import { useCustomers, useLookupCustomer } from '../api/customers';
+import { LoadError } from '../components/messages';
+import { TableSkeleton } from '../components/TableSkeleton';
+import { RelativeTime } from '../components/Time';
+import { lookupSchema, type LookupValues } from '../forms/schemas';
 
 const PAGE_SIZE = 50;
 
 /** The customer list and the lookup by exact email. */
-export function CustomerListPage({ api }: { api: Api }) {
+export function CustomerListPage() {
   const [params, setParams] = useSearchParams();
   const token = params.get('pageToken') ?? undefined;
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [lookupError, setLookupError] = useState<string | undefined>(undefined);
+  const query = useCustomers({ pageSize: PAGE_SIZE, ...(token ? { pageToken: token } : {}) });
+  const lookup = useLookupCustomer();
+  const form = useForm<LookupValues>({
+    mode: 'uncontrolled',
+    initialValues: { email: '' },
+    validate: schemaResolver(lookupSchema, { sync: true }),
+  });
 
-  const { state } = useApi(JSON.stringify(['customers', token]), (signal) =>
-    settle(
-      api.GET('/v1/customers', {
-        params: { query: { pageSize: PAGE_SIZE, ...(token ? { pageToken: token } : {}) } },
-        signal,
-      }),
-    ),
-  );
-
-  async function find() {
-    const result = await lookupCustomer(api, email);
-    if ('error' in result) setLookupError(result.error);
-    else navigate(`/customers/${result.customer.id}`);
+  function find({ email }: LookupValues) {
+    lookup.mutate(email, {
+      onSuccess: (result) => {
+        if ('error' in result) form.setFieldError('email', result.error);
+        else navigate(`/customers/${result.customer.id}`);
+      },
+    });
   }
 
   function setToken(value: string | null) {
@@ -40,14 +41,19 @@ export function CustomerListPage({ api }: { api: Api }) {
   }
 
   let body;
-  if (state.kind === 'loading' || state.kind === 'idle') {
-    body = <LoadingState text="Loading customers" />;
-  } else if (state.kind === 'error') {
-    body = <LoadError problem={state.problem} />;
-  } else if (state.data.items.length === 0 && token === undefined) {
-    body = <EmptyState title="No customers" text="No customer exists yet." />;
+  if (query.isPending) {
+    body = <TableSkeleton label="Loading customers" />;
+  } else if (query.isError) {
+    body = <LoadError problem={query.error} onRetry={() => void query.refetch()} />;
+  } else if (query.data.items.length === 0 && token === undefined) {
+    body = (
+      <EmptyState icon={<IconUsers size={ICON_XL} stroke={ICON_STROKE_LG} />}>
+        <EmptyState.Title order={2}>No customers</EmptyState.Title>
+        <EmptyState.Description>No customer exists yet.</EmptyState.Description>
+      </EmptyState>
+    );
   } else {
-    const { items, nextPageToken } = state.data;
+    const { items, nextPageToken } = query.data;
     body = (
       <>
         <Table.ScrollContainer minWidth={600}>
@@ -70,7 +76,9 @@ export function CustomerListPage({ api }: { api: Api }) {
                   </Table.Td>
                   <Table.Td>{customer.email}</Table.Td>
                   <Table.Td>{customer.phone ?? ''}</Table.Td>
-                  <Table.Td>{formatTime(customer.createdAt)}</Table.Td>
+                  <Table.Td>
+                    <RelativeTime value={customer.createdAt} />
+                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
@@ -100,25 +108,14 @@ export function CustomerListPage({ api }: { api: Api }) {
           </Button>
         }
       />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void find();
-        }}
-        noValidate
-        aria-label="Customer email lookup"
-      >
+      <form onSubmit={form.onSubmit(find)} noValidate aria-label="Customer email lookup">
         <Group align="flex-start" mb="md">
           <TextInput
             label="Find a customer by email"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.currentTarget.value);
-              setLookupError(undefined);
-            }}
-            error={lookupError}
+            key={form.key('email')}
+            {...form.getInputProps('email')}
           />
-          <Button type="submit" variant="default" mt={25}>
+          <Button type="submit" variant="default" mt="lg" loading={lookup.isPending}>
             Find customer
           </Button>
         </Group>

@@ -1,85 +1,79 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Group, Stack, Textarea } from '@mantine/core';
-import { settle, type Api } from '../api/client';
-import { problemToForm, type FormErrors } from '../api/problemToForm';
+import { schemaResolver, useForm } from '@mantine/form';
+import { useReply } from '../api/messages';
+import { applyProblem, type FormErrors } from '../api/problemToForm';
 import { FormMessage } from '../components/messages';
-import { checkReply, compact } from './validate';
+import { notifySuccess } from '../lib/notify';
+import { replySchema, type ReplyValues } from './schemas';
 
 const FIELDS = ['text'];
 
 /**
- * The reply form of a ticket. A random `Idempotency-Key` goes with each send of a text (D11). The
- * form keeps the key until a 202 or a change of the text, so a retry never sends a second email.
+ * The reply form of a ticket. A random `Idempotency-Key` goes with each send of a text (D11 of
+ * #18). The form keeps the key until a 202 or a change of the text, so a retry never sends a
+ * second email. After `idempotency_key_reused` the next send gets a new key.
  */
-export function ReplyForm({
-  api,
-  ticketId,
-  onSent,
-}: {
-  api: Api;
-  ticketId: string;
-  onSent: () => void;
-}) {
-  const [text, setText] = useState('');
-  const [shown, setShown] = useState(false);
-  const [errors, setErrors] = useState<FormErrors | null>(null);
-  const [sending, setSending] = useState(false);
+export function ReplyForm({ ticketId }: { ticketId: string }) {
+  const reply = useReply(ticketId);
+  const [general, setGeneral] = useState<FormErrors | null>(null);
+  const [empty, setEmpty] = useState(true);
   const key = useRef<string | null>(null);
   const busy = useRef(false);
+  const form = useForm<ReplyValues>({
+    mode: 'uncontrolled',
+    initialValues: { text: '' },
+    validate: schemaResolver(replySchema, { sync: true }),
+    validateInputOnBlur: true,
+    onValuesChange: (values, previous) => {
+      if (values.text !== previous.text) key.current = null;
+      setEmpty(values.text === '');
+    },
+  });
 
-  const clientErrors = compact({ text: checkReply(text) });
-  const valid = Object.keys(clientErrors).length === 0;
-
-  async function send() {
+  function send({ text }: ReplyValues) {
     if (busy.current) return;
     busy.current = true;
-    setSending(true);
-    setErrors(null);
+    setGeneral(null);
     key.current ??= crypto.randomUUID();
-    const result = await settle(
-      api.POST('/v1/tickets/{ticketId}/replies', {
-        params: { path: { ticketId }, header: { 'Idempotency-Key': key.current } },
-        body: { text },
-      }),
+    reply.mutate(
+      { text, key: key.current },
+      {
+        onSuccess: () => {
+          key.current = null;
+          form.reset();
+          notifySuccess('Reply sent', 'The email to the customer is in the send queue.');
+        },
+        onError: (problem) => {
+          if (problem.code === 'idempotency_key_reused') key.current = null;
+          setGeneral(applyProblem(form, problem, { fields: FIELDS }));
+        },
+        onSettled: () => {
+          busy.current = false;
+        },
+      },
     );
-    busy.current = false;
-    setSending(false);
-    if (result.ok) {
-      key.current = null;
-      setText('');
-      setShown(false);
-      onSent();
-      return;
-    }
-    if (result.problem.code === 'idempotency_key_reused') key.current = null;
-    setErrors(problemToForm(result.problem, { fields: FIELDS }));
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    setShown(true);
-    if (!valid) return;
-    void send();
   }
 
   return (
-    <form onSubmit={submit} noValidate aria-label="Reply to the customer">
+    <form
+      // The handler reads the refs only when the user sends the form.
+      onSubmit={(event) => form.onSubmit(send)(event)}
+      noValidate
+      aria-label="Reply to the customer"
+    >
       <Stack>
         <Textarea
           label="Reply"
           description="The reply goes to the customer by email."
-          value={text}
-          onChange={(e) => {
-            setText(e.currentTarget.value);
-            key.current = null;
-          }}
-          error={(shown ? clientErrors['text'] : undefined) ?? errors?.fields['text']}
           rows={5}
-          disabled={sending}
+          disabled={reply.isPending}
+          key={form.key('text')}
+          {...form.getInputProps('text')}
         />
-        <FormMessage errors={errors} />
+        <FormMessage errors={general} />
         <Group>
-          <Button type="submit" disabled={text === '' || sending} loading={sending}>
+          <Button type="submit" disabled={empty || reply.isPending} loading={reply.isPending}>
             Send reply
           </Button>
         </Group>

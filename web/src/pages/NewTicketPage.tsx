@@ -1,94 +1,83 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Button, Select, Stack, TextInput, Textarea } from '@mantine/core';
+import { schemaResolver, useForm } from '@mantine/form';
 import { useNavigate, useSearchParams } from 'react-router';
 import { PageHeader } from '@techorionai/constellation-ui-kit';
-import { settle, type Api } from '../api/client';
-import { problemToForm, type FormErrors } from '../api/problemToForm';
-import type { components } from '../api/schema';
+import { applyProblem, type FormErrors } from '../api/problemToForm';
+import { useCreateTicket } from '../api/tickets';
 import { CustomerField } from '../components/CustomerField';
 import { FormMessage } from '../components/messages';
-import { checkDescription, checkSubject, compact, isUuid } from '../forms/validate';
+import { newTicketSchema, type NewTicketValues } from '../forms/schemas';
+import { isUuid } from '../lib/ids';
+import { notifySuccess } from '../lib/notify';
 import { PRIORITIES } from './TicketListPage';
 
 const FIELDS = ['subject', 'description', 'priority', 'customerId'];
 
 /** The new ticket form. */
-export function NewTicketPage({ api }: { api: Api }) {
+export function NewTicketPage() {
   const [params] = useSearchParams();
   const fromLink = params.get('customerId');
   const navigate = useNavigate();
-  const [subject, setSubject] = useState('');
-  const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<string>('normal');
-  const [customerId, setCustomerId] = useState(isUuid(fromLink) ? fromLink : '');
-  const [shown, setShown] = useState(false);
-  const [errors, setErrors] = useState<FormErrors | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const clientErrors = compact({
-    subject: checkSubject(subject),
-    description: checkDescription(description, false),
-    customerId: customerId === '' ? 'Choose a customer.' : undefined,
+  const create = useCreateTicket();
+  const [general, setGeneral] = useState<FormErrors | null>(null);
+  const form = useForm<NewTicketValues>({
+    mode: 'uncontrolled',
+    initialValues: {
+      subject: '',
+      description: '',
+      priority: 'normal',
+      customerId: isUuid(fromLink) ? fromLink : '',
+    },
+    validate: schemaResolver(newTicketSchema, { sync: true }),
+    validateInputOnBlur: true,
   });
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setShown(true);
-    if (Object.keys(clientErrors).length > 0) return;
-    setSaving(true);
-    setErrors(null);
-    const result = await settle(
-      api.POST('/v1/tickets', {
-        body: {
-          subject,
-          ...(description !== '' ? { description } : {}),
-          priority: priority as components['schemas']['TicketPriority'],
-          customerId,
+  function submit(values: NewTicketValues) {
+    setGeneral(null);
+    create.mutate(
+      {
+        subject: values.subject,
+        ...(values.description !== '' ? { description: values.description } : {}),
+        priority: values.priority,
+        customerId: values.customerId,
+      },
+      {
+        onSuccess: (ticket) => {
+          notifySuccess('Ticket created', 'The ticket is created.');
+          navigate(`/tickets/${ticket.id}`);
         },
-      }),
+        onError: (problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
+      },
     );
-    setSaving(false);
-    if (result.ok) navigate(`/tickets/${result.data.id}`);
-    else setErrors(problemToForm(result.problem, { fields: FIELDS }));
   }
-
-  const fieldError = (name: string) =>
-    (shown ? clientErrors[name] : undefined) ?? errors?.fields[name];
 
   return (
     <>
       <PageHeader title="New ticket" />
-      <form onSubmit={(e) => void submit(e)} noValidate aria-label="New ticket">
+      <form onSubmit={form.onSubmit(submit)} noValidate aria-label="New ticket">
         <Stack>
-          <TextInput
-            label="Subject"
-            value={subject}
-            onChange={(e) => setSubject(e.currentTarget.value)}
-            error={fieldError('subject')}
-          />
+          <TextInput label="Subject" key={form.key('subject')} {...form.getInputProps('subject')} />
           <Textarea
             label="Description"
-            value={description}
-            onChange={(e) => setDescription(e.currentTarget.value)}
-            error={fieldError('description')}
             rows={4}
+            key={form.key('description')}
+            {...form.getInputProps('description')}
           />
           <Select
             label="Priority"
             data={PRIORITIES}
-            value={priority}
-            onChange={(value) => value && setPriority(value)}
             allowDeselect={false}
-            error={errors?.fields['priority']}
+            key={form.key('priority')}
+            {...form.getInputProps('priority')}
           />
           <CustomerField
-            api={api}
-            value={customerId}
-            onChange={setCustomerId}
-            error={fieldError('customerId')}
+            inputKey={form.key('customerId')}
+            {...form.getInputProps('customerId')}
+            onFound={(id) => form.setFieldValue('customerId', id)}
           />
-          <FormMessage errors={errors} />
-          <Button type="submit" loading={saving}>
+          <FormMessage errors={general} />
+          <Button type="submit" loading={create.isPending}>
             Create ticket
           </Button>
         </Stack>
