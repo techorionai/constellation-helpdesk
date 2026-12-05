@@ -153,7 +153,7 @@ describe('AuthedApp', () => {
       within(header).getByText('Helpdesk'),
       within(header).getByRole('button', { name: /search/i }),
       within(header).getByRole('button', { name: /color scheme/i }),
-      within(header).getByRole('button', { name: 'User menu' }),
+      within(header).getByRole('button', { name: /User menu/ }),
     ];
     for (const part of parts) expect(part).not.toBeNull();
     for (let i = 1; i < parts.length; i += 1) {

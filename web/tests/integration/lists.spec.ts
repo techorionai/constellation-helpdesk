@@ -15,14 +15,9 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
-/**
- * Run axe on the page. The kit `UserMenu` button has the accessible name "User menu" and shows the
- * initials of the user. For the viewer user ("VV"), axe reports `label-content-name-mismatch`. The
- * button is part of the kit, not of this app, so the check leaves it out. The kit follow-up issue
- * fixes the button.
- */
+/** Run axe on the full page. */
 function axe(page: Page) {
-  return new AxeBuilder({ page }).exclude('[aria-label="User menu"]').analyze();
+  return new AxeBuilder({ page }).analyze();
 }
 
 /** The text of the first ticket link of the list. */
