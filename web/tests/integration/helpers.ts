@@ -24,6 +24,7 @@ export const EXTRA = JSON.parse(process.env.HELPDESK_EXTRA ?? '{}') as {
   issuer: string;
   helpdeskFrom: string;
   adminClient: { id: string; keyId: string; pem: string };
+  identityClient: { id: string; keyId: string; pem: string };
 };
 
 export const FORBIDDEN_TEXT = 'Your role does not permit this action.';
@@ -166,8 +167,11 @@ export function readAuditStream(): AuditEvent[] {
 }
 
 /** A token of the admin client of the email service. It signs a client assertion (RFC 7523). */
-async function adminToken(scopes: string[]): Promise<string> {
-  const client = EXTRA.adminClient;
+async function adminToken(
+  scopes: string[],
+  audience = 'email',
+  client = EXTRA.adminClient,
+): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const head = b64({ alg: 'ES256', typ: 'JWT', kid: client.keyId });
@@ -190,13 +194,27 @@ async function adminToken(scopes: string[]): Promise<string> {
       grant_type: 'client_credentials',
       client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
       client_assertion: `${head}.${claims}.${signature.toString('base64url')}`,
-      audience: 'email',
+      audience,
       scope: scopes.join(' '),
     }),
   });
   const body = (await response.json()) as { access_token?: string };
   if (!response.ok || !body.access_token) throw new Error(`admin token: ${JSON.stringify(body)}`);
   return body.access_token;
+}
+
+/** Give a role to a user with the API of identity (as `run.mjs` does for the first users). */
+export async function giveRole(userId: string, role: string) {
+  const token = await adminToken(
+    ['identity:user:write', 'identity:role:assign'],
+    'identity',
+    EXTRA.identityClient,
+  );
+  const response = await fetch(`${EXTRA.issuer}/v1/users/${userId}/roles/${role}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`give role: status ${response.status}`);
 }
 
 async function emailAdmin(method: string, path: string, scopes: string[], body?: unknown) {
