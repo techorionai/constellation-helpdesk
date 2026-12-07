@@ -263,15 +263,15 @@ describe('TicketListPage', () => {
     expect(button.querySelector('svg')).toHaveAttribute('width', '16');
   });
 
-  // U16
-  it('U16 has no axe violation as an admin', async () => {
+  // U17
+  it('U17 has no axe violation as an admin', async () => {
     setup('/tickets');
     await screen.findByRole('link', { name: link(1) });
     expect(await axeCheck()).toHaveNoViolations();
   });
 
-  // U16
-  it('U16 has no axe violation as a viewer', async () => {
+  // U17
+  it('U17 has no axe violation as a viewer', async () => {
     setup('/tickets', undefined, VIEWER_SCOPES);
     await screen.findByRole('link', { name: link(1) });
     expect(await axeCheck()).toHaveNoViolations();

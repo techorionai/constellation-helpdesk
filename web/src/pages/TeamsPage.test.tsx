@@ -161,6 +161,29 @@ describe('TeamsPage', () => {
     expect(requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
   });
 
+  // U17
+  it('U17 returns the focus to the opener when the drawer closes', async () => {
+    setup();
+    const opener = await screen.findByRole('button', { name: 'Support' });
+    await userEvent.click(opener);
+    await screen.findByRole('dialog', { name: 'Team Support' });
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  // U17
+  it('U17 returns the focus to the button of the row menu when "Rename" closes', async () => {
+    setup();
+    await openMenu();
+    const trigger = await screen.findByRole('button', { name: 'Actions for team Support' });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    await screen.findByRole('dialog', { name: 'Rename team' });
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   // U14
   it('U14 shows a field error for an ID that is not a UUID, then adds a member', async () => {
     const { requests } = setup();

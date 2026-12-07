@@ -6,6 +6,7 @@ import { useAddMember } from '../api/teams';
 import { memberSchema, type MemberValues } from '../forms/schemas';
 import { notifyError, notifySuccess } from '../lib/notify';
 import { FormMessage } from './messages';
+import { useRestoreFocus } from '../lib/useRestoreFocus';
 
 const FIELDS = ['principalType', 'principalId'];
 
@@ -14,6 +15,7 @@ const FIELDS = ['principalType', 'principalId'];
  * because no identity search exists (D6). The parent mounts it only when it is open.
  */
 export function AddMemberModal({ teamId, onClose }: { teamId: string; onClose: () => void }) {
+  useRestoreFocus();
   const add = useAddMember();
   const [general, setGeneral] = useState<FormErrors | null>(null);
   const form = useForm<MemberValues>({

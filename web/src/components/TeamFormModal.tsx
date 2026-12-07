@@ -6,6 +6,7 @@ import { useCreateTeam, useUpdateTeam, type Team, type TeamUpdate } from '../api
 import { teamSchema, teamUpdateSchema, type TeamValues } from '../forms/schemas';
 import { notifyError, notifySuccess } from '../lib/notify';
 import { FormMessage } from './messages';
+import { useRestoreFocus } from '../lib/useRestoreFocus';
 
 const FIELDS = ['name', 'description'];
 
@@ -27,6 +28,7 @@ export function teamChanges(values: TeamValues, initial: TeamValues): TeamUpdate
  * when it is open, so the form starts new each time.
  */
 export function TeamFormModal({ team, onClose }: { team?: Team; onClose: () => void }) {
+  useRestoreFocus();
   const create = useCreateTeam();
   const update = useUpdateTeam();
   const [general, setGeneral] = useState<FormErrors | null>(null);

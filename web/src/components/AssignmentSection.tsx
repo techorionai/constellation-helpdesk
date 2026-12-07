@@ -128,7 +128,9 @@ function AssignmentEditor({ ticket, register }: { ticket: Ticket; register: Regi
     const initial = form.getInitialValues();
     return values.teamId !== initial.teamId || values.assigneeId !== initial.assigneeId;
   };
-  useEffect(() => register('assignment', isDirtyNow));
+  // The guard function reads the form at the time of the call, so it is registered once per `register`.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => register('assignment', isDirtyNow), [register]);
 
   const members = useTeamMembers(teamId, { enabled: teamId !== '' });
   const memberItems = members.data?.items ?? [];
@@ -169,22 +171,20 @@ function AssignmentEditor({ ticket, register }: { ticket: Ticket; register: Regi
 
   function send(body: TicketAssignmentUpdate, done: () => void, inForm = false) {
     setGeneral(null);
-    assign.mutate(
-      { id: ticket.id, body },
-      {
-        onSuccess: (updated) => {
-          form.setValues(valuesOf(updated));
-          done();
-        },
-        onError: (problem) => {
-          afterFailure(problem);
-          // A field of the form shows its own error. An action with no form uses a notification.
-          if (inForm) setGeneral(applyProblem(form, problem, ASSIGN_OPTIONS));
-          else {
-            const notice = problemNotice(problem, ASSIGN_OPTIONS);
-            notifyError(notice.title, notice.message);
-          }
-        },
+    // `mutateAsync` settles after the section unmounts, so an "Undo" after the close still reports.
+    assign.mutateAsync({ id: ticket.id, body }).then(
+      (updated) => {
+        form.setValues(valuesOf(updated));
+        done();
+      },
+      (problem: Problem) => {
+        afterFailure(problem);
+        // A field of the form shows its own error. An action with no form uses a notification.
+        if (inForm) setGeneral(applyProblem(form, problem, ASSIGN_OPTIONS));
+        else {
+          const notice = problemNotice(problem, ASSIGN_OPTIONS);
+          notifyError(notice.title, notice.message);
+        }
       },
     );
   }

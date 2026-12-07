@@ -4,6 +4,7 @@ import { problemToForm, type FormErrors } from '../api/problemToForm';
 import { useDeleteTeam, type Team } from '../api/teams';
 import { notifyError, notifySuccess } from '../lib/notify';
 import { FormMessage } from './messages';
+import { useRestoreFocus } from '../lib/useRestoreFocus';
 
 /**
  * The confirmation of "Delete team" (guideline 10.4). The kit `ConfirmAction` opens only from its
@@ -11,6 +12,7 @@ import { FormMessage } from './messages';
  * button that repeats the verb. A refusal shows in the modal.
  */
 export function DeleteTeamModal({ team, onClose }: { team: Team; onClose: () => void }) {
+  useRestoreFocus();
   const remove = useDeleteTeam();
   const [error, setError] = useState<FormErrors | null>(null);
 

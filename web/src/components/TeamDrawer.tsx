@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Drawer, Group, Stack, Table, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { LoadingState, ScopeGate, useAuth } from '@techorionai/constellation-ui-kit';
+import { LoadingState, ScopeGate, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
 import { problemNotice } from '../api/problemToForm';
 import {
   teamKeys,
@@ -20,9 +20,11 @@ import { AddMemberModal } from './AddMemberModal';
 import { LoadError } from './messages';
 import { PrincipalBadge, principalType } from './PrincipalBadge';
 import { DateTime } from './Time';
+import { useRestoreFocus } from '../lib/useRestoreFocus';
 
 /** The drawer of one team: its members, "Add member", "Add me", and `Remove` (D5, D6). */
 export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () => void }) {
+  useRestoreFocus();
   const { user } = useAuth();
   const client = useQueryClient();
   const detail = useTeam(listed.id);
@@ -33,7 +35,7 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
   const [adding, setAdding] = useState(false);
 
   /** A red notification for a failed action. A team that is gone closes the drawer. */
-  function fail(problem: Parameters<typeof problemNotice>[0]) {
+  function fail(problem: Problem) {
     const notice = problemNotice(problem, { fields: [] });
     notifyError(notice.title, notice.message);
     if (problem.code === 'team_not_found') {
@@ -45,10 +47,10 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
   }
 
   function addMember(principalId: string, type: PrincipalType, done: () => void) {
-    add.mutate(
-      { teamId: listed.id, principalId, principalType: type },
-      { onSuccess: done, onError: fail },
-    );
+    // `mutateAsync` settles after the drawer closes, so an "Undo" after the close still reports.
+    add
+      .mutateAsync({ teamId: listed.id, principalId, principalType: type })
+      .then(done, (problem: Problem) => fail(problem));
   }
 
   function addMe() {
@@ -60,17 +62,14 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
   }
 
   function removeMember(member: TeamMember) {
-    remove.mutate(
-      { teamId: listed.id, principalId: member.principalId },
-      {
-        onSuccess: () =>
-          notifyUndo('Member removed', 'The principal is not a member of the team now.', () =>
-            addMember(member.principalId, member.principalType, () =>
-              notifySuccess('Member added', 'The member is added to the team.'),
-            ),
+    remove.mutateAsync({ teamId: listed.id, principalId: member.principalId }).then(
+      () =>
+        notifyUndo('Member removed', 'The principal is not a member of the team now.', () =>
+          addMember(member.principalId, member.principalType, () =>
+            notifySuccess('Member added', 'The member is added to the team.'),
           ),
-        onError: fail,
-      },
+        ),
+      (problem: Problem) => fail(problem),
     );
   }
 
@@ -83,7 +82,7 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
     body = <Text>No members</Text>;
   } else {
     body = (
-      <Table.ScrollContainer minWidth={320}>
+      <Table.ScrollContainer minWidth={0}>
         <Table withTableBorder aria-label={`Members of ${team.name}`}>
           <Table.Thead>
             <Table.Tr>
