@@ -191,6 +191,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description List the teams. The order is `name` in lowercase, compared by Unicode code point, then `id`.
+         *     The page token is opaque. A token of another operation gives 400 `invalid_page_token`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        get: operations["Teams_list"];
+        put?: never;
+        /**
+         * @description Create a team. The name is unique. The service ignores case when it compares names.
+         *     The service writes the audit action `helpdesk:team:create`.
+         *     Error code of `Conflict`: `team_name_taken`. Error code of `UnprocessableContent`: `validation_failed`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        post: operations["Teams_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Get one team. Error code of `NotFound`: `team_not_found`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        get: operations["Teams_get"];
+        put?: never;
+        post?: never;
+        /**
+         * @description Delete a team. The response is 204.
+         *     A team that is in the assignment of a ticket with a status other than `closed` gives 409 `team_in_use`.
+         *     When the team is deleted, the assignment of each closed ticket of the team loses the team and the assignee.
+         *     The service writes no event for these closed tickets. It does not change `assignedAt` or `updatedAt`, and it writes no audit entry for each ticket.
+         *     The service writes the audit action `helpdesk:team:delete`.
+         *     Error code of `NotFound`: `team_not_found`. Error code of `Conflict`: `team_in_use`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        delete: operations["Teams_delete"];
+        options?: never;
+        head?: never;
+        /**
+         * @description Change a team. A field that is not in the body does not change.
+         *     A client cannot clear the description. To change it, send a new description of 1 to 500 characters.
+         *     A body with no field gives 400 `empty_update`.
+         *     An update with no real change returns 200 with the current team. It writes no event and no audit entry.
+         *     The service writes the audit action `helpdesk:team:update`.
+         *     Error code of `NotFound`: `team_not_found`. Error code of `Conflict`: `team_name_taken`.
+         *     Error code of `UnprocessableContent`: `validation_failed`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        patch: operations["Teams_update"];
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description List all members of a team. The order is `addedAt`. The response has no cursor. A team has a maximum of 200 members.
+         *     Error code of `NotFound`: `team_not_found`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        get: operations["TeamMembers_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{teamId}/members/{principalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Add a principal to a team. The request is idempotent.
+         *     A principal that is a member already gives 200 with no change and no audit entry.
+         *     A principal has the same `principalType` in all teams. A different `principalType` for a principal that is a member of this team or of any other team gives 409 `team_member_type_conflict`.
+         *     A team with 200 members gives 409 `team_member_limit`.
+         *     The service writes the audit action `helpdesk:team:add_member`.
+         *     Error code of `NotFound`: `team_not_found`.
+         *     Error code of `Conflict`: `team_member_limit` or `team_member_type_conflict`.
+         *     Error code of `UnprocessableContent`: `validation_failed`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        put: operations["TeamMembers_add"];
+        post?: never;
+        /**
+         * @description Remove a principal from a team. The response is 204.
+         *     The open tickets of the member keep their assignee.
+         *     The service writes the audit action `helpdesk:team:remove_member`.
+         *     Error code of `NotFound`: `team_not_found` or `team_member_not_found`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        delete: operations["TeamMembers_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tickets": {
         parameters: {
             query?: never;
@@ -202,6 +331,9 @@ export interface paths {
          * @description List the tickets. The order is `createdAt` descending, then `id` descending.
          *     The page token is opaque. A token of another operation or with other filters gives 400 `invalid_page_token`.
          *     A filter value that is not valid gives 400 `invalid_parameter`.
+         *     The filter `assigneeId` has the value `me`, `none`, or a UUID. The value `me` is the `sub` of the token.
+         *     If the `sub` is not a UUID, `me` gives an empty page. The value `none` gives the tickets that have no assignee.
+         *     The page token includes the filters `teamId` and `assigneeId`.
          *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
          *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
          */
@@ -250,6 +382,44 @@ export interface paths {
          *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
          */
         patch: operations["Tickets_update"];
+        trace?: never;
+    };
+    "/v1/tickets/{ticketId}/assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Assign a ticket to a team and to one member. The body replaces the full assignment.
+         *     A field that is not in the body is cleared. The body `{}` clears the assignment. The response is the full ticket.
+         *     The value `me` for `assigneeId` is the `sub` of the token. A `sub` that is not a UUID is never a team member.
+         *     The checks are in this order. First, the ticket exists, else 404 `ticket_not_found`.
+         *     Second, the status is not `closed`, else 409 `ticket_closed`. To assign a closed ticket, open it again with `update`.
+         *     Third, the service resolves `me` and compares the request with the current assignment.
+         *     If they are the same, the request has no real change. The response is 200 with no change. The service writes no event and no audit entry.
+         *     Fourth, the team exists, else 422 `team_unknown`.
+         *     Fifth, the assignee is a member of the team in `teamId`, or of one or more teams if `teamId` is not in the body, else 422 `assignee_not_member`.
+         *     A principal has the same `principalType` in all teams, so `assigneeType` is the `principalType` of the member in all cases.
+         *     The service checks the membership only when the request is not the same as the current assignment.
+         *     An open ticket can keep an assignee that left the team. A repeat of the same body then gives 200 with no change.
+         *     To clear such an assignee, send `{}`. To change it, send a body with a different team or assignee.
+         *     The operation does not change `updatedAt` and does not write `helpdesk.ticket.updated`.
+         *     A change of the team or the assignee changes `assignedAt`, writes the event `helpdesk.ticket.assigned`,
+         *     and writes the audit action `helpdesk:ticket:assign`. A change of the status keeps the assignment.
+         *     Error code of `NotFound`: `ticket_not_found`. Error code of `Conflict`: `ticket_closed`.
+         *     Error code of `UnprocessableContent`: `validation_failed`, `team_unknown`, or `assignee_not_member`.
+         *     Each response, also an error response, has `Cache-Control: no-store` and `Pragma: no-cache`.
+         *     Error code of `ServiceUnavailable`: `unavailable`. It has `Retry-After` when the database is not available.
+         */
+        put: operations["Tickets_assign"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/tickets/{ticketId}/messages": {
@@ -1174,6 +1344,83 @@ export interface components {
          * @enum {string}
          */
         SlaTargetName: "first_response" | "resolution";
+        /** @description A team of the helpdesk. A team has members. A ticket can have a team. */
+        Team: {
+            /** @description ID of the team. A UUID in lowercase text form. */
+            id: components["schemas"]["ResourceId"];
+            /** @description Name of the team. The name is unique. The service ignores case when it compares names. */
+            name: string;
+            /** @description Description of the team. */
+            description?: string;
+            /**
+             * Format: int32
+             * @description Number of members of the team. A team has a maximum of 200 members.
+             */
+            memberCount: number;
+            /**
+             * Format: date-time
+             * @description Time when the team was created.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Time when the team was changed.
+             */
+            updatedAt: string;
+        };
+        /** @description Request to create a team. */
+        TeamCreate: {
+            /** @description Name of the team. The name is unique. The service ignores case when it compares names. */
+            name: string;
+            /** @description Description of the team. */
+            description?: string;
+        };
+        /** @description A member of a team. */
+        TeamMember: {
+            /** @description ID of the principal. A UUID in lowercase text form. */
+            principalId: components["schemas"]["ResourceId"];
+            /** @description Type of the principal. */
+            principalType: components["schemas"]["TeamPrincipalType"];
+            /**
+             * Format: date-time
+             * @description Time when the principal became a member.
+             */
+            addedAt: string;
+        };
+        /** @description Request to add a member to a team. */
+        TeamMemberAdd: {
+            /** @description Type of the principal. */
+            principalType: components["schemas"]["TeamPrincipalType"];
+        };
+        /** @description All members of a team. The order is `addedAt`. It is not a cursor page. A team has a maximum of 200 members. */
+        TeamMemberList: {
+            /** @description The members. */
+            items: components["schemas"]["TeamMember"][];
+        };
+        /** @description One page of teams. The order is `name` in lowercase, compared by Unicode code point, then `id`. */
+        TeamPage: {
+            /** @description Items of the page. */
+            items: components["schemas"]["Team"][];
+            /** @description Token for the next page. No value means that this is the last page. */
+            nextPageToken?: string;
+        };
+        /**
+         * @description Type of the principal of a team member.
+         *     A client must accept an unknown value in a response. A later release can add a value as a MINOR change.
+         *     The closed schema of the event data `TicketAssignedData` applies to the producer only. A consumer must accept an unknown `assigneeType`.
+         * @enum {string}
+         */
+        TeamPrincipalType: "user" | "agent";
+        /**
+         * @description Request to change a team. A field that is not present does not change. The request needs at least one field.
+         *     A client cannot clear the description. To change it, send a new description of 1 to 500 characters.
+         */
+        TeamUpdate: {
+            /** @description Name of the team. The name is unique. The service ignores case when it compares names. */
+            name?: string;
+            /** @description Description of the team. */
+            description?: string;
+        };
         /** @description A ticket of the helpdesk. */
         Ticket: {
             /** @description ID of the ticket. A UUID in lowercase text form. */
@@ -1207,6 +1454,105 @@ export interface components {
             updatedAt: string;
             /** @description SLA state of the ticket. Present when the ticket has a timer. */
             sla?: components["schemas"]["TicketSla"];
+            /** @description Team and assignee of the ticket. Present only when the ticket has a team or an assignee. */
+            assignment?: components["schemas"]["TicketAssignment"];
+        };
+        /**
+         * @description Data of the event `helpdesk.ticket.assigned`. It has IDs only.
+         *     An assignment with no team and no assignee has no `teamId` and no `assigneeId`.
+         */
+        TicketAssignedData: {
+            /** @description ID of the ticket. */
+            ticketId: components["schemas"]["EventResourceId"];
+            /**
+             * Format: int64
+             * @description Number of the ticket.
+             */
+            number: number;
+            /** @description ID of the team after the change. */
+            teamId?: components["schemas"]["EventResourceId"];
+            /** @description ID of the assignee after the change. */
+            assigneeId?: components["schemas"]["EventResourceId"];
+            /** @description Type of the assignee after the change. */
+            assigneeType?: components["schemas"]["TeamPrincipalType"];
+            /** @description ID of the team before the change. */
+            previousTeamId?: components["schemas"]["EventResourceId"];
+            /** @description ID of the assignee before the change. */
+            previousAssigneeId?: components["schemas"]["EventResourceId"];
+        };
+        /** @description The event `helpdesk.ticket.assigned`. The `subject` is `tickets/<id>`. */
+        TicketAssignedEvent: {
+            /**
+             * @description CloudEvents version.
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description ID of the event. Unique for each `source`. */
+            id: string;
+            /**
+             * Format: uri-reference
+             * @description URI reference of the service that made the event, for example `/helpdesk`.
+             */
+            source: string;
+            /** @description Type of the event. */
+            type: components["schemas"]["EventType"];
+            /**
+             * Format: date-time
+             * @description Time when the event happened.
+             */
+            time: string;
+            /** @description ID of the resource, for example the ticket ID. */
+            subject?: string;
+            /**
+             * @description Media type of `data`.
+             * @enum {string}
+             */
+            datacontenttype: "application/json";
+            /**
+             * Format: uri
+             * @description URI of the schema of `data`.
+             */
+            dataschema?: string;
+            /** @description Data of the event. */
+            data: components["schemas"]["TicketAssignedData"];
+            /** @description The `sub` of the token: the ID of the principal. */
+            actor: string;
+            /** @description Type of the principal in `actor`. */
+            actortype: components["schemas"]["PrincipalType"];
+            /** @description The `act` of the token: the agent that acts for the user. */
+            act?: string;
+            /** @description Type of the principal in `act`. Set `act` and `acttype` together, or set neither. */
+            acttype?: components["schemas"]["PrincipalType"];
+            /** @description W3C trace context (CloudEvents distributed tracing extension). */
+            traceparent?: string;
+        };
+        /**
+         * @description The assignment of a ticket. It is present only when the ticket has a team or an assignee.
+         *     The service always writes `assigneeType` with `assigneeId`, and never writes one without the other.
+         *     The service never writes an assignment that has only `assignedAt`. The schema does not enforce these rules.
+         */
+        TicketAssignment: {
+            /** @description ID of the team of the ticket. */
+            teamId?: components["schemas"]["ResourceId"];
+            /** @description ID of the principal that owns the ticket. */
+            assigneeId?: components["schemas"]["ResourceId"];
+            /** @description Type of the principal that owns the ticket. */
+            assigneeType?: components["schemas"]["TeamPrincipalType"];
+            /**
+             * Format: date-time
+             * @description Time when the team or the assignee changed last.
+             */
+            assignedAt: string;
+        };
+        /**
+         * @description Request to assign a ticket. The body replaces the full assignment.
+         *     A field that is not present is cleared. The body `{}` clears the assignment.
+         */
+        TicketAssignmentUpdate: {
+            /** @description ID of the team. */
+            teamId?: components["schemas"]["ResourceId"];
+            /** @description ID of the assignee, or `me`. The value `me` is the `sub` of the token. */
+            assigneeId?: string;
         };
         /**
          * @description Fields of a ticket that the event `helpdesk.ticket.updated` can name.
@@ -1628,6 +1974,11 @@ export interface components {
         "CursorPageParams.pageToken": string;
         /** @description Key of the request. The same key with the same body returns the first result. */
         IdempotencyKeyHeader: string;
+        /**
+         * @description Return only the tickets of this assignee. The value `me` is the `sub` of the token.
+         *     If the `sub` is not a UUID, `me` gives an empty page. The value `none` gives the tickets that have no assignee.
+         */
+        "TicketFilters.assigneeId": string;
         /** @description Return only the tickets of this customer. */
         "TicketFilters.customerId": components["schemas"]["ResourceId"];
         /** @description Return only the tickets with this priority. */
@@ -1636,6 +1987,8 @@ export interface components {
         "TicketFilters.slaBreached": boolean;
         /** @description Return only the tickets with this status. */
         "TicketFilters.status": components["schemas"]["TicketStatus"];
+        /** @description Return only the tickets of this team. */
+        "TicketFilters.teamId": components["schemas"]["ResourceId"];
         /** @description Maximum number of items in the page. */
         "TicketMessagePageParams.pageSize": number;
         /** @description Opaque token from `nextPageToken` of the previous page. */
@@ -2632,6 +2985,938 @@ export interface operations {
             };
         };
     };
+    Teams_list: {
+        parameters: {
+            query?: {
+                /** @description Opaque token from `nextPageToken` of the previous page. */
+                pageToken?: components["parameters"]["CursorPageParams.pageToken"];
+                /** @description Maximum number of items in the page. */
+                pageSize?: components["parameters"]["CursorPageParams.pageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPage"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    Teams_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCreate"];
+            };
+        };
+        responses: {
+            /** @description A created Team response with the no-store headers. */
+            201: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The request conflicts with the state of the resource. The response has the no-store headers. */
+            409: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskConflict"];
+                };
+            };
+            /** @description The request is well formed, but the service cannot process its content. The response has the no-store headers. */
+            422: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnprocessableContent"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    Teams_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of the team. */
+                teamId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Team response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    Teams_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of the team. */
+                teamId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A 204 response with the no-store headers. */
+            204: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The request conflicts with the state of the resource. The response has the no-store headers. */
+            409: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskConflict"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    Teams_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of the team. */
+                teamId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamUpdate"];
+            };
+        };
+        responses: {
+            /** @description A Team response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The request conflicts with the state of the resource. The response has the no-store headers. */
+            409: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskConflict"];
+                };
+            };
+            /** @description The request is well formed, but the service cannot process its content. The response has the no-store headers. */
+            422: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnprocessableContent"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    TeamMembers_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of the team. */
+                teamId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A member list response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMemberList"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    TeamMembers_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of the team. */
+                teamId: components["schemas"]["ResourceId"];
+                /** @description ID of the principal. */
+                principalId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMemberAdd"];
+            };
+        };
+        responses: {
+            /** @description A TeamMember response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMember"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The request conflicts with the state of the resource. The response has the no-store headers. */
+            409: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskConflict"];
+                };
+            };
+            /** @description The request is well formed, but the service cannot process its content. The response has the no-store headers. */
+            422: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnprocessableContent"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    TeamMembers_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of the team. */
+                teamId: components["schemas"]["ResourceId"];
+                /** @description ID of the principal. */
+                principalId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A 204 response with the no-store headers. */
+            204: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
     Tickets_list: {
         parameters: {
             query?: {
@@ -2647,6 +3932,13 @@ export interface operations {
                 customerId?: components["parameters"]["TicketFilters.customerId"];
                 /** @description `true` returns the tickets with a breached SLA target. `false` returns the tickets with no breached target. */
                 slaBreached?: components["parameters"]["TicketFilters.slaBreached"];
+                /** @description Return only the tickets of this team. */
+                teamId?: components["parameters"]["TicketFilters.teamId"];
+                /**
+                 * @description Return only the tickets of this assignee. The value `me` is the `sub` of the token.
+                 *     If the `sub` is not a UUID, `me` gives an empty page. The value `none` gives the tickets that have no assignee.
+                 */
+                assigneeId?: components["parameters"]["TicketFilters.assigneeId"];
             };
             header?: never;
             path?: never;
@@ -3030,6 +4322,143 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The request is well formed, but the service cannot process its content. The response has the no-store headers. */
+            422: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnprocessableContent"];
+                };
+            };
+            /** @description The service has an internal error. The response has the no-store headers. */
+            500: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskInternalServerError"];
+                };
+            };
+            /** @description The service is not available. The response has the no-store headers. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before the next request. Optional. */
+                    "Retry-After"?: number;
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskServiceUnavailable"];
+                };
+            };
+        };
+    };
+    Tickets_assign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of the ticket. */
+                ticketId: components["schemas"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketAssignmentUpdate"];
+            };
+        };
+        responses: {
+            /** @description A Ticket response with the no-store headers. */
+            200: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            /** @description The request is not valid. The response has the no-store headers. */
+            400: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskBadRequest"];
+                };
+            };
+            /** @description The request has no valid credentials. The response has the no-store headers. */
+            401: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskUnauthorized"];
+                };
+            };
+            /** @description The principal does not have the permission. The response has the no-store headers. */
+            403: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskForbidden"];
+                };
+            };
+            /** @description The resource does not exist. The response has the no-store headers. */
+            404: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskNotFound"];
+                };
+            };
+            /** @description The request conflicts with the state of the resource. The response has the no-store headers. */
+            409: {
+                headers: {
+                    /** @description Cache rule. */
+                    "Cache-Control": "no-store";
+                    /** @description Cache rule for old HTTP/1.0 caches. */
+                    Pragma: "no-cache";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HelpdeskConflict"];
                 };
             };
             /** @description The request is well formed, but the service cannot process its content. The response has the no-store headers. */
