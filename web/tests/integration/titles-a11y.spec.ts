@@ -40,6 +40,10 @@ test.describe('page titles, skip link, focus, and notifications', () => {
       await page.goto(`${ORIGIN}${path}`);
       await expect(page).toHaveTitle(title);
     }
+    const ticket = Object.values(EXTRA.replyTickets)[0]!;
+    await page.goto(`${ORIGIN}/tickets/${ticket.id}`);
+    await expect(page).toHaveTitle(`Ticket ${ticket.number} - Helpdesk`);
+    expect(await page.title()).not.toContain(ticket.subject);
     // 45-E3: the customer title has no customer name.
     expect(await page.title()).not.toContain(EXTRA.customer.name);
   });
@@ -95,13 +99,14 @@ test.describe('page titles, skip link, focus, and notifications', () => {
     await page.getByLabel('Email').fill(`i45-${stamp}@example.com`);
     await page.getByRole('button', { name: 'Create customer' }).click();
     const notification = page.getByText('Customer created');
-    await expect(notification).toBeVisible();
     for (const scheme of ['light', 'dark'] as const) {
+      await expect(notification, scheme).toBeVisible();
       await page.emulateMedia({ colorScheme: scheme });
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations, scheme).toEqual([]);
+      await expect(notification, scheme).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Close notification' }).first()).toBeVisible();
     }
-    await expect(page.getByRole('button', { name: 'Close notification' }).first()).toBeVisible();
   });
 
   // 45-I5

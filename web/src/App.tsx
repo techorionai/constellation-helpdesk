@@ -80,13 +80,11 @@ function PermissionDenied({ title }: { title: string }) {
  * A page that needs a login. A page with a `scope` shows the permission text, with no API call,
  * when the user does not have the scope (D9).
  */
-function authed(path: string, page: ReactNode, scope?: string, title?: string): RouteObject {
-  const gated = scope ? (
-    <ScopeGate scope={scope} fallback={<PermissionDenied title={title ?? 'Page not found'} />}>
+function authed(path: string, page: ReactNode, scope: string, title: string): RouteObject {
+  const gated = (
+    <ScopeGate scope={scope} fallback={<PermissionDenied title={title} />}>
       {page}
     </ScopeGate>
-  ) : (
-    page
   );
   return { path, element: <RequireAuth>{gated}</RequireAuth> };
 }
@@ -103,7 +101,15 @@ export const APP_ROUTES: RouteObject[] = [
   authed('/customers/:customerId', <CustomerPage />, SCOPE.customerRead, 'Customer'),
   authed('/teams', <TeamsPage />, SCOPE.ticketRead, 'Teams'),
   authed('/settings/sla', <SlaPoliciesPage />, SCOPE.ticketRead, 'SLA policies'),
-  authed('*', <NotFound />),
+  // `NotFound` sets its own title (D15).
+  {
+    path: '*',
+    element: (
+      <RequireAuth>
+        <NotFound />
+      </RequireAuth>
+    ),
+  },
 ];
 
 /**

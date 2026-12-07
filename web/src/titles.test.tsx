@@ -141,17 +141,49 @@ describe('page titles', () => {
     expect(document.title).toBe('Page not found - Helpdesk');
   });
 
+  it('45-U5 a customer that does not exist, or has an incorrect ID, shows "Page not found - Helpdesk"', async () => {
+    const { api } = fakeApi(() => problemResponse(404, 'customer_not_found'));
+    const first = renderRoutes(`/customers/${CUSTOMER_ID}`, api);
+    await screen.findByRole('heading', { name: 'Page not found' });
+    expect(document.title).toBe('Page not found - Helpdesk');
+    first.unmount();
+    document.title = 'Other';
+    renderRoutes('/customers/not-a-uuid');
+    await screen.findByRole('heading', { name: 'Page not found' });
+    expect(document.title).toBe('Page not found - Helpdesk');
+  });
+
+  it('45-U5 a 404 on a refetch of a customer shows "Page not found - Helpdesk"', async () => {
+    let missing = false;
+    const { api } = fakeApi((r) => {
+      if (r.url.pathname.includes('/tickets')) return jsonResponse({ items: [] });
+      return missing
+        ? problemResponse(404, 'customer_not_found')
+        : jsonResponse(customerOf({ name: 'Ada Lovelace' }));
+    });
+    const view = renderRoutes(`/customers/${CUSTOMER_ID}`, api);
+    await waitFor(() => expect(document.title).toBe('Customer - Helpdesk'));
+    await screen.findByRole('heading', { name: 'Ada Lovelace' });
+    missing = true;
+    await act(async () => {
+      await view.queryClient.refetchQueries();
+    });
+    await screen.findByRole('heading', { name: 'Page not found' });
+    expect(document.title).toBe('Page not found - Helpdesk');
+  });
+
   // 45-U6
   it('45-U6 the permission text of /teams sets the title of /teams', async () => {
     renderAuthed('/tickets');
     await screen.findByRole('heading', { name: 'Tickets' });
     expect(document.title).toBe('Tickets - Helpdesk');
-    const { router } = renderAuthed('/customers', [SCOPE.ticketRead]);
+    const { router } = renderAuthed('/tickets', [SCOPE.customerRead]);
     await screen.findByText('You do not have permission to see this page.');
-    expect(document.title).toBe('Customers - Helpdesk');
+    expect(document.title).toBe('Tickets - Helpdesk');
     await act(async () => {
       await router.navigate('/teams');
     });
+    await screen.findByText('You do not have permission to see this page.');
     expect(document.title).toBe('Teams - Helpdesk');
   });
 });
