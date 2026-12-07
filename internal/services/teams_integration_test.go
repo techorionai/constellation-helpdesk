@@ -895,3 +895,73 @@ func TestTeams_I13_MemberLimit(t *testing.T) {
 	}
 	wantProblem(t, f.addMember(t, tm.ID, uuid.NewString(), "user"), http.StatusConflict, "team_member_limit")
 }
+
+// R7 (round 2): DeleteTeam, AssignTicket, and the reopen of a ticket by
+// Tickets_update run at the same time. All commands lock the ticket before the
+// team, so no request fails with a deadlock. After each round, no open ticket has
+// an assignee and no team.
+func TestTeams_R7_ConcurrentDeleteAssignReopen(t *testing.T) {
+	f := newTeamFixture(t)
+	for round := 0; round < 30; round++ {
+		tm := f.newTeam(t, fmt.Sprintf("Race %d %s", round, uuid.NewString()[:8]))
+		f.mustAdd(t, tm.ID, f.userID, "user")
+		closedTicket := f.newTicket(t)
+		f.mustAssign(t, closedTicket.ID, map[string]any{"teamId": tm.ID, "assigneeId": "me"})
+		mustPatchTicket(t, f.srv, f.agent, closedTicket.ID, map[string]any{"status": "closed"})
+		// The open ticket is in the team already. The assignment of a member
+		// locks the ticket, then the team, while the delete locks the tickets
+		// of the team.
+		openTicket := f.newTicket(t)
+		f.mustAssign(t, openTicket.ID, map[string]any{"teamId": tm.ID})
+
+		var (
+			wg                           sync.WaitGroup
+			start                        = make(chan struct{})
+			delResp, assignResp, reopenR testserver.Response
+		)
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			<-start
+			delResp = f.do(t, http.MethodDelete, "/v1/teams/"+tm.ID, nil)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			assignResp = f.assign(t, openTicket.ID, map[string]any{"teamId": tm.ID, "assigneeId": "me"})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			reopenR = f.do(t, http.MethodPatch, "/v1/tickets/"+closedTicket.ID, map[string]any{"status": "open"})
+		}()
+		close(start)
+		wg.Wait()
+
+		for name, resp := range map[string]testserver.Response{"delete": delResp, "assign": assignResp, "reopen": reopenR} {
+			body := strings.ToLower(string(resp.Body))
+			if resp.Status >= 500 || strings.Contains(body, "deadlock") || strings.Contains(body, "40p01") {
+				t.Fatalf("round %d: %s: status = %d, body = %s", round, name, resp.Status, resp.Body)
+			}
+		}
+		if delResp.Status != http.StatusConflict {
+			t.Fatalf("round %d: delete: status = %d, body = %s", round, delResp.Status, delResp.Body)
+		}
+		if assignResp.Status != http.StatusOK && assignResp.Status != http.StatusUnprocessableEntity {
+			t.Fatalf("round %d: assign: status = %d, body = %s", round, assignResp.Status, assignResp.Body)
+		}
+		if reopenR.Status != http.StatusOK {
+			t.Fatalf("round %d: reopen: status = %d, body = %s", round, reopenR.Status, reopenR.Body)
+		}
+		if n := count(t, f.srv, `SELECT count(*) FROM tickets WHERE id = ANY($1) AND status <> 'closed'
+			AND assignee_id IS NOT NULL AND assignee_team_id IS NULL`, []string{closedTicket.ID, openTicket.ID}); n != 0 {
+			t.Fatalf("round %d: %d open tickets have an assignee and no team", round, n)
+		}
+		// A team that is deleted has no ticket. A team that stays has the 409 reason.
+		if delResp.Status == http.StatusNoContent {
+			if n := count(t, f.srv, `SELECT count(*) FROM tickets WHERE assignee_team_id = $1`, tm.ID); n != 0 {
+				t.Fatalf("round %d: %d tickets of a deleted team", round, n)
+			}
+		}
+	}
+}

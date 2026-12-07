@@ -263,7 +263,7 @@ func NewDeleteTeam(d TeamDeps) (*DeleteTeamHandler, error) {
 	return &DeleteTeamHandler{d: d}, nil
 }
 
-// Execute locks the team, locks the tickets of the team, refuses the delete if a ticket of the team is not
+// Execute locks the tickets of the team, locks the team, refuses the delete if a ticket of the team is not
 // closed, clears the assignment of the closed tickets, and deletes the team (D2).
 func (h *DeleteTeamHandler) Execute(ctx context.Context, cmd DeleteTeam) error {
 	refuse := func(code string) {
@@ -273,13 +273,17 @@ func (h *DeleteTeamHandler) Execute(ctx context.Context, cmd DeleteTeam) error {
 		})
 	}
 	err := h.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		team, err := h.d.Teams.GetForUpdate(ctx, cmd.ID)
-		if err != nil {
+		// Lock order: tickets before the team. AssignTicket locks the ticket,
+		// then the team. This command uses the same order, so the two never wait
+		// for each other in a cycle. A reopen of a closed ticket of the team
+		// waits here, and the count below sees the status after the reopen. A
+		// ticket that is assigned to the team after this lock needs the team
+		// lock, so the count after the team lock sees it.
+		if err := h.d.Teams.LockTickets(ctx, cmd.ID); err != nil {
 			return err
 		}
-		// Lock the tickets first. A reopen of a closed ticket then waits, and
-		// the count sees the status after the reopen.
-		if err := h.d.Teams.LockTickets(ctx, cmd.ID); err != nil {
+		team, err := h.d.Teams.GetForUpdate(ctx, cmd.ID)
+		if err != nil {
 			return err
 		}
 		open, err := h.d.Teams.OpenTicketCount(ctx, cmd.ID)
