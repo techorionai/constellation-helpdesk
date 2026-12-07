@@ -2,7 +2,7 @@
 // The runner (run.mjs) starts the containers and makes the users and the data.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { ORIGIN, TICKETS, USERS, fillLogin, login, watch } from './helpers';
+import { EXTRA, ORIGIN, TICKETS, USERS, fillLogin, giveRole, login, watch } from './helpers';
 
 test.setTimeout(90_000);
 
@@ -44,10 +44,11 @@ test.describe('helpdesk web UI', () => {
     expect(problems).toEqual([]);
   });
 
-  // I8
-  test('I8 shows invalid_scope for a user with no helpdesk role and sends no API token', async ({
+  // I8 (I1 of plan 020)
+  test('I8 shows the no role page for a user with no helpdesk role and sends no API token', async ({
     page,
   }) => {
+    const problems = watch(page);
     const apiAuth: (string | undefined)[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.startsWith('/v1/')) {
@@ -55,8 +56,73 @@ test.describe('helpdesk web UI', () => {
       }
     });
     await login(page, USERS.nobody!);
-    await expect(page.getByText(/invalid_scope/)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+    await expect(
+      page.getByText('You have no help desk role. Ask an admin to give you one.'),
+    ).toBeVisible();
+    await expect(page).toHaveURL(`${ORIGIN}/tickets`);
     expect(apiAuth.filter(Boolean)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  // I8a (I2 of plan 020)
+  test('I8a the no role page has no axe violation in both schemes', async ({ page }) => {
+    await login(page, USERS.nobody!);
+    await expect(page.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(results.violations).toEqual([]);
+    }
+  });
+
+  // I8b (I3 of plan 020)
+  test('I8b a page load after the error shows the login page with no error', async ({ page }) => {
+    await login(page, USERS.nobody!);
+    await expect(page.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+    await page.goto(`${ORIGIN}/tickets`);
+    await expect(page.getByText('Log in to continue.')).toBeVisible();
+    await expect(page.getByText(/invalid_scope/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+  });
+
+  // I8c (I4 of plan 020)
+  test('I8c a reload after the error shows no invalid_state', async ({ page }) => {
+    await login(page, USERS.nobody!);
+    await expect(page.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('Log in to continue.')).toBeVisible();
+    await expect(page.getByText(/invalid_state/)).toHaveCount(0);
+    await expect(page.getByText('Login failed')).toHaveCount(0);
+  });
+
+  // I8d (I5 of plan 020)
+  test('I8d Try again opens the ticket list after the admin gives a role', async ({
+    page,
+    browser,
+  }) => {
+    await login(page, USERS.lateRole!);
+    await expect(page.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+    await giveRole(EXTRA.userIds['lateRole']!, 'helpdesk:viewer');
+    const apiAuth: (string | undefined)[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith('/v1/')) {
+        apiAuth.push(request.headers()['authorization']);
+      }
+    });
+    await page.getByRole('button', { name: 'Try again' }).click();
+    for (const ticket of TICKETS) {
+      await expect(page.getByText(ticket.subject)).toBeVisible();
+    }
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+    expect(apiAuth.filter(Boolean).length).toBeGreaterThan(0);
+    // The user nobody has no role and stays with no role.
+    const context = await browser.newContext();
+    const other = await context.newPage();
+    await login(other, USERS.nobody!);
+    await expect(other.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+    await context.close();
   });
 
   // I9

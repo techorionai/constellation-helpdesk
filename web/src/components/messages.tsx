@@ -28,3 +28,6 @@ export function FormMessage({ errors }: { errors: FormErrors | null }) {
     </>
   );
 }
+
+/** The main text of the page for a user with no help desk role. */
+export const NO_ROLE_TEXT = 'You have no help desk role. Ask an admin to give you one.';

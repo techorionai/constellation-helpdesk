@@ -21,6 +21,7 @@ const USERS = [
   { key: 'viewer', email: 'viewer@example.com', name: 'Victor Viewer', role: 'helpdesk:viewer' },
   { key: 'admin', email: 'admin@example.com', name: 'Adam Admin', role: 'helpdesk:admin' },
   { key: 'nobody', email: 'nobody@example.com', name: 'Nora Nobody', role: null },
+  { key: 'lateRole', email: 'late@example.com', name: 'Lena Late', role: null },
 ];
 
 async function api(base, token, method, path, body) {
@@ -183,6 +184,11 @@ try {
             id: stack.clients['admin-svc'].id,
             keyId: stack.clients['admin-svc'].keyId,
             pem: stack.clients['admin-svc'].pem,
+          },
+          identityClient: {
+            id: stack.clients['ui-test'].id,
+            keyId: stack.clients['ui-test'].keyId,
+            pem: stack.clients['ui-test'].pem,
           },
         }),
       },

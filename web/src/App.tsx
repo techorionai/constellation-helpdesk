@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Text } from '@mantine/core';
 import { DatesProvider } from '@mantine/dates';
 import { ModalsProvider } from '@mantine/modals';
@@ -9,6 +9,7 @@ import {
   Outlet,
   RouterProvider,
   createBrowserRouter,
+  useLocation,
   useMatch,
   useNavigate,
   useRouteError,
@@ -40,6 +41,7 @@ import { NO_PERMISSION_TEXT } from './components/messages';
 import { NAV_ITEMS } from './components/navItems';
 import { useFetchProgress } from './lib/progress';
 import { SCOPE } from './lib/scopes';
+import { NoRolePage } from './pages/NoRolePage';
 import { NotFound } from './pages/NotFound';
 import { CustomerListPage } from './pages/CustomerListPage';
 import { CustomerPage } from './pages/CustomerPage';
@@ -115,10 +117,18 @@ export function appRouteTree(config: AppConfig): RouteObject[] {
 }
 
 /** The shell of a logged-in user: the API client, the layout, and the page of the route. */
-export function AuthedApp() {
+export function AuthedApp({ issuer }: { issuer: string }) {
   const auth = useAuth();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const noRole = auth.status === 'error' && auth.error?.code === 'invalid_scope';
+  // The callback address has a used `state`. A reload of it gives `invalid_state` (decision 7).
+  useEffect(() => {
+    if (noRole && pathname === '/auth/callback') navigate('/tickets', { replace: true });
+  }, [noRole, pathname, navigate]);
   const api = useMemo(() => createApi(createAuthFetch(auth)), [auth]);
   useFetchProgress();
+  if (noRole) return <NoRolePage issuer={issuer} description={auth.error?.description} />;
   // The nav shows only the pages that the user can read (D9).
   const navItems: NavItem[] = NAV_ITEMS.filter((item) => auth.hasScope(item.scope));
   return (
@@ -154,7 +164,7 @@ export function AuthShell({ config }: { config: AppConfig }) {
       appName="Helpdesk"
       navigate={(path) => navigate(path, { replace: true })}
     >
-      <AuthedApp />
+      <AuthedApp issuer={config.issuer} />
     </AuthProvider>
   );
 }
