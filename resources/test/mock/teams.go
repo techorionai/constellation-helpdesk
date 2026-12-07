@@ -27,6 +27,7 @@ type Teams struct {
 	AddMemberFunc          func(ctx context.Context, m domain.TeamMember) error
 	RemoveMemberFunc       func(ctx context.Context, teamID, principalID string) error
 	MembersForFunc         func(ctx context.Context, principalID, teamID string) ([]domain.TeamMember, error)
+	LockTicketsFunc        func(ctx context.Context, teamID string) error
 	OpenTicketCountFunc    func(ctx context.Context, teamID string) (int, error)
 	ClearClosedTicketsFunc func(ctx context.Context, teamID string) (int, error)
 	UnavailableMatches     func(err error) bool
@@ -192,6 +193,14 @@ func (m *Teams) MembersFor(ctx context.Context, principalID, teamID string) ([]d
 		return m.MembersForFunc(ctx, principalID, teamID)
 	}
 	return nil, nil
+}
+
+// LockTickets calls LockTicketsFunc.
+func (m *Teams) LockTickets(ctx context.Context, teamID string) error {
+	if m.LockTicketsFunc != nil {
+		return m.LockTicketsFunc(ctx, teamID)
+	}
+	return nil
 }
 
 // OpenTicketCount calls OpenTicketCountFunc.

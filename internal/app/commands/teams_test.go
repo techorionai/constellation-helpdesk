@@ -2,6 +2,7 @@ package commands_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -564,3 +565,29 @@ func TestU8_AssignMeNotUUID(t *testing.T) {
 }
 
 func ticketsErrTeamUnknown() error { return tickets.ErrTeamUnknown }
+
+// R7: a delete locks the tickets of the team before it counts the open tickets,
+// and a lock error stops the delete.
+func TestR7_DeleteTeamLocksTickets(t *testing.T) {
+	f := newTeamFixture(t)
+	f.teams.GetForUpdateFunc = func(context.Context, string) (domain.Team, error) { return existingTeam(), nil }
+	var order []string
+	f.teams.LockTicketsFunc = func(context.Context, string) error { order = append(order, "lock"); return nil }
+	f.teams.OpenTicketCountFunc = func(context.Context, string) (int, error) { order = append(order, "count"); return 0, nil }
+	if err := f.del.Execute(context.Background(), commands.DeleteTeam{ID: teamID, Principal: agent}); err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 2 || order[0] != "lock" || order[1] != "count" {
+		t.Fatalf("order = %v", order)
+	}
+
+	f = newTeamFixture(t)
+	f.teams.GetForUpdateFunc = func(context.Context, string) (domain.Team, error) { return existingTeam(), nil }
+	f.teams.LockTicketsFunc = func(context.Context, string) error { return errors.New("lock failed") }
+	if err := f.del.Execute(context.Background(), commands.DeleteTeam{ID: teamID, Principal: agent}); err == nil {
+		t.Fatal("no error")
+	}
+	if len(f.teams.Deleted()) != 0 {
+		t.Fatal("the team is deleted")
+	}
+}

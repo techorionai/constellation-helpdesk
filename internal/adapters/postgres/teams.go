@@ -244,7 +244,10 @@ func (r *Teams) RemoveMember(ctx context.Context, teamID, principalID string) er
 	return nil
 }
 
-// MembersFor returns the member rows of a principal with a share lock.
+// MembersFor returns the first member row of a principal, in the order
+// added_at, team_id, with a share lock. A non-empty teamID limits the row to
+// that team. It locks one row only. Without LIMIT 1, a call with no team
+// would lock the rows of the principal in all teams.
 func (r *Teams) MembersFor(ctx context.Context, principalID, teamID string) ([]domain.TeamMember, error) {
 	query := `SELECT team_id, principal_id, principal_type, added_at FROM team_members WHERE principal_id = $1`
 	args := []any{principalID}
@@ -252,7 +255,19 @@ func (r *Teams) MembersFor(ctx context.Context, principalID, teamID string) ([]d
 		query += ` AND team_id = $2`
 		args = append(args, teamID)
 	}
-	return r.memberRows(ctx, "read member rows", query+` ORDER BY added_at, team_id FOR SHARE`, args...)
+	return r.memberRows(ctx, "read member rows", query+` ORDER BY added_at, team_id LIMIT 1 FOR SHARE`, args...)
+}
+
+// LockTickets locks the tickets of a team with FOR UPDATE. A concurrent
+// change of one of these tickets waits until the transaction ends.
+func (r *Teams) LockTickets(ctx context.Context, teamID string) error {
+	rows, err := clientpg.Conn(ctx, r.pool).Query(ctx,
+		`SELECT id FROM tickets WHERE assignee_team_id = $1 ORDER BY id FOR UPDATE`, teamID)
+	if err != nil {
+		return wrapTeam("lock tickets of a team", err)
+	}
+	rows.Close()
+	return wrapTeam("lock tickets of a team", rows.Err())
 }
 
 // OpenTicketCount counts the tickets of a team that are not closed.

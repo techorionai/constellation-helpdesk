@@ -58,13 +58,16 @@ type Store interface {
 	// RemoveMember removes a member. It returns ErrMemberNotFound if the principal
 	// is not a member.
 	RemoveMember(ctx context.Context, teamID, principalID string) error
-	// MembersFor returns the member rows of a principal and locks them with
-	// FOR SHARE in the transaction. A non-empty teamID limits the rows to that
-	// team. The order is added_at, team_id.
+	// MembersFor returns the first member row of a principal and locks it with
+	// FOR SHARE in the transaction. A non-empty teamID limits the row to that
+	// team. The order is added_at, team_id. It returns at most one row.
 	MembersFor(ctx context.Context, principalID, teamID string) ([]domain.TeamMember, error)
 	// TeamForShare reads a team row with FOR SHARE. It returns ErrNotFound if the
 	// team does not exist.
 	TeamForShare(ctx context.Context, id string) (domain.Team, error)
+	// LockTickets locks the tickets of the team with FOR UPDATE in the
+	// transaction.
+	LockTickets(ctx context.Context, teamID string) error
 	// OpenTicketCount returns the number of tickets of the team with a status
 	// other than closed.
 	OpenTicketCount(ctx context.Context, teamID string) (int, error)

@@ -157,7 +157,7 @@ func (h *CreateTeamHandler) Execute(ctx context.Context, cmd CreateTeam) (domain
 	}
 	now := timestamp(h.d.Now)
 	t := domain.Team{
-		ID: id, Name: trimName(cmd.Input.Name), Description: cmd.Input.Description, CreatedAt: now, UpdatedAt: now,
+		ID: id, Name: strings.TrimSpace(cmd.Input.Name), Description: cmd.Input.Description, CreatedAt: now, UpdatedAt: now,
 	}
 	err = h.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := h.d.Teams.Insert(ctx, t); err != nil {
@@ -263,7 +263,7 @@ func NewDeleteTeam(d TeamDeps) (*DeleteTeamHandler, error) {
 	return &DeleteTeamHandler{d: d}, nil
 }
 
-// Execute locks the team, refuses the delete if a ticket of the team is not
+// Execute locks the team, locks the tickets of the team, refuses the delete if a ticket of the team is not
 // closed, clears the assignment of the closed tickets, and deletes the team (D2).
 func (h *DeleteTeamHandler) Execute(ctx context.Context, cmd DeleteTeam) error {
 	refuse := func(code string) {
@@ -275,6 +275,11 @@ func (h *DeleteTeamHandler) Execute(ctx context.Context, cmd DeleteTeam) error {
 	err := h.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		team, err := h.d.Teams.GetForUpdate(ctx, cmd.ID)
 		if err != nil {
+			return err
+		}
+		// Lock the tickets first. A reopen of a closed ticket then waits, and
+		// the count sees the status after the reopen.
+		if err := h.d.Teams.LockTickets(ctx, cmd.ID); err != nil {
 			return err
 		}
 		open, err := h.d.Teams.OpenTicketCount(ctx, cmd.ID)
@@ -451,6 +456,3 @@ func (h *RemoveTeamMemberHandler) Execute(ctx context.Context, cmd RemoveTeamMem
 	}
 	return nil
 }
-
-// trimName returns the name of a team after the trim.
-func trimName(v string) string { return strings.TrimSpace(v) }
