@@ -18,6 +18,7 @@ import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { formatDuration } from '../lib/format';
 import { notifySuccess } from '../lib/notify';
 import { SCOPE } from '../lib/scopes';
+import { usePageTitle } from '../lib/pageTitle';
 
 const FIELDS = ['firstResponseMinutes', 'resolutionMinutes'];
 
@@ -38,6 +39,7 @@ type RegisterRow = (priority: string, isDirty: () => boolean) => () => void;
 
 /** The page of the SLA policies at /settings/sla. */
 export function SlaPoliciesPage() {
+  usePageTitle('SLA policies');
   const query = useSlaPolicies();
   // A router has one blocker, so the page has one guard for the forms of all rows.
   const rows = useRef(new Map<string, () => boolean>());

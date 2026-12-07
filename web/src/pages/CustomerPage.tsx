@@ -39,6 +39,7 @@ import { customerUpdateSchema, type CustomerUpdateValues } from '../forms/schema
 import { useRecordValues } from '../forms/useRecordValues';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
+import { usePageTitle } from '../lib/pageTitle';
 import { notifySuccess } from '../lib/notify';
 import { SCOPE } from '../lib/scopes';
 import { statusColor } from '../lib/status';
@@ -57,6 +58,8 @@ export function CustomerPage() {
 
 function CustomerView({ customerId }: { customerId: string }) {
   const customer = useCustomer(customerId);
+  // The title has no customer name (D3). `NotFound` sets its own title (D15).
+  usePageTitle(customer.isError && isNotFound(customer.error) ? null : 'Customer');
 
   if (customer.isPending) return <LoadingState text="Loading the customer" />;
   if (customer.isError) {

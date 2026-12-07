@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { renderApp } from './test/render';
@@ -36,6 +36,28 @@ describe('Root', () => {
   });
 });
 
+describe('Root titles', () => {
+  // 45-U7
+  it('45-U7 sets the title for the loading state, the error page, and a retry', async () => {
+    let resolve: (c: { issuer: string; clientId: string }) => void = () => {};
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    document.title = 'Tickets - Helpdesk';
+    renderApp(<Root load={load} />);
+    expect(document.title).toBe('Helpdesk');
+    await screen.findByRole('heading', { name: 'The app cannot start' });
+    expect(document.title).toBe('The app cannot start - Helpdesk');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(document.title).toBe('Helpdesk'));
+    // 45-U11: the app shows after the load, and the title stays "Helpdesk".
+    resolve({ issuer: 'https://id.example.com', clientId: 'helpdesk-ui' });
+    expect(await screen.findByText('The app')).toBeInTheDocument();
+    expect(document.title).toBe('Helpdesk');
+  });
+});
+
 describe('Root at /support', () => {
   // R9
   it('R9 shows the public form at /support/ with a trailing slash', async () => {
@@ -45,6 +67,8 @@ describe('Root at /support', () => {
       const load = vi.fn().mockRejectedValue(new Error('down'));
       renderApp(<Root load={load} />);
       expect(await screen.findByRole('heading', { name: 'Contact support' })).toBeInTheDocument();
+      // 45-U7
+      expect(document.title).toBe('Contact support - Helpdesk');
       expect(load).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

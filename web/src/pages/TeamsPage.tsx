@@ -23,6 +23,7 @@ import { TeamFormModal } from '../components/TeamFormModal';
 import { RelativeTime } from '../components/Time';
 import { useListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
+import { usePageTitle } from '../lib/pageTitle';
 
 const SORT_TEXT = 'Teams in alphabetical order.';
 /** The Spotlight action "New team" opens the page with this query value. */
@@ -32,6 +33,7 @@ type Modal = { kind: 'new' } | { kind: 'rename'; team: Team } | { kind: 'delete'
 
 /** The teams page at /teams. The page size and the page are in the URL. */
 export function TeamsPage() {
+  usePageTitle('Teams');
   const list = useListParams();
   const { paging } = list;
   const canWrite = useAuth().hasScope(SCOPE.teamWrite);

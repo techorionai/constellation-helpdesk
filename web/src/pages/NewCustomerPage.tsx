@@ -8,11 +8,13 @@ import { applyProblem, type FormErrors } from '../api/problemToForm';
 import { FormMessage } from '../components/messages';
 import { newCustomerSchema, type NewCustomerValues } from '../forms/schemas';
 import { notifySuccess } from '../lib/notify';
+import { usePageTitle } from '../lib/pageTitle';
 
 const FIELDS = ['name', 'email', 'phone'];
 
 /** The new customer form. */
 export function NewCustomerPage() {
+  usePageTitle('New customer');
   const navigate = useNavigate();
   const create = useCreateCustomer();
   const [general, setGeneral] = useState<FormErrors | null>(null);

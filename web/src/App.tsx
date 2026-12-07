@@ -39,6 +39,7 @@ import { SCOPES, type AppConfig } from './config';
 import { AppSpotlight } from './components/AppSpotlight';
 import { NO_PERMISSION_TEXT } from './components/messages';
 import { NAV_ITEMS } from './components/navItems';
+import { APP_NAME, usePageTitle } from './lib/pageTitle';
 import { useFetchProgress } from './lib/progress';
 import { SCOPE } from './lib/scopes';
 import { NoRolePage } from './pages/NoRolePage';
@@ -67,12 +68,21 @@ function AppNavLink({ item }: { item: NavItem }) {
 }
 
 /**
+ * The text for a user with no scope. The page does not mount, so the fallback sets the title of
+ * the page (D5).
+ */
+function PermissionDenied({ title }: { title: string }) {
+  usePageTitle(title);
+  return <Text role="alert">{NO_PERMISSION_TEXT}</Text>;
+}
+
+/**
  * A page that needs a login. A page with a `scope` shows the permission text, with no API call,
  * when the user does not have the scope (D9).
  */
-function authed(path: string, page: ReactNode, scope?: string): RouteObject {
+function authed(path: string, page: ReactNode, scope?: string, title?: string): RouteObject {
   const gated = scope ? (
-    <ScopeGate scope={scope} fallback={<Text role="alert">{NO_PERMISSION_TEXT}</Text>}>
+    <ScopeGate scope={scope} fallback={<PermissionDenied title={title ?? 'Page not found'} />}>
       {page}
     </ScopeGate>
   ) : (
@@ -85,14 +95,14 @@ function authed(path: string, page: ReactNode, scope?: string): RouteObject {
 export const APP_ROUTES: RouteObject[] = [
   { path: '/auth/callback', element: <AuthCallback /> },
   { path: '/', element: <Navigate to="/tickets" replace /> },
-  authed('/tickets', <TicketListPage />, SCOPE.ticketRead),
-  authed('/tickets/new', <NewTicketPage />, SCOPE.ticketWrite),
-  authed('/tickets/:ticketId', <TicketPage />, SCOPE.ticketRead),
-  authed('/customers', <CustomerListPage />, SCOPE.customerRead),
-  authed('/customers/new', <NewCustomerPage />, SCOPE.customerWrite),
-  authed('/customers/:customerId', <CustomerPage />, SCOPE.customerRead),
-  authed('/teams', <TeamsPage />, SCOPE.ticketRead),
-  authed('/settings/sla', <SlaPoliciesPage />, SCOPE.ticketRead),
+  authed('/tickets', <TicketListPage />, SCOPE.ticketRead, 'Tickets'),
+  authed('/tickets/new', <NewTicketPage />, SCOPE.ticketWrite, 'New ticket'),
+  authed('/tickets/:ticketId', <TicketPage />, SCOPE.ticketRead, 'Ticket'),
+  authed('/customers', <CustomerListPage />, SCOPE.customerRead, 'Customers'),
+  authed('/customers/new', <NewCustomerPage />, SCOPE.customerWrite, 'New customer'),
+  authed('/customers/:customerId', <CustomerPage />, SCOPE.customerRead, 'Customer'),
+  authed('/teams', <TeamsPage />, SCOPE.ticketRead, 'Teams'),
+  authed('/settings/sla', <SlaPoliciesPage />, SCOPE.ticketRead, 'SLA policies'),
   authed('*', <NotFound />),
 ];
 
@@ -137,7 +147,7 @@ export function AuthedApp({ issuer }: { issuer: string }) {
     <ApiProvider api={api}>
       <AppSpotlight />
       <AppLayout
-        appName="Helpdesk"
+        appName={APP_NAME}
         appIcon={<IconHeadset size={ICON_MD} stroke={ICON_STROKE_SM} aria-hidden="true" />}
         withSpotlight
         navItems={navItems}
@@ -163,7 +173,7 @@ export function AuthShell({ config }: { config: AppConfig }) {
       issuer={config.issuer}
       clientId={config.clientId}
       scopes={SCOPES}
-      appName="Helpdesk"
+      appName={APP_NAME}
       navigate={(path) => navigate(path, { replace: true })}
     >
       <AuthedApp issuer={config.issuer} />

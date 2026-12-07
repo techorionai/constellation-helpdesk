@@ -39,6 +39,7 @@ import { NEWEST_FIRST, useListParams, type ListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
 import { statusColor } from '../lib/status';
 import classes from './TicketListPage.module.css';
+import { usePageTitle } from '../lib/pageTitle';
 
 type Status = components['schemas']['TicketStatus'];
 type Priority = components['schemas']['TicketPriority'];
@@ -102,6 +103,7 @@ const hasFilter = (filters: Filters) => Object.values(filters).some((v) => v !==
 
 /** The ticket list. The filters, the page size, and the page are in the URL (D1 to D4). */
 export function TicketListPage() {
+  usePageTitle('Tickets');
   const list = useListParams();
   const { paging } = list;
   const filters = readFilters(list.params);

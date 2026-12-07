@@ -35,6 +35,7 @@ import { ticketUpdateSchema, type TicketUpdateValues } from '../forms/schemas';
 import { useRecordValues } from '../forms/useRecordValues';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
+import { usePageTitle } from '../lib/pageTitle';
 import { notifySuccess } from '../lib/notify';
 import { SCOPE } from '../lib/scopes';
 import { statusColor } from '../lib/status';
@@ -63,6 +64,9 @@ function TicketView({ ticketId }: { ticketId: string }) {
   // The customer data and the link to the customer page need the customer read scope (13.2).
   const canCustomers = useAuth().hasScope(SCOPE.customerRead);
   const customer = useCustomer(customerId, { enabled: customerId !== '' && canCustomers });
+  // The title has the number and not the subject (D3). `NotFound` sets its own title (D15).
+  const notFound = ticket.isError && isNotFound(ticket.error);
+  usePageTitle(notFound ? null : ticket.data ? `Ticket ${ticket.data.number}` : 'Ticket');
 
   if (ticket.isPending) return <LoadingState text="Loading the ticket" />;
   if (ticket.isError) {
