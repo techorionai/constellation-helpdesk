@@ -31,7 +31,7 @@ The admin gives a role with the `assign-role` command of identity. The admin add
 
 ## Tickets
 
-The page "Tickets" shows the tickets, with the newest first. Use the filters "Status", "Priority", and "SLA breached" to find tickets. Use "Next page" to see older tickets.
+The page "Tickets" shows the tickets, with the newest first. Use the filters "Status", "Priority", "Assignee", "Team", and "SLA breached" to find tickets. The filter "Assignee" has "Assigned to me" and "Unassigned". The list shows the assignee of each ticket. For a person other than you, it shows the type and the first 8 characters of the ID, for example "User 0190f0e0". The UI does not show names of other people yet. Use "Next page" to see older tickets.
 
 A ticket has a subject, a description, a priority (`urgent`, `high`, `normal`, or `low`), and a status (`open`, `pending`, `resolved`, or `closed`). The channel of a ticket shows how it started, for example `API`, `Email`, or `Web form`.
 
@@ -39,6 +39,8 @@ A ticket has a subject, a description, a priority (`urgent`, `high`, `normal`, o
 - **Create a ticket.** Select "New ticket". Find the customer by exact email, or select one from the list. Write a subject and select a priority. This needs the permission `helpdesk:ticket:write`.
 - **Change a ticket.** Change the subject, the description, the priority, or the status on the ticket page, and save. This needs `helpdesk:ticket:write`.
 - **Close a ticket.** Set the status to `closed` and confirm. A closed ticket takes no new reply.
+- **Assign a ticket.** The section "Assignment" on the ticket page has the fields "Team" and "Assignee". Choose a team first. "Assignee" then shows the members of that team. Select "Save assignment". Only a member of a team can own a ticket. If you are a member of the team, select "Assign to me". This needs `helpdesk:ticket:write`. A closed ticket cannot be assigned.
+- **Unassign a ticket.** Select "Unassign". The ticket keeps its team and loses its assignee. The notification has an "Undo" button.
 - **Reply.** Write the text under the conversation and select "Send reply". This needs `helpdesk:ticket:reply`. The service sends the reply to the customer by email.
 
 Each reply shows its delivery state: `pending`, `accepted`, `sent`, or `failed`. A `failed` reply shows the reason, for example that the customer address is on the suppression list. A ticket of the web form or of an email shows the badge "Sender not verified" when the service has no proof of the sender address. Do not trust the sender of such a message.
@@ -56,6 +58,18 @@ The page "Customers" shows the customers. Find a customer by exact email with th
 
 Press Ctrl K to open the search. Enter the UUID of a ticket, or the exact email of a customer. The search shows the record. It does not search the text of tickets.
 
+## Teams
+
+The page "Teams" shows the teams. Select the name of a team to see its members. A change of an assignment does not change the field "Changed" of a ticket. The section "Assignment" shows the time of the assignment.
+
+- **Create a team.** Select "New team", write the name and the description, and save. This needs `helpdesk:team:write`.
+- **Rename a team.** Open the menu of the row and select "Rename". You can change the description, but you cannot remove it.
+- **Delete a team.** Open the menu of the row and select "Delete team". A team that open tickets use cannot be deleted. Assign the tickets to another team first.
+- **Add a member.** Select the name of the team and then "Add member". Choose "User" or "Agent" and write the ID of the user or of the agent. The admin finds the ID of a user in identity. To add yourself, select "Add me".
+- **Remove a member.** Select `Remove` in the row of the member. The notification has an "Undo" button. The open tickets of the removed member keep the member as the assignee until someone changes them.
+
+A person has one type in all teams. If an ID is a member of another team with a different type, the UI shows an error.
+
 ## SLA policies
 
 The page "SLA policies" shows the targets for each priority, in minutes. An admin can change a target and save. An empty target means no timer. A change applies to new tickets and to later priority changes. Other roles see the table and cannot change it.
@@ -68,7 +82,6 @@ An agent that uses the MCP server does the same tasks as a user, with the same r
 
 The help desk does not have these features:
 
-- An assignee of a ticket, and teams. A later release adds them.
 - A free-text search of tickets and customers.
 - A download of an attachment. The UI shows the file name and the size only.
 - A merge of tickets.

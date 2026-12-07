@@ -4,7 +4,7 @@ For the tasks of each role, see the [user guide](user-guide.md).
 
 The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.4.2` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
-The UI has a page for each operation of the current API. For tickets and for customers, it has a list, a detail page, and a form for a new record. It also has the SLA policy page. It also has one public page, the request form at `/support`.
+The UI has a page for each operation of the current API. For tickets and for customers, it has a list, a detail page, and a form for a new record. It also has the teams page and the SLA policy page. It also has one public page, the request form at `/support`.
 
 ## Pages
 
@@ -12,12 +12,13 @@ Each page in this table needs a login. The public page `/support` is in its own 
 
 | Route | Page | Operations | MCP tool of each operation |
 | ----- | ---- | ---------- | -------------------------- |
-| `/tickets` | Ticket list with filters, the SLA column, and the filter "SLA breached" | `Tickets_list` | `ToolListTickets` |
+| `/tickets` | Ticket list with filters, the assignee column, the SLA column, and the filters "Assignee", "Team", and "SLA breached" | `Tickets_list`, `Teams_list` | `ToolListTickets`, `ToolListTeams` |
 | `/tickets/new` | New ticket form | `Tickets_create`, `Customers_list`, `Customers_lookup` | `ToolCreateTicket`, `ToolListCustomers`, `ToolLookupCustomer` |
-| `/tickets/:ticketId` | Ticket page with the SLA panel, the change form, the conversation with the author of each reply, and the reply form | `Tickets_get`, `Tickets_update`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
+| `/tickets/:ticketId` | Ticket page with the SLA panel, the change form, the assignment section, the conversation with the author of each reply, and the reply form | `Tickets_get`, `Tickets_update`, `Tickets_assign`, `Teams_list`, `Teams_get`, `TeamMembers_list`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolAssignTicket`, `ToolListTeams`, `ToolGetTeam`, `ToolListTeamMembers`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
 | `/customers` | Customer list and lookup by email | `Customers_list`, `Customers_lookup` | `ToolListCustomers`, `ToolLookupCustomer` |
 | `/customers/new` | New customer form | `Customers_create` | `ToolCreateCustomer` |
 | `/customers/:customerId` | Customer page with the change form and the tickets of the customer | `Customers_get`, `Customers_update`, `Tickets_list` with `customerId` | `ToolGetCustomer`, `ToolUpdateCustomer`, `ToolListTickets` |
+| `/teams` | Teams page with the team drawer and its members | `Teams_list`, `Teams_get`, `Teams_create`, `Teams_update`, `Teams_delete`, `TeamMembers_list`, `TeamMembers_add`, `TeamMembers_remove` | `ToolListTeams`, `ToolGetTeam`, `ToolCreateTeam`, `ToolUpdateTeam`, `ToolDeleteTeam`, `ToolListTeamMembers`, `ToolAddTeamMember`, `ToolRemoveTeamMember` |
 | `/settings/sla` | SLA policy page | `SlaPolicies_list`, `SlaPolicies_update` | `ToolListSlaPolicies`, `ToolUpdateSlaPolicy` |
 
 The ticket page and the customer page are at the paths of the link templates. See `docs/mcp.md`.
@@ -39,7 +40,7 @@ The API lists have a cursor (`pageToken`) with no total count, no sort parameter
 - The pager has the buttons "First page" and "Next page", the text "Page N", and the select "Rows per page". Without `pageToken`, the pager shows page 1 and ignores `page`. When `page` is not an integer of 2 or more, the pager shows no page number. While the next page loads, the list shows the old rows and "Next page" is disabled.
 - A change of a filter or of the page size clears `pageToken` and `page`.
 - The API gives 400 `invalid_page_token` for an old bookmark or a changed URL. The list then shows "This page link is not valid." and a "First page" button. The button removes `pageToken` and `page` and keeps the filters.
-- Ticket list columns: the number and the subject (one link to the ticket page), status (a badge with `statusColor`), priority, SLA, channel, and created. The created column shows a relative time with the absolute time in a tooltip. The filters "Status", "Priority", and "SLA breached" are above the table. Below the `sm` breakpoint, they are in a drawer that the "Filters" button opens. "Clear filters" removes all filters.
+- Ticket list columns: the number and the subject (one link to the ticket page), status (a badge with `statusColor`), priority, assignee, SLA, channel, and created. The assignee column shows the kit `ActorBadge`, or the dimmed text "Unassigned". The channel column is hidden below the `md` breakpoint. The created column shows a relative time with the absolute time in a tooltip. The filters "Status", "Priority", "Assignee", "Team", and "SLA breached" are above the table. The filter "Assignee" has the values "Assigned to me" (`assigneeId=me`) and "Unassigned" (`assigneeId=none`). The URL never has a user ID. The filter "Team" has the first 200 teams (`teamId`). Below the `sm` breakpoint, they are in a drawer that the "Filters" button opens. "Clear filters" removes all filters.
 - Customer list columns: name (a link), email, phone, and created. Phone and created are hidden below the `sm` breakpoint.
 - The customer page shows the first 25 tickets of the customer in a Mantine `Table`, and the link "View all tickets" to `/tickets?customerId=<id>`.
 - `statusColor` of `src/lib/status.ts` gives the badge color of a ticket status: `open` `constellation`, `pending` `orange`, `resolved` `green`, `closed` `gray`, and `gray` for an unknown value.
@@ -158,6 +159,8 @@ Only a ticket with an `sla` value shows SLA data. A ticket from before `v0.9.0` 
 
 - After a priority change, the panel and the badge show the `sla` of the `Tickets_update` response. A target that goes away shows "No target". A new target shows its due time. A target that breaches at once shows "Breached".
 - A reply of the kind `agent_reply` shows its author with the kit `ActorBadge`. With `actId`, the badge shows the agent `actId`, the word "for", and the user `authorId`. Without `actId`, the badge has the type `authorType` and the ID `authorId`. A reply with no `authorType` comes from before that field, and only users made replies then, so the type is `user`. The API gives no names. When an ID is the `sub` of the current user, the badge shows the name of that user. Else it shows the type and the first 8 characters of the ID, for example "User 0190f0e0", with the full ID in a tooltip. An unknown type shows "Unknown actor". A customer message keeps the label "Customer".
+- The ticket page has the section "Assignment". It shows the assignee with `ActorBadge` and the time of the assignment. A user with `helpdesk:ticket:write` has the fields "Team" and "Assignee", and the buttons "Save assignment", "Assign to me", and "Unassign". The options of "Assignee" are the members of the chosen team, so "Assignee" is off until a team is chosen. A change of "Team" clears "Assignee". "Assign to me" shows only when the `sub` of the user is a UUID and the user is a member of the chosen team. It sends `assigneeId` `me` at once. "Unassign" keeps the team, has no confirmation, and shows a notification with an "Undo" button. A closed ticket shows the controls off with a tooltip. A user without the write scope sees text. "Changed" on the ticket page does not show an assignment change, because `Tickets_assign` does not change `updatedAt`. The section shows the time of the assignment.
+- The page `/teams` lists the teams with the columns name, description, members, and updated. A name opens a drawer with the members (`ActorBadge` and the time of the add). A user with `helpdesk:team:write` has the button "New team", the row menu with "Rename" and "Delete team", and in the drawer "Add member", "Add me", and `Remove`. "Rename" sends only the fields that changed, and the description cannot be cleared. "Add member" has the type "User" or "Agent" and the ID, because no identity search exists. "Add me" shows only when the `sub` is a UUID. `Remove` has no confirmation and shows an "Undo" notification. The Spotlight action "New team" opens `/teams?new=true`.
 - The page `/settings/sla` lists the 4 policies. Each priority has 2 inputs in minutes and a "Save" button. An empty input means no target. The form accepts 1 to 525600 and shows each value also in hours and days. "Save" is off while the row has no change. The row shows the values of the response after a save. A user without `helpdesk:sla_policy:write` sees the policies in a read-only table. The navigation has the link "SLA policies".
 
 ### Write actions and scopes
@@ -172,7 +175,13 @@ The UI hides each action when the user does not have its scope (guideline sectio
 | "New customer" (customer list, Spotlight), page `/customers/new` | `create_customer` | `helpdesk:customer:write` | Hidden. The page shows the permission text. |
 | Save customer | `update_customer` | `helpdesk:customer:write` | The customer values show in a read-only list |
 | Save SLA policy | `update_sla_policy` | `helpdesk:sla_policy:write` | The policies show in a read-only table |
-| Ticket list, filters, pager, SLA policy page | `list_tickets`, `list_sla_policies` | `helpdesk:ticket:read` | The nav items "Tickets" and "SLA policies" are not shown. The page shows the permission text. |
+| "Save assignment", "Assign to me", "Unassign" | `assign_ticket` | `helpdesk:ticket:write` | The assignment shows as text |
+| "New team" (teams page, Spotlight) | `create_team` | `helpdesk:team:write` | Hidden |
+| "Rename" | `update_team` | `helpdesk:team:write` | Hidden |
+| "Delete team" | `delete_team` | `helpdesk:team:write` | Hidden |
+| "Add member", "Add me" | `add_team_member` | `helpdesk:team:write` | Hidden |
+| `Remove` | `remove_team_member` | `helpdesk:team:write` | Hidden |
+| Ticket list, filters, pager, teams page and drawer, SLA policy page | `list_tickets`, `list_teams`, `get_team`, `list_team_members`, `list_sla_policies` | `helpdesk:ticket:read` | The nav items "Tickets", "Teams", and "SLA policies" are not shown. The page shows the permission text. |
 | Customer list, pager | `list_customers` | `helpdesk:customer:read` | The nav item "Customers" is not shown. The page shows the permission text. |
 | Spotlight search | `get_ticket`, `get_customer`, `lookup_customer` | `helpdesk:ticket:read`, `helpdesk:customer:read` | The search skips the operation |
 
@@ -216,6 +225,9 @@ The query client has these defaults: `staleTime` 30 seconds, `refetchOnWindowFoc
 | -------- | ------------------- |
 | `Tickets_create` | Invalidate `ticketKeys.lists()`. |
 | `Tickets_update` | `setQueryData(ticketKeys.detail(id), response)`. Invalidate `ticketKeys.lists()`. |
+| `Tickets_assign` | `setQueryData(ticketKeys.detail(id), response)`. Invalidate `ticketKeys.lists()`. There is no optimistic update. |
+| `Teams_create`, `Teams_update`, `Teams_delete` | Invalidate `teamKeys.all`. |
+| `TeamMembers_add`, `TeamMembers_remove` | Invalidate `teamKeys.members(id)`, `teamKeys.detail(id)`, and `teamKeys.lists()`. |
 | `TicketMessages_reply` | Invalidate `messageKeys.list(ticketId)` and `ticketKeys.detail(ticketId)`. |
 | `Customers_create` | Invalidate `customerKeys.lists()`. |
 | `Customers_update` | `setQueryData(customerKeys.detail(id), response)`. Invalidate `customerKeys.lists()`. |
@@ -228,11 +240,11 @@ The ticket list and the customer list use `placeholderData: keepPreviousData`, s
 
 The change forms of the ticket, the customer, and each SLA policy stay mounted for one record ID. New data of the record can come after a save or after a refetch on window focus. Then the new values become the initial values of the form (`src/forms/useRecordValues.ts`). A field that the user did not change shows the new value. A field that the user changed keeps the value of the user. Thus a refetch does not remove a change that is not saved, and a save sends only the fields that the user changed. After a successful save, the form calls `form.resetDirty()`.
 
-When the user goes to another page with a changed form, the page asks a question with `modals.openConfirmModal` (`src/forms/useUnsavedChangesGuard.tsx`, guideline 7.4). The title is "Unsaved changes". The buttons are "Leave page" and "Stay on page". A router has one blocker, so the SLA policies page has one guard for the forms of all rows. The guard does not stop a full page load.
+When the user goes to another page with a changed form, the page asks a question with `modals.openConfirmModal` (`src/forms/useUnsavedChangesGuard.tsx`, guideline 7.4). The title is "Unsaved changes". The buttons are "Leave page" and "Stay on page". A router has one blocker, so the SLA policies page has one guard for the forms of all rows. The ticket page has one guard for the ticket form and the assignment form. The guard does not stop a full page load.
 
 ## Notifications
 
-Each successful change shows a green notification for 4 seconds. The notification has no personal data. An error stays in the form and shows no notification.
+Each successful change shows a green notification for 4 seconds. A change that the user can undo shows the notification for 8 seconds, with an "Undo" button. The notification has no personal data. An error stays in the form and shows no notification. An action that has no form, for example "Assign to me", "Unassign", "Add me", `Remove`, and "Undo", shows a red notification for an error.
 
 | Action | Title | Message |
 | ------ | ----- | ------- |
@@ -242,6 +254,13 @@ Each successful change shows a green notification for 4 seconds. The notificatio
 | New customer | "Customer created" | "The customer is created." |
 | Change of a customer | "Customer saved" | "The customer is saved." |
 | Change of an SLA policy | "SLA policy saved" | "The <priority> policy is saved." |
+| Assign a ticket | "Ticket assigned" | "The ticket is assigned." |
+| Unassign a ticket (with "Undo") | "Ticket unassigned" | "The ticket has no assignee now." |
+| New team | "Team created" | "The team is created." |
+| Change of a team | "Team saved" | "The changes to the team are saved." |
+| Delete a team | "Team deleted" | "The team is deleted." |
+| Add a member | "Member added" | "The member is added to the team." |
+| Remove a member (with "Undo") | "Member removed" | "The principal is not a member of the team now." |
 
 ## Dates
 
@@ -262,10 +281,10 @@ Each time that a page shows is in a `<time>` element with the `dateTime` attribu
 | ---- | ------- |
 | `web/` | The npm project of the SPA. It has its own `package.json` and `package-lock.json`. |
 | `web/src/` | The source code of the app. |
-| `web/src/api/` | The API client, the query client, and one file for each resource with its key factory and its query and mutation hooks: `tickets.ts`, `customers.ts`, `messages.ts`, and `slaPolicies.ts`. |
+| `web/src/api/` | The API client, the query client, and one file for each resource with its key factory and its query and mutation hooks: `tickets.ts`, `customers.ts`, `messages.ts`, `slaPolicies.ts`, and `teams.ts`. |
 | `web/src/forms/` | `schemas.ts` with one Zod schema for each form, and the reply form. |
-| `web/src/lib/` | The helpers. `zod.ts` (the Zod config), `dayjs.ts` (the dayjs plugins), `format.ts` (the format helpers), `ids.ts` (the checks of IDs and addresses), and `notify.ts` (the success notification). `scopes.ts` (the scope constants), `status.ts` (`statusColor`), `paging.ts` (the URL state of a list), and `progress.ts` (`useFetchProgress`). |
-| `web/src/components/` | The shared parts of the pages, for example `ListPager.tsx`, `AppSpotlight.tsx`, `navItems.tsx`, and `MessageItem.tsx`. |
+| `web/src/lib/` | The helpers. `zod.ts` (the Zod config), `dayjs.ts` (the dayjs plugins), `format.ts` (the format helpers), `ids.ts` (the checks of IDs and addresses), and `notify.tsx` (the success notification, the notification with "Undo", and the red notification). `scopes.ts` (the scope constants), `status.ts` (`statusColor`), `paging.ts` (the URL state of a list), and `progress.ts` (`useFetchProgress`). |
+| `web/src/components/` | The shared parts of the pages, for example `ListPager.tsx`, `AppSpotlight.tsx`, `navItems.tsx`, `MessageItem.tsx`, `AssignmentSection.tsx`, `TeamDrawer.tsx`, `TeamFormModal.tsx`, `AddMemberModal.tsx`, and `DeleteTeamModal.tsx`. |
 | `web/src/api/schema.d.ts` | The API types. `openapi-typescript` generates this file from `api/openapi/Constellation.Helpdesk.openapi.yaml`. It is in git. |
 | `web/embed.go`, `web/embed_none.go` | The embed of `web/dist` with the build tag `webui`, and the empty source without the tag. |
 | `internal/handlers/web/` | The handler that serves the UI. |
@@ -345,7 +364,7 @@ The match of a redirect URI is exact. The value of `HELPDESK_PUBLIC_BASE_URL` gi
 
 The user goes to the hosted login of identity with a full-page redirect, and comes back to `/auth/callback`. The kit keeps the tokens in the memory of the tab. See `docs/login.md` of `constellation-ui-kit`.
 
-The UI requests the 6 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, and `helpdesk:sla_policy:write`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. Only an `admin` gets the key `helpdesk:sla_policy:write`. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`. The UI then shows the page "No help desk role" in place of the app shell, so the page has no navigation. The page has one `main` landmark and the h1 "No help desk role". It shows the text "You have no help desk role. Ask an admin to give you one." and the details from identity. It has the button "Try again", which starts a new login with the return path `/tickets`. It has the text that tells the user to read the section "Sign in" of the user guide. It has one link, "See your account" (the identity page `/login/done`), which opens in the same tab. The page has no external link. The content has horizontal padding and is centered, so it fits at 375 px. When the page shows on `/auth/callback`, the UI replaces the address with `/tickets`. A reload then starts a silent login and shows the kit login page, not the error `invalid_state`. Other login errors keep the kit error page.
+The UI requests the 7 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, `helpdesk:sla_policy:write`, and `helpdesk:team:write`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. Only an `admin` gets the keys `helpdesk:sla_policy:write` and `helpdesk:team:write`. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`. The UI then shows the page "No help desk role" in place of the app shell, so the page has no navigation. The page has one `main` landmark and the h1 "No help desk role". It shows the text "You have no help desk role. Ask an admin to give you one." and the details from identity. It has the button "Try again", which starts a new login with the return path `/tickets`. It has the text that tells the user to read the section "Sign in" of the user guide. It has one link, "See your account" (the identity page `/login/done`), which opens in the same tab. The page has no external link. The content has horizontal padding and is centered, so it fits at 375 px. When the page shows on `/auth/callback`, the UI replaces the address with `/tickets`. A reload then starts a silent login and shows the kit login page, not the error `invalid_state`. Other login errors keep the kit error page.
 
 The UI reads the granted scopes from the `scope` field of the token response through the kit (`useAuth().scopes`). It does not read the claims of the access token. The UI hides the actions that the user does not have the scope for. See "Write actions and scopes". The API still checks the scopes on each request, and it is the only security check. A 403 shows "Your role does not permit this action."
 
