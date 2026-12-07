@@ -11,11 +11,13 @@ import { newTicketSchema, type NewTicketValues } from '../forms/schemas';
 import { isUuid } from '../lib/ids';
 import { notifySuccess } from '../lib/notify';
 import { PRIORITIES } from './TicketListPage';
+import { usePageTitle } from '../lib/pageTitle';
 
 const FIELDS = ['subject', 'description', 'priority', 'customerId'];
 
 /** The new ticket form. */
 export function NewTicketPage() {
+  usePageTitle('New ticket');
   const [params] = useSearchParams();
   const fromLink = params.get('customerId');
   const navigate = useNavigate();

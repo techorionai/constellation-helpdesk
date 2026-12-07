@@ -21,6 +21,7 @@ import { RelativeTime } from '../components/Time';
 import { lookupSchema, type LookupValues } from '../forms/schemas';
 import { NEWEST_FIRST, useListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
+import { usePageTitle } from '../lib/pageTitle';
 
 /** Phone and created show from the `sm` breakpoint (D4). */
 const fromSm = (theme: MantineTheme) => `(min-width: ${theme.breakpoints.sm})`;
@@ -52,6 +53,7 @@ const COLUMNS: DataTableColumn<Customer>[] = [
 
 /** The customer list and the lookup by exact email. The page size and the page are in the URL. */
 export function CustomerListPage() {
+  usePageTitle('Customers');
   const list = useListParams();
   const { paging } = list;
   const navigate = useNavigate();

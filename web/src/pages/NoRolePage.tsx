@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Anchor, Box, Button, Center, Stack, Text, Title } from '@mantine/core';
 import { useAuth } from '@techorionai/constellation-ui-kit';
 import { NO_ROLE_TEXT } from '../components/messages';
+import { usePageTitle } from '../lib/pageTitle';
 
 const TITLE = 'No help desk role';
 
@@ -18,8 +19,8 @@ export function NoRolePage({
 }) {
   const { login } = useAuth();
   const heading = useRef<HTMLHeadingElement>(null);
+  usePageTitle(TITLE);
   useEffect(() => {
-    document.title = `${TITLE} - Helpdesk`;
     heading.current?.focus();
   }, []);
   return (

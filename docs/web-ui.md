@@ -2,7 +2,7 @@
 
 For the tasks of each role, see the [user guide](user-guide.md).
 
-The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.4.2` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
+The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.5.0` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
 The UI has a page for each operation of the current API. For tickets and for customers, it has a list, a detail page, and a form for a new record. It also has the teams page and the SLA policy page. It also has one public page, the request form at `/support`.
 
@@ -22,6 +22,29 @@ Each page in this table needs a login. The public page `/support` is in its own 
 | `/settings/sla` | SLA policy page | `SlaPolicies_list`, `SlaPolicies_update` | `ToolListSlaPolicies`, `ToolUpdateSlaPolicy` |
 
 The ticket page and the customer page are at the paths of the link templates. See `docs/mcp.md`.
+
+### Page titles
+
+Each page and each page state sets the document title to "<page> - Helpdesk" (WCAG 2.4.2, guideline 5.2). The hook `usePageTitle` in `src/lib/pageTitle.ts` sets it. The page name is the text of the `h1`, with two exceptions that keep personal data out of the browser history and the tab list.
+
+| Route or state | Document title |
+| -------------- | -------------- |
+| `/tickets` | "Tickets - Helpdesk" |
+| `/tickets/new` | "New ticket - Helpdesk" |
+| `/tickets/:ticketId` | "Ticket <number> - Helpdesk". It has the number and not the subject. While the page loads, or after a load error: "Ticket - Helpdesk". |
+| `/customers` | "Customers - Helpdesk" |
+| `/customers/new` | "New customer - Helpdesk" |
+| `/customers/:customerId` | "Customer - Helpdesk". It has no customer name. |
+| `/teams` | "Teams - Helpdesk" |
+| `/settings/sla` | "SLA policies - Helpdesk" |
+| Unknown path, or a record that does not exist | "Page not found - Helpdesk". `NotFound` sets it. |
+| A page without its read or write scope | The title of the page. The fallback `PermissionDenied` sets it, because the page does not mount. |
+| `/support` | "Contact support - Helpdesk" |
+| No help desk role | "No help desk role - Helpdesk" |
+| Config loading | "Helpdesk" |
+| Config error page | "The app cannot start - Helpdesk" |
+
+`useDocumentTitle` does not restore the old title, so each state sets its own title. Only one component sets the title of a state. A view that renders `NotFound` calls `usePageTitle(null)`, which does not change the title. The login page and the callback page of the kit, and the render error page of the kit `ErrorBoundary`, set no title. They keep the title of the state before them.
 
 - A route parameter that is not a UUID shows the "Page not found" page and sends no request. The UI also ignores a `customerId` query value that is not a UUID.
 - The ticket list and the customer list use `DataTable` of `mantine-datatable` `9.8.5` with `dataTableDefaults` of the kit. See "Lists".
@@ -198,7 +221,7 @@ A page without its read scope shows "You do not have permission to see this page
 5. `RouterProvider` with a data router of `createBrowserRouter`.
 6. `AuthProvider` of the kit, with `navigate={(path) => navigate(path, { replace: true })}`.
 7. `ApiProvider` with the API client of the login.
-8. `AppSpotlight`, then `AppLayout` of the kit with `appIcon`, `withSpotlight`, the nav items of the scopes of the user, and `userMenu={<UserMenu />}`. The header has the app icon, the app name, the "Search" button, `ColorSchemeToggle`, and the user menu. Each nav item has a Tabler icon with `ICON_SM` and `ICON_STROKE_SM`.
+8. `AppSpotlight`, then `AppLayout` of the kit with `appIcon`, `withSpotlight`, the nav items of the scopes of the user, and `userMenu={<UserMenu />}`. The header has the app icon, the app name, the "Search" button, `ColorSchemeToggle`, and the user menu. `AppLayout` gives the skip link "Skip to main content" (guideline 5.1). It is the first stop of the Tab key. A click or Enter on it moves the focus to `main` and does not change the URL or the router location. The app has no own skip link. `NoRolePage` and `SupportFormPage` have no header and no navigation, so they have no skip link. Each nav item has a Tabler icon with `ICON_SM` and `ICON_STROKE_SM`.
 9. `ErrorBoundary` and the `Outlet` with the page of the route.
 
 The root route of the router is a layout route. Its element has the items 6 to 9 and calls `useFetchProgress`, and the pages are its child routes. The error element of the root route gives a render error to the `ErrorBoundary` outside the router. The router is a data router, because the `useBlocker` hook of the unsaved changes guard works only in a data router.
@@ -244,7 +267,7 @@ When the user goes to another page with a changed form, the page asks a question
 
 ## Notifications
 
-Each successful change shows a green notification for 4 seconds. A change that the user can undo shows the notification for 8 seconds, with an "Undo" button. The notification has no personal data. An error stays in the form and shows no notification. An action that has no form, for example "Assign to me", "Unassign", "Add me", `Remove`, and "Undo", shows a red notification for an error.
+Each successful change shows a green notification for 4 seconds. A change that the user can undo shows the notification for 8 seconds, with an "Undo" button. The notification has no personal data. The kit theme gives each notification the close button name "Close notification" and a description color with enough contrast. `src/lib/notify.tsx` does not set `closeButtonProps` or a color, so the default stays. A new `closeButtonProps` value must keep the `aria-label`. An error stays in the form and shows no notification. An action that has no form, for example "Assign to me", "Unassign", "Add me", `Remove`, and "Undo", shows a red notification for an error.
 
 | Action | Title | Message |
 | ------ | ----- | ------- |
@@ -364,7 +387,7 @@ The match of a redirect URI is exact. The value of `HELPDESK_PUBLIC_BASE_URL` gi
 
 The user goes to the hosted login of identity with a full-page redirect, and comes back to `/auth/callback`. The kit keeps the tokens in the memory of the tab. See `docs/login.md` of `constellation-ui-kit`.
 
-The UI requests the 7 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, `helpdesk:sla_policy:write`, and `helpdesk:team:write`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. Only an `admin` gets the keys `helpdesk:sla_policy:write` and `helpdesk:team:write`. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`. The UI then shows the page "No help desk role" in place of the app shell, so the page has no navigation. The page has one `main` landmark and the h1 "No help desk role". It shows the text "You have no help desk role. Ask an admin to give you one." and the details from identity. It has the button "Try again", which starts a new login with the return path `/tickets`. It has the text that tells the user to read the section "Sign in" of the user guide. It has one link, "See your account" (the identity page `/login/done`), which opens in the same tab. The page has no external link. The content has horizontal padding and is centered, so it fits at 375 px. When the page shows on `/auth/callback`, the UI replaces the address with `/tickets`. A reload then starts a silent login and shows the kit login page, not the error `invalid_state`. Other login errors keep the kit error page.
+The UI requests the 7 permission keys: `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:customer:read`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, `helpdesk:sla_policy:write`, and `helpdesk:team:write`. Identity gives the intersection with the permissions of the user. A `support_agent` gets the reply key. Only an `admin` gets the keys `helpdesk:sla_policy:write` and `helpdesk:team:write`. A `viewer` gets the 2 read permissions and does not get the reply key. A user with no helpdesk role gets `invalid_scope`. The UI then shows the page "No help desk role" in place of the app shell, so the page has no navigation. The page has one `main` landmark and the h1 "No help desk role". It shows the text "You have no help desk role. Ask an admin to give you one." and the details from identity. It has the button "Try again", which starts a new login with the return path `/tickets`. It has the text that tells the user to read the section "Sign in" of the user guide. The document title is "No help desk role - Helpdesk". It has one link, "See your account" (the identity page `/login/done`), which opens in the same tab. The page has no external link. The content has horizontal padding and is centered, so it fits at 375 px. When the page shows on `/auth/callback`, the UI replaces the address with `/tickets`. A reload then starts a silent login and shows the kit login page, not the error `invalid_state`. Other login errors keep the kit error page.
 
 The UI reads the granted scopes from the `scope` field of the token response through the kit (`useAuth().scopes`). It does not read the claims of the access token. The UI hides the actions that the user does not have the scope for. See "Write actions and scopes". The API still checks the scopes on each request, and it is the only security check. A 403 shows "Your role does not permit this action."
 

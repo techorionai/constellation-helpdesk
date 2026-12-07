@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Button, Center, Stack, Text, Title } from '@mantine/core';
+import { useDocumentTitle } from '@mantine/hooks';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ConstellationProvider, LoadingState } from '@techorionai/constellation-ui-kit';
 import { App } from './App';
 import { ApiProvider } from './api/ApiContext';
 import { createApi } from './api/client';
 import { createQueryClient } from './api/queryClient';
+import { APP_NAME, usePageTitle } from './lib/pageTitle';
 import { SupportFormPage } from './pages/SupportFormPage';
 import { loadConfig, type AppConfig } from './config';
 
@@ -66,9 +68,10 @@ function ConfigRoot({ load }: { load: () => Promise<AppConfig> }) {
   return (
     <ConstellationProvider>
       {state.kind === 'loading' ? (
-        <LoadingState text="Loading" />
+        <LoadingTitle />
       ) : (
         <Center py="xl">
+          <ErrorTitle />
           <Stack align="center" gap="xs">
             <Title order={1}>The app cannot start</Title>
             <Text c="dimmed">The app could not load its config.</Text>
@@ -78,4 +81,16 @@ function ConfigRoot({ load }: { load: () => Promise<AppConfig> }) {
       )}
     </ConstellationProvider>
   );
+}
+
+/** The loading state keeps the app title, because the kit login page sets no title (D13). */
+function LoadingTitle() {
+  useDocumentTitle(APP_NAME);
+  return <LoadingState text="Loading" />;
+}
+
+/** The error page of the config load (D4). */
+function ErrorTitle(): null {
+  usePageTitle('The app cannot start');
+  return null;
 }

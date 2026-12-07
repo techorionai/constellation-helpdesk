@@ -24,6 +24,7 @@ import { webFormSchema, type WebFormValues } from '../forms/schemas';
 import { runSolver } from '../workers/runSolver';
 import type { SolverInput } from '../workers/solve';
 import classes from './SupportFormPage.module.css';
+import { usePageTitle } from '../lib/pageTitle';
 
 /** Finds the `number` of a challenge. The default runs in a Web Worker. */
 export type Solver = (input: SolverInput, signal?: AbortSignal) => Promise<number>;
@@ -73,6 +74,7 @@ function keepsChallenge(status: number, code: string | undefined): boolean {
  * opens and solves it in a Web Worker while the visitor types.
  */
 export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
+  usePageTitle('Contact support');
   const api = useHelpdeskApi();
   // The two requests use `useMutation`. The page does not show a notification (D12).
   const challenge = useMutation({ mutationFn: () => fetchChallenge(api) });
