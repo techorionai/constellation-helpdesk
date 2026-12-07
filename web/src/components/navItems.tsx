@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { IconAddressBook, IconClock, IconTicket } from '@tabler/icons-react';
+import { IconAddressBook, IconClock, IconTicket, IconUsersGroup } from '@tabler/icons-react';
 import { ICON_SM, ICON_STROKE_SM } from '@techorionai/constellation-ui-kit';
 import { SCOPE } from '../lib/scopes';
 
@@ -28,6 +28,13 @@ export const NAV_ITEMS: AppNavItem[] = [
     scope: SCOPE.customerRead,
     description: 'Go to the customer list.',
     icon: <IconAddressBook size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />,
+  },
+  {
+    label: 'Teams',
+    path: '/teams',
+    scope: SCOPE.ticketRead,
+    description: 'Go to the teams.',
+    icon: <IconUsersGroup size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />,
   },
   {
     label: 'SLA policies',

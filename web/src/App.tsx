@@ -47,6 +47,7 @@ import { CustomerListPage } from './pages/CustomerListPage';
 import { CustomerPage } from './pages/CustomerPage';
 import { NewCustomerPage } from './pages/NewCustomerPage';
 import { SlaPoliciesPage } from './pages/SlaPoliciesPage';
+import { TeamsPage } from './pages/TeamsPage';
 import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketListPage } from './pages/TicketListPage';
 import { TicketPage } from './pages/TicketPage';
@@ -90,6 +91,7 @@ export const APP_ROUTES: RouteObject[] = [
   authed('/customers', <CustomerListPage />, SCOPE.customerRead),
   authed('/customers/new', <NewCustomerPage />, SCOPE.customerWrite),
   authed('/customers/:customerId', <CustomerPage />, SCOPE.customerRead),
+  authed('/teams', <TeamsPage />, SCOPE.ticketRead),
   authed('/settings/sla', <SlaPoliciesPage />, SCOPE.ticketRead),
   authed('*', <NotFound />),
 ];

@@ -11,6 +11,7 @@ import { customerLookupQuery, customerQuery } from '../api/customers';
 import { ticketQuery } from '../api/tickets';
 import { isPlainEmail, isUuid } from '../lib/ids';
 import { SCOPE } from '../lib/scopes';
+import { NEW_TEAM_PARAM } from '../pages/TeamsPage';
 import { NAV_ITEMS } from './navItems';
 
 export const SEARCH_HELP_TEXT = 'Type a ticket ID or a customer email address.';
@@ -69,6 +70,17 @@ export function AppSpotlight() {
             description: 'Make a ticket for a customer.',
             icon: icon(IconPlus),
             path: '/tickets/new',
+          },
+        ]
+      : []),
+    ...(auth.hasScope(SCOPE.teamWrite)
+      ? [
+          {
+            id: 'new-team',
+            label: 'New team',
+            description: 'Create a team.',
+            icon: icon(IconPlus),
+            path: `/teams?${NEW_TEAM_PARAM}=true`,
           },
         ]
       : []),
