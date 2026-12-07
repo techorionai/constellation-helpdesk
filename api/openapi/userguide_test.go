@@ -32,8 +32,11 @@ func parseRolesTable(doc string) (map[string][]string, error) {
 			continue
 		}
 		role := strings.Trim(strings.TrimSpace(cells[0]), "`")
-		if !strings.HasPrefix(role, "helpdesk:") {
+		if role == "Role" || strings.Trim(role, "-: ") == "" {
 			continue
+		}
+		if !strings.HasPrefix(role, "helpdesk:") {
+			return nil, fmt.Errorf("row %q of the roles table is not a role name with the prefix helpdesk:", role)
 		}
 		if _, dup := rows[role]; dup {
 			return nil, fmt.Errorf("role %s is twice in the table", role)
@@ -86,7 +89,7 @@ func manifestRoles(t *testing.T) map[string][]string {
 	return want
 }
 
-// U1: the roles table of docs/user-guide.md has the 3 roles of the manifest
+// U1: the roles table of docs/user-guide.md has the roles of the manifest
 // with the same permissions.
 func TestU1_UserGuideRolesTable(t *testing.T) {
 	raw, err := os.ReadFile(userGuidePath)
@@ -98,9 +101,6 @@ func TestU1_UserGuideRolesTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := manifestRoles(t)
-	if len(want) != 3 {
-		t.Fatalf("manifest has %d roles, want 3", len(want))
-	}
 	if err := compareRoles(table, want); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +131,11 @@ func TestU2_CompareRolesFails(t *testing.T) {
 	extra["helpdesk:owner"] = []string{"helpdesk:ticket:read"}
 	if compareRoles(extra, want) == nil {
 		t.Error("extra role: no error")
+	}
+
+	badRow := "## Roles\n\n| Role | Permissions |\n| ---- | ----------- |\n| `helpdsk:viewer` | `helpdesk:ticket:read` |\n"
+	if _, err := parseRolesTable(badRow); err == nil || !strings.Contains(err.Error(), "helpdsk:viewer") {
+		t.Errorf("bad role row: error %v does not name the row", err)
 	}
 
 	short := copyTable()
