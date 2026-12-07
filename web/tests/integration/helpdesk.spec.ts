@@ -98,7 +98,10 @@ test.describe('helpdesk web UI', () => {
   });
 
   // I8d (I5 of plan 020)
-  test('I8d Try again opens the ticket list after the admin gives a role', async ({ page }) => {
+  test('I8d Try again opens the ticket list after the admin gives a role', async ({
+    page,
+    browser,
+  }) => {
     await login(page, USERS.lateRole!);
     await expect(page.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
     await giveRole(EXTRA.userIds['lateRole']!, 'helpdesk:viewer');
@@ -114,6 +117,12 @@ test.describe('helpdesk web UI', () => {
     }
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
     expect(apiAuth.filter(Boolean).length).toBeGreaterThan(0);
+    // The user nobody has no role and stays with no role.
+    const context = await browser.newContext();
+    const other = await context.newPage();
+    await login(other, USERS.nobody!);
+    await expect(other.getByRole('heading', { level: 1, name: 'No help desk role' })).toBeVisible();
+    await context.close();
   });
 
   // I9

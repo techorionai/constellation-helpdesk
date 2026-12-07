@@ -130,7 +130,7 @@ function renderAuthed(path: string, scopes: readonly string[] = ADMIN_SCOPES) {
   });
   const shell = (
     <TestAuthProvider scopes={scopes}>
-      <AuthedApp />
+      <AuthedApp issuer="http://localhost:8080" />
     </TestAuthProvider>
   );
   const result = renderApp(null, {

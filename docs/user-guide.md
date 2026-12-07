@@ -12,12 +12,10 @@ A user with no help desk role cannot use the help desk. After the login, the pag
 
 - The text "You have no help desk role. Ask an admin to give you one."
 - The button "Try again". After the admin gives you a role, select it. You do not need to sign out.
-- The link "Read the user guide". It opens this section in a new tab.
-- The link "See your account". It opens the account page of identity in a new tab. The page shows the name of the logged-in user. You can sign out there to use a different account.
+- The text that tells you to read the section "Sign in" of this user guide.
+- The link "See your account". It opens the account page of identity in the same tab. The page shows the name of the logged-in user. You can sign out there to use a different account.
 
-Ask your admin for a role.
-
-If your admin changes your role, sign out and sign in again. A token that was issued before the change does not have the permissions of the new role.
+If your admin changes your role, select "Try again". You do not need to sign out. The new login gets a new token with the permissions of the new role.
 
 ## Roles
 

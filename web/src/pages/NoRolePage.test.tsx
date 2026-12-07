@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NO_ROLE_TEXT } from '../components/messages';
-import { USER_GUIDE_SIGN_IN_URL } from '../lib/docs';
 import { axeCheck, renderApp } from '../test/render';
 
 const kit = vi.hoisted(() => ({ login: vi.fn() }));
@@ -32,15 +31,15 @@ describe('NoRolePage', () => {
   });
 
   // U2
-  it('U2 has the user guide link and the account link', () => {
+  it('U2 has the account link in the same tab and no external link', () => {
     renderPage();
-    const guide = screen.getByRole('link', { name: 'Read the user guide' });
     const account = screen.getByRole('link', { name: 'See your account' });
-    expect(guide).toHaveAttribute('href', USER_GUIDE_SIGN_IN_URL);
     expect(account).toHaveAttribute('href', 'http://localhost:8080/login/done');
-    for (const link of [guide, account]) {
-      expect(link).toHaveAttribute('target', '_blank');
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(account).not.toHaveAttribute('target');
+    expect(account).not.toHaveAttribute('rel');
+    expect(screen.getByText(/section "Sign in" of the user guide/)).toBeVisible();
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.getAttribute('href')).not.toMatch(/^https?:\/\/(?!localhost)/);
     }
   });
 

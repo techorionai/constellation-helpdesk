@@ -117,7 +117,7 @@ export function appRouteTree(config: AppConfig): RouteObject[] {
 }
 
 /** The shell of a logged-in user: the API client, the layout, and the page of the route. */
-export function AuthedApp({ issuer = '' }: { issuer?: string }) {
+export function AuthedApp({ issuer }: { issuer: string }) {
   const auth = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
