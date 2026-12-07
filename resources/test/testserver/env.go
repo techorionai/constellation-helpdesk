@@ -531,6 +531,15 @@ func (e *Env) NewValkeyACLUser(t testing.TB) (string, string) {
 // schema. Check the column names again when the image version changes.
 func (e *Env) APIToken(t testing.TB, userRoles ...string) (value, id string) {
 	t.Helper()
+	value, id, _ = e.APITokenUser(t, userRoles...)
+	return value, id
+}
+
+// APITokenUser is like APIToken. It also returns the ID of the user of the token.
+// The user ID is the sub of the token, so it is the principal ID of a call with the
+// token.
+func (e *Env) APITokenUser(t testing.TB, userRoles ...string) (value, id, userID string) {
+	t.Helper()
 	ctx := context.Background()
 	base, err := e.PG.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
@@ -612,5 +621,5 @@ func (e *Env) APIToken(t testing.TB, userRoles ...string) (value, id string) {
 		tokenID, hex.EncodeToString(sum[:]), userID, strings.Join(scope, " "), now, now.Add(24*time.Hour)); err != nil {
 		t.Fatalf("testserver: insert the token: %v", err)
 	}
-	return value, tokenID
+	return value, tokenID, userID
 }

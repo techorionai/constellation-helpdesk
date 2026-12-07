@@ -34,11 +34,78 @@ func Ticket(t domain.Ticket) (gen.Ticket, error) {
 	if err != nil {
 		return gen.Ticket{}, fmt.Errorf("the customer ID of a ticket is not a UUID: %w", err)
 	}
+	assignment, err := ticketAssignment(t.Assignment)
+	if err != nil {
+		return gen.Ticket{}, err
+	}
 	return gen.Ticket{
 		Id: id, Number: t.Number, Subject: t.Subject, Description: t.Description,
 		Status: gen.TicketStatus(t.Status), Priority: gen.TicketPriority(t.Priority), Channel: gen.TicketChannel(t.Channel),
 		CustomerId: customerID, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Sla: ticketSla(t.Sla.View()),
+		Assignment: assignment,
 	}, nil
+}
+
+// ticketAssignment maps the assignment of a ticket. It returns nil if the ticket
+// has no team and no assignee. It returns an error if an ID is not a UUID.
+func ticketAssignment(a *domain.Assignment) (*gen.TicketAssignment, error) {
+	if a == nil || a.Empty() {
+		return nil, nil
+	}
+	out := &gen.TicketAssignment{AssignedAt: a.AssignedAt}
+	if a.TeamID != "" {
+		id, err := uuid.Parse(a.TeamID)
+		if err != nil {
+			return nil, fmt.Errorf("the team ID of an assignment is not a UUID: %w", err)
+		}
+		out.TeamId = &id
+	}
+	if a.AssigneeID != "" {
+		id, err := uuid.Parse(a.AssigneeID)
+		if err != nil {
+			return nil, fmt.Errorf("the assignee ID of an assignment is not a UUID: %w", err)
+		}
+		out.AssigneeId = &id
+		typ := gen.TeamPrincipalType(a.AssigneeType)
+		out.AssigneeType = &typ
+	}
+	return out, nil
+}
+
+// Team maps a team to the type of the contract. It returns an error if the ID is
+// not a UUID.
+func Team(t domain.Team) (gen.Team, error) {
+	id, err := uuid.Parse(t.ID)
+	if err != nil {
+		return gen.Team{}, fmt.Errorf("the ID of a team is not a UUID: %w", err)
+	}
+	return gen.Team{
+		Id: id, Name: t.Name, Description: t.Description, MemberCount: int32(t.MemberCount), //nolint:gosec // The limit is 200.
+		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+	}, nil
+}
+
+// TeamMember maps a team member to the type of the contract. It returns an error
+// if the principal ID is not a UUID.
+func TeamMember(m domain.TeamMember) (gen.TeamMember, error) {
+	id, err := uuid.Parse(m.PrincipalID)
+	if err != nil {
+		return gen.TeamMember{}, fmt.Errorf("the principal ID of a team member is not a UUID: %w", err)
+	}
+	return gen.TeamMember{PrincipalId: id, PrincipalType: gen.TeamPrincipalType(m.PrincipalType), AddedAt: m.AddedAt}, nil
+}
+
+// TeamMemberList maps the members of a team to the list of the contract.
+func TeamMemberList(items []domain.TeamMember) (gen.TeamMemberList, error) {
+	out := gen.TeamMemberList{Items: make([]gen.TeamMember, 0, len(items))}
+	for _, m := range items {
+		item, err := TeamMember(m)
+		if err != nil {
+			return gen.TeamMemberList{}, err
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out, nil
 }
 
 // ticketSla maps the SLA view of a ticket. It returns nil if the ticket has no

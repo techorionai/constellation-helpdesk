@@ -47,6 +47,16 @@ func TestU5_ScopeTable(t *testing.T) {
 		"POST /v1/tickets/{ticketId}/replies": "helpdesk:ticket:reply",
 		"GET /v1/sla-policies":                "helpdesk:ticket:read",
 		"PUT /v1/sla-policies/{priority}":     "helpdesk:sla_policy:write",
+		// U13: the routes of the teams, of the members, and of the assignment.
+		"PUT /v1/tickets/{ticketId}/assignment":           "helpdesk:ticket:write",
+		"GET /v1/teams":                                   "helpdesk:ticket:read",
+		"POST /v1/teams":                                  "helpdesk:team:write",
+		"GET /v1/teams/{teamId}":                          "helpdesk:ticket:read",
+		"PATCH /v1/teams/{teamId}":                        "helpdesk:team:write",
+		"DELETE /v1/teams/{teamId}":                       "helpdesk:team:write",
+		"GET /v1/teams/{teamId}/members":                  "helpdesk:ticket:read",
+		"PUT /v1/teams/{teamId}/members/{principalId}":    "helpdesk:team:write",
+		"DELETE /v1/teams/{teamId}/members/{principalId}": "helpdesk:team:write",
 	}
 	if len(table) != len(want) {
 		t.Fatalf("the table has %d routes, want %d: %v", len(table), len(want), table)

@@ -50,6 +50,8 @@ var writeScopes = map[string]bool{
 	"helpdesk:ticket:reply":   true,
 	// The SLA policy scope is a write scope of the policy routes.
 	"helpdesk:sla_policy:write": true,
+	// The team scope is a write scope of the team and member routes.
+	"helpdesk:team:write": true,
 }
 
 // RouteClass tells if a route changes data.
@@ -97,6 +99,16 @@ var auditRoutes = map[string]auditRoute{
 	"POST /v1/tickets/{ticketId}/replies": {action: commands.ActionTicketReply, targetType: commands.TargetTicket, idParam: "ticketId"},
 	"PUT /v1/sla-policies/{priority}": {
 		action: commands.ActionSlaPolicyUpdate, targetType: commands.TargetSlaPolicy, idParam: "priority", priorityID: true,
+	},
+	"PUT /v1/tickets/{ticketId}/assignment": {action: commands.ActionTicketAssign, targetType: commands.TargetTicket, idParam: "ticketId"},
+	"POST /v1/teams":                        {action: commands.ActionTeamCreate},
+	"PATCH /v1/teams/{teamId}":              {action: commands.ActionTeamUpdate, targetType: commands.TargetTeam, idParam: "teamId"},
+	"DELETE /v1/teams/{teamId}":             {action: commands.ActionTeamDelete, targetType: commands.TargetTeam, idParam: "teamId"},
+	"PUT /v1/teams/{teamId}/members/{principalId}": {
+		action: commands.ActionTeamAddMember, targetType: commands.TargetTeam, idParam: "teamId",
+	},
+	"DELETE /v1/teams/{teamId}/members/{principalId}": {
+		action: commands.ActionTeamRemoveMember, targetType: commands.TargetTeam, idParam: "teamId",
 	},
 }
 
@@ -147,6 +159,15 @@ type Deps struct {
 	ListTickets        executor.ExecutorWithReturn[queries.ListTickets, queries.ListTicketsResult]
 	ListTicketMessages executor.ExecutorWithReturn[queries.ListTicketMessages, queries.ListTicketMessagesResult]
 	ReplyToTicket      executor.ExecutorWithReturn[commands.ReplyToTicket, domain.TicketMessage]
+	AssignTicket       executor.ExecutorWithReturn[commands.AssignTicket, domain.Ticket]
+	ListTeams          executor.ExecutorWithReturn[queries.ListTeams, queries.ListTeamsResult]
+	GetTeam            executor.ExecutorWithReturn[queries.GetTeam, domain.Team]
+	CreateTeam         executor.ExecutorWithReturn[commands.CreateTeam, domain.Team]
+	UpdateTeam         executor.ExecutorWithReturn[commands.UpdateTeam, domain.Team]
+	DeleteTeam         executor.Executor[commands.DeleteTeam]
+	ListTeamMembers    executor.ExecutorWithReturn[queries.ListTeamMembers, []domain.TeamMember]
+	AddTeamMember      executor.ExecutorWithReturn[commands.AddTeamMember, domain.TeamMember]
+	RemoveTeamMember   executor.Executor[commands.RemoveTeamMember]
 	// Verifier checks the bearer token of each /v1 request. Scopes gives the
 	// scopes of each /v1 operation. Without them, each /v1 request fails with
 	// a 500 Problem, because the service fails closed.
@@ -307,7 +328,7 @@ func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error)
 		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The "+paramErr.ParamName+" is not valid.")
 		return
 	}
-	if r.Pattern == "GET /v1/tickets" && errors.As(err, &paramErr) && (paramErr.ParamName == "customerId" || paramErr.ParamName == "slaBreached") {
+	if r.Pattern == "GET /v1/tickets" && errors.As(err, &paramErr) && (paramErr.ParamName == "customerId" || paramErr.ParamName == "slaBreached" || paramErr.ParamName == "teamId") {
 		s.writeProblem(w, r, http.StatusBadRequest, queries.CodeInvalidParameter, "Invalid request", "The "+paramErr.ParamName+" is not valid.")
 		return
 	}

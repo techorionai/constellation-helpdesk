@@ -22,6 +22,9 @@ const foreignKeyViolation = "23503"
 // customerKey is the name of the foreign key from a ticket to its customer.
 const customerKey = "tickets_customer_id_fkey"
 
+// assigneeTeamKey is the name of the foreign key from a ticket to its team.
+const assigneeTeamKey = "tickets_assignee_team_id_fkey"
+
 // Tickets is the PostgreSQL repository of the tickets.
 type Tickets struct {
 	pool *pgxpool.Pool
@@ -44,6 +47,13 @@ func wrapTicket(op string, err error) error {
 	return fmt.Errorf("%s: %w: %w", op, tickets.ErrUnavailable, err)
 }
 
+// teamUnknown tells whether err is a violation of the foreign key from the
+// assignment of the ticket to the team.
+func teamUnknown(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation && pgErr.ConstraintName == assigneeTeamKey
+}
+
 // customerUnknown tells whether err is a violation of the foreign key from the
 // ticket to the customer.
 func customerUnknown(err error) bool {
@@ -56,15 +66,17 @@ func (r *Tickets) Unavailable(err error) bool { return unavailable(err) }
 
 const ticketColumns = `id, number, subject, description, status, priority, channel, customer_id, created_at, updated_at,
 	sla_tracked, first_response_due_at, first_responded_at, first_response_breached_at, resolution_due_at, resolved_at,
-	resolution_breached_at, sla_paused_at, sla_paused_seconds`
+	resolution_breached_at, sla_paused_at, sla_paused_seconds, assignee_team_id, assignee_id, assignee_type, assigned_at`
 
 func scanTicket(row pgx.Row) (domain.Ticket, error) {
 	var t domain.Ticket
 	var status, priority, channel string
+	var teamID, assigneeID, assigneeType *string
+	var assignedAt *time.Time
 	s := &t.Sla
 	if err := row.Scan(&t.ID, &t.Number, &t.Subject, &t.Description, &status, &priority, &channel, &t.CustomerID, &t.CreatedAt, &t.UpdatedAt,
 		&s.Tracked, &s.FirstResponseDueAt, &s.FirstRespondedAt, &s.FirstResponseBreachedAt, &s.ResolutionDueAt, &s.ResolvedAt,
-		&s.ResolutionBreachedAt, &s.PausedAt, &s.PausedSeconds); err != nil {
+		&s.ResolutionBreachedAt, &s.PausedAt, &s.PausedSeconds, &teamID, &assigneeID, &assigneeType, &assignedAt); err != nil {
 		return domain.Ticket{}, err
 	}
 	t.Status, t.Priority = domain.TicketStatus(status), domain.TicketPriority(priority)
@@ -73,6 +85,19 @@ func scanTicket(row pgx.Row) (domain.Ticket, error) {
 	s.FirstResponseDueAt, s.FirstRespondedAt, s.FirstResponseBreachedAt = utcPtr(s.FirstResponseDueAt), utcPtr(s.FirstRespondedAt), utcPtr(s.FirstResponseBreachedAt)
 	s.ResolutionDueAt, s.ResolvedAt, s.ResolutionBreachedAt = utcPtr(s.ResolutionDueAt), utcPtr(s.ResolvedAt), utcPtr(s.ResolutionBreachedAt)
 	s.PausedAt = utcPtr(s.PausedAt)
+	if assignedAt != nil {
+		a := domain.Assignment{AssignedAt: assignedAt.UTC()}
+		if teamID != nil {
+			a.TeamID = *teamID
+		}
+		if assigneeID != nil {
+			a.AssigneeID = *assigneeID
+		}
+		if assigneeType != nil {
+			a.AssigneeType = domain.TeamPrincipalType(*assigneeType)
+		}
+		t.Assignment = &a
+	}
 	return t, nil
 }
 
@@ -130,6 +155,32 @@ func (r *Tickets) UpdateSla(ctx context.Context, t domain.Ticket) error {
 	return wrapTicket("update ticket SLA", err)
 }
 
+// UpdateAssignment writes the assignment of a ticket. It does not change
+// updated_at. A foreign key violation on the team gives tickets.ErrTeamUnknown.
+func (r *Tickets) UpdateAssignment(ctx context.Context, id string, a *domain.Assignment) error {
+	var teamID, assigneeID, assigneeType *string
+	var assignedAt *time.Time
+	if a != nil {
+		if a.TeamID != "" {
+			teamID = &a.TeamID
+		}
+		if a.AssigneeID != "" {
+			assigneeID = &a.AssigneeID
+			t := string(a.AssigneeType)
+			assigneeType = &t
+		}
+		at := a.AssignedAt
+		assignedAt = &at
+	}
+	_, err := clientpg.Conn(ctx, r.pool).Exec(ctx, `
+		UPDATE tickets SET assignee_team_id = $2, assignee_id = $3, assignee_type = $4, assigned_at = $5
+		WHERE id = $1`, id, teamID, assigneeID, assigneeType, assignedAt)
+	if teamUnknown(err) {
+		return tickets.ErrTeamUnknown
+	}
+	return wrapTicket("update ticket assignment", err)
+}
+
 // Get returns a ticket.
 func (r *Tickets) Get(ctx context.Context, id string) (domain.Ticket, error) {
 	t, err := scanTicket(clientpg.Conn(ctx, r.pool).QueryRow(ctx,
@@ -163,6 +214,15 @@ func (r *Tickets) List(ctx context.Context, f tickets.Filter, after *tickets.Cur
 		} else {
 			conds = append(conds, "(first_response_breached_at IS NULL AND resolution_breached_at IS NULL)")
 		}
+	}
+	if f.TeamID != "" {
+		add("assignee_team_id = $%d", f.TeamID)
+	}
+	if f.AssigneeID != "" {
+		add("assignee_id = $%d", f.AssigneeID)
+	}
+	if f.Unassigned {
+		conds = append(conds, "assignee_id IS NULL")
 	}
 	if after != nil {
 		args = append(args, after.CreatedAt.UTC().Truncate(time.Microsecond), after.ID)

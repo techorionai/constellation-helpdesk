@@ -6,7 +6,8 @@
     { "key": "helpdesk:ticket:reply", "description": "Send replies to the customer of a ticket." },
     { "key": "helpdesk:customer:read", "description": "List and read customers." },
     { "key": "helpdesk:customer:write", "description": "Create and change customers." },
-    { "key": "helpdesk:sla_policy:write", "description": "Change the SLA policies." }
+    { "key": "helpdesk:sla_policy:write", "description": "Change the SLA policies." },
+    { "key": "helpdesk:team:write", "description": "Create, change, and delete teams, and change their members." }
   ],
   "defaultRoles": [
     {
@@ -19,7 +20,8 @@
         "helpdesk:ticket:reply",
         "helpdesk:customer:read",
         "helpdesk:customer:write",
-        "helpdesk:sla_policy:write"
+        "helpdesk:sla_policy:write",
+        "helpdesk:team:write"
       ]
     },
     {

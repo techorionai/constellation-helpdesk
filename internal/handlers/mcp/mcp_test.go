@@ -208,6 +208,14 @@ func TestU2_ToolSchemas(t *testing.T) {
 			}
 
 			// The output schema is the schema of the success response.
+			if _, noContent := raw["responses"].(map[string]any)["204"]; noContent {
+				// U15: a 204 response has the closed empty object as output schema.
+				if op.Output == nil || op.Output.Type != "object" || len(op.Output.Properties) != 0 ||
+					op.Output.AdditionalProperties == nil || op.Output.AdditionalProperties.Not == nil {
+					t.Fatalf("output schema of a 204 operation = %+v", op.Output)
+				}
+				return
+			}
 			code := "200"
 			for _, c := range []string{"201", "202"} {
 				if _, ok := raw["responses"].(map[string]any)[c]; ok {
@@ -263,7 +271,17 @@ func TestU2_ToolSchemas(t *testing.T) {
 			{"Tickets_get", []string{"ticketId"}},
 			{"Tickets_update", []string{"ticketId", "subject", "description", "priority", "status"}},
 			// U11: the filter slaBreached and the SLA policy arguments.
-			{"Tickets_list", []string{"status", "priority", "customerId", "slaBreached", "pageToken", "pageSize"}},
+			{"Tickets_list", []string{"status", "priority", "customerId", "slaBreached", "teamId", "assigneeId", "pageToken", "pageSize"}},
+			// U14: the arguments of the team tools and of assign_ticket.
+			{"Teams_list", []string{"pageToken", "pageSize"}},
+			{"Teams_get", []string{"teamId"}},
+			{"Teams_create", []string{"name", "description"}},
+			{"Teams_update", []string{"teamId", "name", "description"}},
+			{"Teams_delete", []string{"teamId"}},
+			{"TeamMembers_list", []string{"teamId"}},
+			{"TeamMembers_add", []string{"teamId", "principalId", "principalType"}},
+			{"TeamMembers_remove", []string{"teamId", "principalId"}},
+			{"Tickets_assign", []string{"ticketId", "teamId", "assigneeId"}},
 			{"SlaPolicies_update", []string{"priority", "firstResponseMinutes", "resolutionMinutes"}},
 			{"SlaPolicies_list", []string{}},
 			{"Customers_list", []string{"pageToken", "pageSize"}},
@@ -297,8 +315,8 @@ func TestU3_ToolScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(toolDefs) != 13 {
-		t.Fatalf("tools = %d, want 13", len(toolDefs))
+	if len(toolDefs) != 22 {
+		t.Fatalf("tools = %d, want 22", len(toolDefs))
 	}
 	seen := map[string]bool{}
 	for _, def := range toolDefs {

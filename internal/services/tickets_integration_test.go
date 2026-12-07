@@ -40,6 +40,8 @@ type ticket struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 	SLA         *slaState `json:"sla"`
+	// Assignment is nil when the ticket has no team and no assignee.
+	Assignment *assignment `json:"assignment"`
 }
 
 type ticketPage struct {

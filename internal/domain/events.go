@@ -29,6 +29,7 @@ const (
 	EventTicketCreated       = "helpdesk.ticket.created"
 	EventTicketUpdated       = "helpdesk.ticket.updated"
 	EventTicketStatusChanged = "helpdesk.ticket.status_changed"
+	EventTicketAssigned      = "helpdesk.ticket.assigned"
 )
 
 // TicketSubject returns the subject of the events of a ticket.
@@ -110,4 +111,18 @@ type SlaBreachedData struct {
 type SlaPolicyUpdatedData struct {
 	Priority      TicketPriority `json:"priority"`
 	ChangedFields []string       `json:"changedFields"`
+}
+
+// TicketAssignedData is the data of the event helpdesk.ticket.assigned. It has
+// IDs only. A field of the assignment after the change that is empty is not in
+// the data. A field of the assignment before the change that is empty is not in
+// the data.
+type TicketAssignedData struct {
+	TicketID           string            `json:"ticketId"`
+	Number             int64             `json:"number"`
+	TeamID             string            `json:"teamId,omitempty"`
+	AssigneeID         string            `json:"assigneeId,omitempty"`
+	AssigneeType       TeamPrincipalType `json:"assigneeType,omitempty"`
+	PreviousTeamID     string            `json:"previousTeamId,omitempty"`
+	PreviousAssigneeID string            `json:"previousAssigneeId,omitempty"`
 }

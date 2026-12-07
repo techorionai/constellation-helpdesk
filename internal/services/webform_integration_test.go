@@ -91,7 +91,7 @@ func TestWebFormI1_Migration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "0006_") || e.Name() == "embed.go" {
+		if strings.HasPrefix(e.Name(), "0006_") || strings.HasPrefix(e.Name(), "0007_") || e.Name() == "embed.go" {
 			continue
 		}
 		data, err := fs.ReadFile(migrations.Files, e.Name())

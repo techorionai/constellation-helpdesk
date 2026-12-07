@@ -82,6 +82,9 @@ type Ticket struct {
 	UpdatedAt  time.Time
 	// Sla is the state of the SLA timers of the ticket.
 	Sla SlaState
+	// Assignment is the team and the assignee of the ticket. It is nil when the
+	// ticket has neither.
+	Assignment *Assignment
 }
 
 // TicketChannel is the channel of a ticket.

@@ -404,6 +404,37 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	if err != nil {
 		return nil, err
 	}
+	teamStore := postgres.NewTeams(a.db.Pool)
+	teamDeps := commands.TeamDeps{
+		Teams: teamStore, Tx: tx, Audit: auditWriter, Refusals: refusals, NotifyAudit: auditRelay.Notify, Log: log, Now: o.clock,
+	}
+	createTeam, err := commands.NewCreateTeam(teamDeps)
+	if err != nil {
+		return nil, err
+	}
+	updateTeam, err := commands.NewUpdateTeam(teamDeps)
+	if err != nil {
+		return nil, err
+	}
+	deleteTeam, err := commands.NewDeleteTeam(teamDeps)
+	if err != nil {
+		return nil, err
+	}
+	addTeamMember, err := commands.NewAddTeamMember(teamDeps)
+	if err != nil {
+		return nil, err
+	}
+	removeTeamMember, err := commands.NewRemoveTeamMember(teamDeps)
+	if err != nil {
+		return nil, err
+	}
+	assignTicket, err := commands.NewAssignTicket(commands.AssignDeps{
+		Repo: ticketRepo, Teams: teamStore, Tx: tx, Events: eventWriter, Audit: auditWriter, Refusals: refusals,
+		NotifyEvents: eventsRelay.Notify, NotifyAudit: auditRelay.Notify, Log: log, Now: o.clock,
+	})
+	if err != nil {
+		return nil, err
+	}
 	if cfg.Inbound.Enabled() {
 		inboundDeps := inboundStartDeps{
 			group: o.inboundGroup, startID: o.inboundStart,
@@ -444,8 +475,23 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 	listSlaPoliciesUC := decorators.ApplyTracing(decorators.ApplyLogging(
 		queries.NewListSlaPolicies(slaStore), "ListSlaPolicies", observe...), "ListSlaPolicies")
 	updateSlaPolicyUC := decorators.ApplyTracing(decorators.ApplyLogging(updateSlaPolicy, "UpdateSlaPolicy", observe...), "UpdateSlaPolicy")
+	assignTicketUC := decorators.ApplyTracing(decorators.ApplyLogging(assignTicket, "AssignTicket", observe...), "AssignTicket")
+	listTeamsUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewListTeams(teamStore), "ListTeams", observe...), "ListTeams")
+	getTeamUC := decorators.ApplyTracing(decorators.ApplyLogging(queries.NewGetTeam(teamStore), "GetTeam", observe...), "GetTeam")
+	createTeamUC := decorators.ApplyTracing(decorators.ApplyLogging(createTeam, "CreateTeam", observe...), "CreateTeam")
+	updateTeamUC := decorators.ApplyTracing(decorators.ApplyLogging(updateTeam, "UpdateTeam", observe...), "UpdateTeam")
+	deleteTeamUC := decorators.ApplyTracingNoResult(decorators.ApplyLoggingNoResult(
+		executor.Executor[commands.DeleteTeam](deleteTeam), "DeleteTeam", observe...), "DeleteTeam")
+	listTeamMembersUC := decorators.ApplyTracing(decorators.ApplyLogging(
+		queries.NewListTeamMembers(teamStore), "ListTeamMembers", observe...), "ListTeamMembers")
+	addTeamMemberUC := decorators.ApplyTracing(decorators.ApplyLogging(addTeamMember, "AddTeamMember", observe...), "AddTeamMember")
+	removeTeamMemberUC := decorators.ApplyTracingNoResult(decorators.ApplyLoggingNoResult(
+		executor.Executor[commands.RemoveTeamMember](removeTeamMember), "RemoveTeamMember", observe...), "RemoveTeamMember")
 	verifier := auth.ByFormat(a.verify, apiVerifier)
 	api := httpapi.New(httpapi.Deps{
+		AssignTicket: assignTicketUC, ListTeams: listTeamsUC, GetTeam: getTeamUC, CreateTeam: createTeamUC, UpdateTeam: updateTeamUC,
+		DeleteTeam: deleteTeamUC, ListTeamMembers: listTeamMembersUC, AddTeamMember: addTeamMemberUC, RemoveTeamMember: removeTeamMemberUC,
 		ListSlaPolicies: listSlaPoliciesUC, UpdateSlaPolicy: updateSlaPolicyUC,
 		CreateCustomer: createCustomerUC, UpdateCustomer: updateCustomerUC, GetCustomer: getCustomerUC,
 		LookupCustomer: lookupCustomerUC, ListCustomers: listCustomersUC,
@@ -486,6 +532,8 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		CreateTicket: createTicketUC, UpdateTicket: updateTicketUC, GetTicket: getTicketUC, ListTickets: listTicketsUC,
 		ListMessages: listTicketMessagesUC, ReplyToTicket: replyToTicketUC,
 		ListSlaPolicies: listSlaPoliciesUC, UpdateSlaPolicy: updateSlaPolicyUC,
+		AssignTicket: assignTicketUC, ListTeams: listTeamsUC, GetTeam: getTeamUC, CreateTeam: createTeamUC, UpdateTeam: updateTeamUC,
+		DeleteTeam: deleteTeamUC, ListTeamMembers: listTeamMembersUC, AddTeamMember: addTeamMemberUC, RemoveTeamMember: removeTeamMemberUC,
 	}); err != nil {
 		return nil, fmt.Errorf("add the MCP tools: %w", err)
 	}

@@ -75,6 +75,7 @@ The identity container has the issuer `http://localhost:<port>` with a fixed hos
 | `admin-svc` | `admin` | `email:admin`. The test server uses it to make the sender rule of the app `helpdesk` for `support@example.test`. |
 | `agent-svc` | `agent` | `helpdesk:support_agent` |
 | `viewer-svc` | `viewer` | `helpdesk:viewer` |
+| `sla-admin-svc` | `sla_admin` | `helpdesk:admin`. It has all 7 scopes of the helpdesk. |
 | `reader-svc` | `reader` | `events:reader` |
 | `noroles-svc` | `noroles` | None |
 
@@ -86,4 +87,4 @@ A test that needs a database that is not available uses the TCP proxy of the pac
 
 ## A personal API token
 
-A user cannot get a personal API token in a test without the login code flow, which needs a browser. The test sends a random token with the prefix `cpat_` and expects 401 from the live introspection endpoint. This proves the wiring of introspection with the identity service. A valid API token is not in the tests of this repository.
+A user cannot get a personal API token in a test without the login code flow, which needs a browser. The test sends a random token with the prefix `cpat_` and expects 401 from the live introspection endpoint. This proves the wiring of introspection with the identity service. The helper `Env.APITokenUser` writes a user, the roles of the user, and a token row in the identity database. It returns the token, the token ID, and the user ID. The user ID is the `sub` of the token, so it is a UUID and it can be a team member. The tests of the teams and of the assignment use it, because a client of a service has a `sub` that is not a UUID.
