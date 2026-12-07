@@ -89,11 +89,19 @@ func (r *Teams) Get(ctx context.Context, id string) (domain.Team, error) {
 	return teamResult(t, err, "get team")
 }
 
-// GetForUpdate returns a team and locks its row.
+// GetForUpdate locks the row of a team, then reads the team with its member
+// count. The lock and the read are two statements. A statement that waits for a
+// lock keeps the snapshot of its start, so one statement with the lock and the
+// count could give a count that is out of date after the wait.
 func (r *Teams) GetForUpdate(ctx context.Context, id string) (domain.Team, error) {
-	t, err := scanTeam(clientpg.Conn(ctx, r.pool).QueryRow(ctx,
-		`SELECT `+teamColumns+` FROM teams t WHERE t.id = $1 FOR UPDATE OF t`, id))
-	return teamResult(t, err, "lock team")
+	conn := clientpg.Conn(ctx, r.pool)
+	var locked string
+	if err := conn.QueryRow(ctx, `SELECT id FROM teams WHERE id = $1 FOR UPDATE`, id).Scan(&locked); err != nil {
+		_, err = teamResult(domain.Team{}, err, "lock team")
+		return domain.Team{}, err
+	}
+	t, err := scanTeam(conn.QueryRow(ctx, `SELECT `+teamColumns+` FROM teams t WHERE t.id = $1`, id))
+	return teamResult(t, err, "read locked team")
 }
 
 // TeamForShare reads a team row with a share lock.

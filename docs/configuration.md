@@ -69,7 +69,7 @@ The service stops at start with a message that names the variable when a rule fa
 
 ## The roles and the permissions
 
-The manifest of the service (`api/openapi/helpdesk-manifest.json`) has 6 permissions and 3 default roles. The role `admin` has all 6 permissions, also `helpdesk:sla_policy:write`. The role `support_agent` has the 5 permissions for the customers and the tickets. The role `viewer` has the 2 read permissions. Only an admin can replace an SLA policy.
+The manifest of the service (`api/openapi/helpdesk-manifest.json`) has 7 permissions and 3 default roles. The role `admin` has all 7 permissions, also `helpdesk:sla_policy:write` and `helpdesk:team:write`. The role `support_agent` has the 5 permissions for the customers and the tickets. The role `viewer` has the 2 read permissions. Only an admin can replace an SLA policy, and only an admin can create, change, or delete a team and change its members. A support agent can read the teams and assign a ticket.
 
 ## The Valkey user
 

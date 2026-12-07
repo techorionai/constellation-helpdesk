@@ -200,12 +200,10 @@ func (h *AssignTicketHandler) Execute(ctx context.Context, cmd AssignTicket) (do
 		data = domain.TicketAssignedData{
 			TicketID: current.ID, Number: current.Number, PreviousTeamID: before.TeamID, PreviousAssigneeID: before.AssigneeID,
 		}
-		at := time.Time{}
+		at := timestamp(h.d.Now)
 		if next != nil {
 			data.TeamID, data.AssigneeID, data.AssigneeType = next.TeamID, next.AssigneeID, next.AssigneeType
 			at = next.AssignedAt
-		} else {
-			at = timestamp(h.d.Now)
 		}
 		if err := h.d.Events.Write(ctx, outbox.Event{
 			Type:    domain.EventTicketAssigned,

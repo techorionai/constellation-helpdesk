@@ -612,7 +612,7 @@ func TestSLA_I15_MCP(t *testing.T) {
 	}
 }
 
-// I17: the service registers the 9 event types and the manifest with the role
+// I17: the service registers the 10 event types and the manifest with the role
 // admin, and is ready.
 func TestSLA_I17_Registration(t *testing.T) {
 	srv := started(t)
@@ -635,7 +635,7 @@ func TestSLA_I17_Registration(t *testing.T) {
 	for _, it := range page.Items {
 		seen[it.Type] = true
 	}
-	if len(seen) != 9 || !seen[eventSlaBreached] || !seen[eventSlaPolicyUpdated] {
+	if len(seen) != 10 || !seen[eventSlaBreached] || !seen[eventSlaPolicyUpdated] {
 		t.Fatalf("event types = %v", seen)
 	}
 }

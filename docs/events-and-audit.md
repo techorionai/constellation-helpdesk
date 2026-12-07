@@ -2,7 +2,7 @@
 
 ## Event types
 
-The service registers the 9 event types of `api/openapi/helpdesk-event-types.json` with the events service at start. The inbound email path writes `helpdesk.message.received`. See `inbound-email.md`.
+The service registers the 10 event types of `api/openapi/helpdesk-event-types.json` with the events service at start. The inbound email path writes `helpdesk.message.received`. See `inbound-email.md`.
 
 | Type | Written when | Data |
 | ---- | ------------ | ---- |
@@ -14,6 +14,7 @@ The service registers the 9 event types of `api/openapi/helpdesk-event-types.jso
 | `helpdesk.reply.created` | An agent makes a reply (the reply is accepted for delivery). | `ticketId`, `number`, and `messageId` |
 | `helpdesk.sla.breached` | An SLA target of a ticket breached. The SLA worker, the reply command, or the update command writes it. The actor is the service. | `ticketId`, `number`, `target` (`first_response` or `resolution`), `priority`, and `dueAt` |
 | `helpdesk.sla_policy.updated` | A real change of an SLA policy. The subject is `sla-policies/<priority>`. | `priority` and `changedFields` (`first_response_minutes` or `resolution_minutes`) |
+| `helpdesk.ticket.assigned` | A real change of the team or of the assignee of a ticket, also a clear. The status change of a ticket and the delete of a team write no such event. | `ticketId`, `number`, `teamId`, `assigneeId`, and `assigneeType` (the values after the change), and `previousTeamId` and `previousAssigneeId` (the values before the change). A value that is empty is not in the data. |
 | `helpdesk.message.received` | A message of a customer comes in on a ticket, from an inbound email. `ticketCreated` is `true` if the email made the ticket, and `channel` is `email`. | `ticketId`, `number`, `messageId`, `channel`, and `ticketCreated` |
 
 The subject of an event is `customers/<id>` for a customer and `tickets/<id>` for a ticket or a reply. The source is `/helpdesk`. The actor is the verified principal. The event data has no email, no phone, and no name. It has the ID of the customer and the names of the changed fields only. The data of a ticket event has no subject and no description of the ticket. A consumer reads the customer or the ticket through the API.
@@ -24,7 +25,7 @@ The outbox writer does not check the data against the `dataSchema`. A unit test 
 
 ## Audit entries
 
-Each change writes an audit entry in the transaction of the change. The target is `{type: "customer", id}` for a customer and `{type: "ticket", id}` for a ticket.
+Each change writes an audit entry in the transaction of the change. The target is `{type: "customer", id}` for a customer, `{type: "ticket", id}` for a ticket, and `{type: "team", id}` for a team and for a change of its members. A team write has no event, except the assignment of a ticket.
 
 | Action | Written when |
 | ------ | ------------ |
@@ -33,6 +34,12 @@ Each change writes an audit entry in the transaction of the change. The target i
 | `helpdesk:ticket:create` | A ticket is created (`success`). |
 | `helpdesk:ticket:update` | A real change of a ticket (`success`). The details have `changedFields` with the names of all changed fields, also `status`. A change of the status also gives `from` and `to`. |
 | `helpdesk:sla_policy:update` | A real change of an SLA policy (`success`). The target is `{type: "sla_policy", id: <priority>}`. The details have `priority`, `changedFields`, and the values `from` and `to` in minutes. |
+| `helpdesk:ticket:assign` | A real change of the team or of the assignee of a ticket (`success`). The target is the ticket. The details have `teamId`, `assigneeId`, `previousTeamId`, and `previousAssigneeId` (the IDs that are not empty). A repeat of the same assignment writes no entry. |
+| `helpdesk:team:create` | A team is created (`success`). The target is `{type: "team", id}`. The details have no name and no description. |
+| `helpdesk:team:update` | A real change of a team (`success`). The details have `changedFields` (`name` or `description`). |
+| `helpdesk:team:delete` | A team is deleted (`success`). The details have `memberCount` and `closedTicketsCleared` (the number of closed tickets that lost the assignment). The delete writes no event and no audit entry for each closed ticket. |
+| `helpdesk:team:add_member` | A principal becomes a member (`success`). The target is the team. The details have `teamId`, `principalId`, and `principalType`. An add of a member that exists writes no entry. |
+| `helpdesk:team:remove_member` | A member is removed (`success`). The target is the team. The details have `teamId` and `principalId`. |
 | `helpdesk:ticket:reply` | A reply is accepted for delivery (`success`). The target is the ticket. The details have `messageId` and `channel` (`api` or `mcp`). The entry has no text. |
 
 The breach marking of a timer and the pause bookkeeping write no audit entry. A breach is a state of the time and not a change by a principal. The event `helpdesk.sla.breached`, a log record with the ticket ID and the target, and the metric `constellation.helpdesk.sla.breaches` keep the trail. The reply worker has the same rule for its status changes.
@@ -48,9 +55,9 @@ A refused write also writes an audit entry, in a short transaction of its own wi
 | `denied` | The token lacks the scope of a write route (403). The step runs before the scope check, and for write routes only. | The customer or the ticket of the path, if the path has a valid ID. |
 | `invalid` | A create or update with a field that is not valid (422), a ticket with an unknown customer (422), an email that is taken (409), an update of an unknown customer or ticket (404), or an update with no field (400). | The customer or the ticket of the path for an update. No target for a create. |
 
-The details have the `code` of the refusal. A read writes no audit entry, also when the scope is missing. The lookup of a customer is a `POST`, but it is a read, so it writes no entry. The service finds a write route from the scope of the route. A route is a write route if its scope is in the write scope list: `helpdesk:ticket:write`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, and `helpdesk:sla_policy:write`. It does not use the HTTP method. At the start, the service checks that each write route has audit data. A body that is not JSON writes no entry.
+The details have the `code` of the refusal. A read writes no audit entry, also when the scope is missing. The lookup of a customer is a `POST`, but it is a read, so it writes no entry. The service finds a write route from the scope of the route. A route is a write route if its scope is in the write scope list: `helpdesk:ticket:write`, `helpdesk:customer:write`, `helpdesk:ticket:reply`, `helpdesk:sla_policy:write`, and `helpdesk:team:write`. It does not use the HTTP method. At the start, the service checks that each write route has audit data. A body that is not JSON writes no entry.
 
-The refused entries of the ticket write routes have the actions `helpdesk:ticket:create`, `helpdesk:ticket:update`, and `helpdesk:ticket:reply` and the target type `ticket`. A refused update of an SLA policy has the action `helpdesk:sla_policy:update` and the target `{type: "sla_policy", id: <priority>}`. It is `denied` (the token has no write scope) or `invalid` (a priority that is not valid, a target out of range, or a body that is not JSON). A priority that is not valid gives no target ID. A refused reply is `denied` (the token has no reply scope) or `invalid`. The `invalid` cases are a text that is not valid, an unknown ticket, a closed ticket (`ticket_closed`), an `Idempotency-Key` that is not valid, a key with another request (`idempotency_key_reused`), and a body that is not JSON. A repeat of a request in progress (`idempotency_request_in_progress`) writes no entry.
+The refused entries of the ticket write routes have the actions `helpdesk:ticket:create`, `helpdesk:ticket:update`, and `helpdesk:ticket:reply` and the target type `ticket`. A refused update of an SLA policy has the action `helpdesk:sla_policy:update` and the target `{type: "sla_policy", id: <priority>}`. It is `denied` (the token has no write scope) or `invalid` (a priority that is not valid, a target out of range, or a body that is not JSON). A priority that is not valid gives no target ID. A refused assignment has the action `helpdesk:ticket:assign` and the target `ticket`. It is `denied` or `invalid` (`ticket_not_found`, `ticket_closed`, `team_unknown`, `assignee_not_member`, or `validation_failed`). A refused team or member change has the actions of the table above and the target `team`. A refused reply is `denied` (the token has no reply scope) or `invalid`. The `invalid` cases are a text that is not valid, an unknown ticket, a closed ticket (`ticket_closed`), an `Idempotency-Key` that is not valid, a key with another request (`idempotency_key_reused`), and a body that is not JSON. A repeat of a request in progress (`idempotency_request_in_progress`) writes no entry.
 
 ## The channel
 
