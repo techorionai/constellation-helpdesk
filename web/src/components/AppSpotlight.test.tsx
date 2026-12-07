@@ -56,24 +56,26 @@ const found = (r: Recorded) => {
 
 describe('AppSpotlight', () => {
   // U13
-  it('U13 shows the 3 nav actions and the 2 create actions to an admin', async () => {
+  it('U13 U16 shows the 4 nav actions and the 3 create actions to an admin', async () => {
     setup();
     await screen.findByRole('textbox', { name: 'Search' });
     expect(actionNames()).toEqual([
       'Tickets',
       'Customers',
+      'Teams',
       'SLA policies',
       'New ticket',
+      'New team',
       'New customer',
     ]);
-    expect(document.querySelectorAll('.mantine-Spotlight-action svg')).toHaveLength(5);
+    expect(document.querySelectorAll('.mantine-Spotlight-action svg')).toHaveLength(7);
   });
 
   // U13
-  it('U13 shows the 3 nav actions and no create action to a viewer', async () => {
+  it('U13 U16 shows the 4 nav actions and no create action to a viewer', async () => {
     setup(undefined, VIEWER_SCOPES);
     await screen.findByRole('textbox', { name: 'Search' });
-    expect(actionNames()).toEqual(['Tickets', 'Customers', 'SLA policies']);
+    expect(actionNames()).toEqual(['Tickets', 'Customers', 'Teams', 'SLA policies']);
   });
 
   it('goes to the page of a nav action', async () => {

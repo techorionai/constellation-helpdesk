@@ -9,25 +9,42 @@ import {
   fakeApi,
   jsonResponse,
   problemResponse,
+  OTHER_ID,
+  OTHER_TEAM_ID,
+  UUID_USER,
+  assignmentOf,
   renderRoute,
+  setViewportWidth,
+  teamOf,
   ticketOf,
+  type Recorded,
 } from '../test/render';
+import type { AuthUser } from '@techorionai/constellation-ui-kit';
 import { statusColor } from '../lib/status';
 import { TicketListPage } from './TicketListPage';
+
+export const TEAMS = [teamOf({ name: 'Support' }), teamOf({ id: OTHER_TEAM_ID, name: 'Billing' })];
 
 function setup(
   path: string,
   handler?: Parameters<typeof fakeApi>[0],
   scopes: readonly string[] = ADMIN_SCOPES,
+  user?: AuthUser,
 ) {
-  const { api, requests } = fakeApi(
+  const inner: Parameters<typeof fakeApi>[0] =
     handler ??
-      ((r) =>
-        r.url.searchParams.get('pageToken')
-          ? jsonResponse({ items: [ticketOf(3)], nextPageToken: 'tok-3' })
-          : jsonResponse({ items: [ticketOf(1), ticketOf(2)], nextPageToken: 'tok-2' })),
-  );
-  renderRoute(<TicketListPage />, '/tickets', path, api, undefined, scopes);
+    ((r) =>
+      r.url.searchParams.get('pageToken')
+        ? jsonResponse({ items: [ticketOf(3)], nextPageToken: 'tok-3' })
+        : jsonResponse({ items: [ticketOf(1), ticketOf(2)], nextPageToken: 'tok-2' }));
+  // The filters load the teams. The ticket handlers do not see these requests.
+  const requests: Recorded[] = [];
+  const { api } = fakeApi((r) => {
+    if (r.url.pathname === '/v1/teams') return jsonResponse({ items: TEAMS });
+    requests.push(r);
+    return inner(r);
+  });
+  renderRoute(<TicketListPage />, '/tickets', path, api, undefined, scopes, user);
   return requests;
 }
 
@@ -217,14 +234,23 @@ describe('TicketListPage', () => {
   });
 
   // U19
-  it('U19 the status badge has the status color and the header has the 6 columns', async () => {
+  it('U19 the status badge has the status color and the header has the 7 columns', async () => {
+    setViewportWidth(1200);
     setup('/tickets');
     await screen.findByRole('link', { name: link(1) });
     const table = screen.getByRole('table', { name: 'Tickets' });
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((th) => th.textContent);
-    expect(headers).toEqual(['Ticket', 'Status', 'Priority', 'SLA', 'Channel', 'Created']);
+    expect(headers).toEqual([
+      'Ticket',
+      'Status',
+      'Priority',
+      'Assignee',
+      'SLA',
+      'Channel',
+      'Created',
+    ]);
     const badge = within(table).getAllByText('open')[0]!.closest('.mantine-Badge-root');
     expect(badge?.getAttribute('style') ?? '').toContain('constellation');
   });
@@ -237,15 +263,15 @@ describe('TicketListPage', () => {
     expect(button.querySelector('svg')).toHaveAttribute('width', '16');
   });
 
-  // U16
-  it('U16 has no axe violation as an admin', async () => {
+  // U17
+  it('U17 has no axe violation as an admin', async () => {
     setup('/tickets');
     await screen.findByRole('link', { name: link(1) });
     expect(await axeCheck()).toHaveNoViolations();
   });
 
-  // U16
-  it('U16 has no axe violation as a viewer', async () => {
+  // U17
+  it('U17 has no axe violation as a viewer', async () => {
     setup('/tickets', undefined, VIEWER_SCOPES);
     await screen.findByRole('link', { name: link(1) });
     expect(await axeCheck()).toHaveNoViolations();
@@ -262,6 +288,76 @@ describe('statusColor', () => {
       'gray',
       'gray',
     ]);
+  });
+});
+
+describe('TicketListPage assignment', () => {
+  const assigned = ticketOf(1, { assignment: assignmentOf() });
+  const unassigned = ticketOf(2);
+  const unknownType = ticketOf(3, {
+    assignment: assignmentOf({ assigneeId: OTHER_ID, assigneeType: 'service' }),
+  });
+  const handler = () => jsonResponse({ items: [assigned, unassigned, unknownType] });
+
+  // U3
+  it('U3 shows the Assignee column with the name, "Unassigned", and an unknown type as user', async () => {
+    setViewportWidth(1200);
+    setup('/tickets', handler, ADMIN_SCOPES, UUID_USER);
+    await screen.findByRole('link', { name: link(1) });
+    const table = screen.getByRole('table', { name: 'Tickets' });
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((th) => th.textContent);
+    expect(headers).toEqual([
+      'Ticket',
+      'Status',
+      'Priority',
+      'Assignee',
+      'SLA',
+      'Channel',
+      'Created',
+    ]);
+    const rows = within(table).getAllByRole('row');
+    expect(within(rows[1]!).getByText('Ada Agent')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Unassigned')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText(`User ${OTHER_ID.slice(0, 8)}`)).toBeInTheDocument();
+  });
+
+  // U4
+  it('U4 filters "Assigned to me" and "Unassigned" in the URL and the call, and hides Channel below md', async () => {
+    const requests = setup('/tickets?pageToken=t&page=2', handler);
+    await screen.findByRole('link', { name: link(1) });
+    const headers = within(screen.getByRole('table', { name: 'Tickets' }))
+      .getAllByRole('columnheader')
+      .map((th) => th.textContent);
+    expect(headers).not.toContain('Channel');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Assignee' }));
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Assigned to me', hidden: true }),
+    );
+    await waitFor(() => expect(where()).toHaveTextContent('assigneeId=me'));
+    expect(where()).not.toHaveTextContent('pageToken');
+    await waitFor(() => expect(requests.at(-1)?.url.searchParams.get('assigneeId')).toBe('me'));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Assignee' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Unassigned', hidden: true }));
+    await waitFor(() => expect(where()).toHaveTextContent('assigneeId=none'));
+    await waitFor(() => expect(requests.at(-1)?.url.searchParams.get('assigneeId')).toBe('none'));
+  });
+
+  // U5
+  it('U5 filters by team, and "Clear filters" removes the assignee and the team', async () => {
+    const requests = setup('/tickets?assigneeId=me', handler);
+    await screen.findByRole('link', { name: link(1) });
+    await userEvent.click(screen.getByRole('combobox', { name: 'Team' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Billing', hidden: true }));
+    await waitFor(() => expect(where()).toHaveTextContent(`teamId=${OTHER_TEAM_ID}`));
+    await waitFor(() =>
+      expect(requests.at(-1)?.url.searchParams.get('teamId')).toBe(OTHER_TEAM_ID),
+    );
+    expect(requests.at(-1)?.url.searchParams.get('assigneeId')).toBe('me');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(where()).not.toHaveTextContent('teamId'));
+    expect(where()).not.toHaveTextContent('assigneeId');
   });
 });
 

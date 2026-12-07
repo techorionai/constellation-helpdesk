@@ -13,12 +13,15 @@ import { axe } from 'vitest-axe';
 import { ApiProvider } from '../api/ApiContext';
 import { createApi, type Api } from '../api/client';
 import { SCOPES } from '../config';
+import type { AuthUser } from '@techorionai/constellation-ui-kit';
 import { SCOPE } from '../lib/scopes';
 
 // The scopes of the roles of the permission manifest (step 9). Identity grants the requested
 // scopes that the role has.
 export const ADMIN_SCOPES: readonly string[] = SCOPES;
-export const AGENT_SCOPES: readonly string[] = SCOPES.filter((s) => s !== SCOPE.slaPolicyWrite);
+export const AGENT_SCOPES: readonly string[] = SCOPES.filter(
+  (s) => s !== SCOPE.slaPolicyWrite && s !== SCOPE.teamWrite,
+);
 export const VIEWER_SCOPES: readonly string[] = [SCOPE.ticketRead, SCOPE.customerRead];
 
 /** A new query client for each test. A failed query does not retry (guideline section 16.3). */
@@ -48,6 +51,8 @@ export interface RenderAppOptions {
    * and `ScopeGate`. The default is `ADMIN_SCOPES`.
    */
   scopes?: readonly string[];
+  /** The logged-in user. The default `sub` is `test-user`, which is not a UUID. */
+  user?: AuthUser;
 }
 
 /**
@@ -72,7 +77,10 @@ export function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   return {
     ...renderWithProviders(<RouterProvider router={router} />, {
       wrapper: Wrapper,
-      auth: { scopes: options.scopes ?? ADMIN_SCOPES },
+      auth: {
+        scopes: options.scopes ?? ADMIN_SCOPES,
+        ...(options.user ? { user: options.user } : {}),
+      },
     }),
     queryClient,
     router,
@@ -96,6 +104,11 @@ export interface Recorded {
   url: URL;
   body: unknown;
   signal: AbortSignal;
+}
+
+/** Set the width of the viewport for the `min-width` queries of this test (the default is 0). */
+export function setViewportWidth(width: number) {
+  (window as unknown as { __viewportWidth?: number }).__viewportWidth = width;
 }
 
 /** A test API. The handler gets each request and gives a response. */
@@ -129,6 +142,7 @@ export function renderRoute(
   api?: Api,
   queryClient?: QueryClient,
   scopes?: readonly string[],
+  user?: AuthUser,
 ) {
   return renderApp(
     <>
@@ -143,6 +157,7 @@ export function renderRoute(
       ...(api ? { api } : {}),
       ...(queryClient ? { queryClient } : {}),
       ...(scopes ? { scopes } : {}),
+      ...(user ? { user } : {}),
     },
   );
 }
@@ -196,4 +211,39 @@ export async function axeCheck(element: Element = document.body) {
     if (before === null) root.removeAttribute('data-mantine-color-scheme');
     else root.setAttribute('data-mantine-color-scheme', before);
   }
+}
+
+export const USER_ID = '0190f0e0-0000-7000-8000-0000000000b1';
+export const TEAM_ID = '0190f0e0-0000-7000-8000-0000000000c1';
+export const OTHER_ID = '0190f0e0-0000-7000-8000-0000000000b2';
+export const OTHER_TEAM_ID = '0190f0e0-0000-7000-8000-0000000000c2';
+
+/** A logged-in user with a UUID `sub`. Use it for the tests of "me". */
+export const UUID_USER: AuthUser = { sub: USER_ID, name: 'Ada Agent' };
+
+export function teamOf(extra: Record<string, unknown> = {}) {
+  return {
+    id: TEAM_ID,
+    name: 'Support',
+    description: 'First line',
+    memberCount: 2,
+    createdAt: '2026-11-01T10:00:00Z',
+    updatedAt: '2026-11-02T10:00:00Z',
+    ...extra,
+  };
+}
+
+export function memberOf(principalId: string, principalType = 'user') {
+  return { principalId, principalType, addedAt: '2026-11-01T10:00:00Z' };
+}
+
+/** The assignment of a ticket. */
+export function assignmentOf(extra: Record<string, unknown> = {}) {
+  return {
+    teamId: TEAM_ID,
+    assigneeId: USER_ID,
+    assigneeType: 'user',
+    assignedAt: '2026-11-03T10:00:00Z',
+    ...extra,
+  };
 }

@@ -3,7 +3,7 @@
 import '../lib/zod';
 import { z } from 'zod/v4';
 import { LOOKUP_EMAIL_TEXT } from '../api/problemToForm';
-import { codePoints, isPlainEmail } from '../lib/ids';
+import { codePoints, isPlainEmail, isUuid } from '../lib/ids';
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -152,3 +152,48 @@ export const webFormSchema = z.object({
   website: z.string(),
 });
 export type WebFormValues = z.infer<typeof webFormSchema>;
+
+function teamName(value: string): string | undefined {
+  if (value.trim() === '') return 'Enter a name.';
+  if (codePoints(value) > 100) return 'The name has a maximum of 100 characters.';
+  if (CONTROL.test(value)) return 'The name has a character that is not allowed.';
+  return undefined;
+}
+
+/** `required` is true if the field cannot be empty. */
+function teamDescription(required: boolean) {
+  return (value: string): string | undefined => {
+    if (value === '') return required ? 'The description cannot be removed.' : undefined;
+    if (codePoints(value) > 500) return 'The description has a maximum of 500 characters.';
+    if (CONTROL_EXCEPT_BREAKS.test(value)) {
+      return 'The description has a character that is not allowed.';
+    }
+    return undefined;
+  };
+}
+
+/** The new team form. An empty description is not sent. */
+export const teamSchema = z.object({
+  name: textField(teamName),
+  description: textField(teamDescription(false)),
+});
+export type TeamValues = z.infer<typeof teamSchema>;
+
+/** `hasDescription` is true if the team has a description. The API cannot clear it. */
+export function teamUpdateSchema(hasDescription: boolean) {
+  return z.object({
+    name: textField(teamName),
+    description: textField(teamDescription(hasDescription)),
+  });
+}
+
+/** The "Add member" form. The ID is the user ID or the agent ID. */
+export const memberSchema = z.object({
+  principalType: z.enum(['user', 'agent']),
+  principalId: textField((value) => (isUuid(value.trim()) ? undefined : 'Enter a valid ID.')),
+});
+export type MemberValues = z.infer<typeof memberSchema>;
+
+/** The assignment form. An empty text means "not set". */
+export const assignmentSchema = z.object({ teamId: z.string(), assigneeId: z.string() });
+export type AssignmentValues = z.infer<typeof assignmentSchema>;

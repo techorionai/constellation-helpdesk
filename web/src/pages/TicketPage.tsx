@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Anchor,
   Badge,
@@ -24,6 +24,7 @@ import {
 import { useCustomer } from '../api/customers';
 import { applyProblem, isNotFound, type FormErrors } from '../api/problemToForm';
 import { useTicket, useUpdateTicket, type Ticket, type TicketUpdate } from '../api/tickets';
+import { AssignmentSection, type RegisterGuard } from '../components/AssignmentSection';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { Conversation } from '../components/Conversation';
 import { FormMessage, LoadError } from '../components/messages';
@@ -51,6 +52,13 @@ export function TicketPage() {
 
 function TicketView({ ticketId }: { ticketId: string }) {
   const ticket = useTicket(ticketId);
+  // A router has one blocker, so the page has one guard for the ticket form and the assignment form.
+  const guards = useRef(new Map<string, () => boolean>());
+  const register = useCallback<RegisterGuard>((name, isDirty) => {
+    guards.current.set(name, isDirty);
+    return () => guards.current.delete(name);
+  }, []);
+  useUnsavedChangesGuard(() => [...guards.current.values()].some((isDirty) => isDirty()));
   const customerId = ticket.data?.customerId ?? '';
   // The customer data and the link to the customer page need the customer read scope (13.2).
   const canCustomers = useAuth().hasScope(SCOPE.customerRead);
@@ -102,8 +110,9 @@ function TicketView({ ticketId }: { ticketId: string }) {
       <SlaPanel sla={data.sla} />
       {/* The form stays for one ticket. New data of the ticket does not remove a change. */}
       <ScopeGate scope={SCOPE.ticketWrite} fallback={<TicketValues ticket={data} />}>
-        <TicketForm key={data.id} ticket={data} />
+        <TicketForm key={data.id} ticket={data} register={register} />
       </ScopeGate>
+      <AssignmentSection key={`assignment-${data.id}`} ticket={data} register={register} />
       <Stack mt="xl" gap="lg">
         <Conversation ticketId={data.id} />
         {/* A closed ticket keeps the form, with "Send reply" disabled and the reason (D8). */}
@@ -174,7 +183,7 @@ interface Derived {
   valid: boolean;
 }
 
-function TicketForm({ ticket }: { ticket: Ticket }) {
+function TicketForm({ ticket, register }: { ticket: Ticket; register: RegisterGuard }) {
   const update = useUpdateTicket();
   const [general, setGeneral] = useState<FormErrors | null>(null);
   const [derived, setDerived] = useState<Derived>({ changed: false, closing: false, valid: true });
@@ -200,7 +209,8 @@ function TicketForm({ ticket }: { ticket: Ticket }) {
     onValuesChange: (values) => setDerived(derive(values)),
   });
   useRecordValues(form, record, () => setDerived(derive(form.getValues())));
-  useUnsavedChangesGuard(() => form.isDirty());
+  const isDirty = form.isDirty;
+  useEffect(() => register('ticket', isDirty), [register, isDirty]);
 
   function save(): Promise<void> {
     setGeneral(null);

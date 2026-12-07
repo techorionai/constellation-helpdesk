@@ -28,7 +28,7 @@ describe('loadConfig', () => {
 
 describe('SCOPES', () => {
   // U11
-  it('U11 has the 6 permission keys', () => {
+  it('U2 has the 7 permission keys', () => {
     expect(SCOPES).toEqual([
       'helpdesk:ticket:read',
       'helpdesk:ticket:write',
@@ -36,6 +36,7 @@ describe('SCOPES', () => {
       'helpdesk:customer:write',
       'helpdesk:ticket:reply',
       'helpdesk:sla_policy:write',
+      'helpdesk:team:write',
     ]);
   });
 });

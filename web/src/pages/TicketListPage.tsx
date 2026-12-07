@@ -1,5 +1,16 @@
 import { useState } from 'react';
-import { Anchor, Badge, Button, Drawer, EmptyState, Group, Select, Stack } from '@mantine/core';
+import {
+  Anchor,
+  Badge,
+  Button,
+  Drawer,
+  EmptyState,
+  Group,
+  Select,
+  Stack,
+  Text,
+  type MantineTheme,
+} from '@mantine/core';
 import { Link } from 'react-router';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { IconFilter, IconPlus, IconTicketOff, IconX } from '@tabler/icons-react';
@@ -13,10 +24,12 @@ import {
   dataTableDefaults,
 } from '@techorionai/constellation-ui-kit';
 import type { components } from '../api/schema';
+import { useTeams } from '../api/teams';
 import { useTickets, type Ticket } from '../api/tickets';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { InvalidPageAlert, ListPager, isInvalidPageToken } from '../components/ListPager';
 import { LoadError } from '../components/messages';
+import { PrincipalBadge } from '../components/PrincipalBadge';
 import { SlaBadge } from '../components/SlaBadge';
 import { TableSkeleton } from '../components/TableSkeleton';
 import { RelativeTime } from '../components/Time';
@@ -34,7 +47,23 @@ export const STATUSES: Status[] = ['open', 'pending', 'resolved', 'closed'];
 export const PRIORITIES: Priority[] = ['low', 'normal', 'high', 'urgent'];
 
 /** The filter names in the URL. "Clear filters" removes all of them. */
-const FILTER_KEYS = ['status', 'priority', 'customerId', 'slaBreached'] as const;
+const FILTER_KEYS = [
+  'status',
+  'priority',
+  'customerId',
+  'slaBreached',
+  'assigneeId',
+  'teamId',
+] as const;
+
+/** The channel column shows from the `md` breakpoint (D1). */
+const fromMd = (theme: MantineTheme) => `(min-width: ${theme.breakpoints.md})`;
+
+/** The values of the filter "Assignee". The URL never has a user ID (guideline 13.9). */
+const ASSIGNEE_FILTERS = [
+  { value: 'me', label: 'Assigned to me' },
+  { value: 'none', label: 'Unassigned' },
+];
 
 /** The values of the filter "SLA breached". */
 const SLA_FILTERS = [
@@ -47,6 +76,8 @@ interface Filters {
   priority: Priority | undefined;
   customerId: string | undefined;
   slaBreached: boolean | undefined;
+  assigneeId: 'me' | 'none' | undefined;
+  teamId: string | undefined;
 }
 
 /** Read the filters of the URL. A value that is not valid is ignored. */
@@ -55,11 +86,15 @@ function readFilters(params: URLSearchParams): Filters {
   const rawPriority = params.get('priority');
   const rawCustomer = params.get('customerId');
   const rawSla = params.get('slaBreached');
+  const rawAssignee = params.get('assigneeId');
+  const rawTeam = params.get('teamId');
   return {
     status: STATUSES.find((s) => s === rawStatus),
     priority: PRIORITIES.find((p) => p === rawPriority),
     customerId: isUuid(rawCustomer) ? rawCustomer : undefined,
     slaBreached: rawSla === 'true' ? true : rawSla === 'false' ? false : undefined,
+    assigneeId: rawAssignee === 'me' || rawAssignee === 'none' ? rawAssignee : undefined,
+    teamId: isUuid(rawTeam) ? rawTeam : undefined,
   };
 }
 
@@ -70,7 +105,7 @@ export function TicketListPage() {
   const list = useListParams();
   const { paging } = list;
   const filters = readFilters(list.params);
-  const { status, priority, customerId, slaBreached } = filters;
+  const { status, priority, customerId, slaBreached, assigneeId, teamId } = filters;
   const now = useNow();
   const [drawer, setDrawer] = useState(false);
 
@@ -80,6 +115,8 @@ export function TicketListPage() {
     ...(priority ? { priority } : {}),
     ...(customerId ? { customerId } : {}),
     ...(slaBreached !== undefined ? { slaBreached } : {}),
+    ...(assigneeId ? { assigneeId } : {}),
+    ...(teamId ? { teamId } : {}),
     ...(paging.pageToken ? { pageToken: paging.pageToken } : {}),
   });
   const filtered = hasFilter(filters);
@@ -104,6 +141,19 @@ export function TicketListPage() {
     },
     { accessor: 'priority', title: 'Priority', noWrap: true },
     {
+      accessor: 'assignee',
+      title: 'Assignee',
+      noWrap: true,
+      render: ({ assignment }) =>
+        assignment?.assigneeId ? (
+          <PrincipalBadge id={assignment.assigneeId} type={assignment.assigneeType} />
+        ) : (
+          <Text size="sm" c="dimmed">
+            Unassigned
+          </Text>
+        ),
+    },
+    {
       accessor: 'sla',
       title: 'SLA',
       noWrap: true,
@@ -114,6 +164,7 @@ export function TicketListPage() {
       accessor: 'channel',
       title: 'Channel',
       noWrap: true,
+      visibleMediaQuery: fromMd,
       cellsClassName: classes.badgeCell,
       render: (ticket) => <ChannelBadge channel={ticket.channel} />,
     },
@@ -200,7 +251,13 @@ export function TicketListPage() {
           Filters
         </Button>
       </Group>
-      <Drawer opened={drawer} onClose={() => setDrawer(false)} title="Filters">
+      <Drawer
+        opened={drawer}
+        closeButtonProps={{ 'aria-label': 'Close' }}
+        attributes={{ header: { role: 'presentation' } }}
+        onClose={() => setDrawer(false)}
+        title="Filters"
+      >
         <Stack>{inputs}</Stack>
       </Drawer>
       {body}
@@ -230,7 +287,8 @@ function TicketFilterInputs({
   list: ListParams;
   onClear: () => void;
 }) {
-  const { status, priority, customerId, slaBreached } = filters;
+  const { status, priority, customerId, slaBreached, assigneeId, teamId } = filters;
+  const teams = useTeams({ pageSize: 200 });
   return (
     <>
       <Select
@@ -260,6 +318,24 @@ function TicketFilterInputs({
             value === null ? null : value === 'breached' ? 'true' : 'false',
           )
         }
+        clearable
+      />
+      <Select
+        label="Assignee"
+        placeholder="All"
+        data={ASSIGNEE_FILTERS}
+        value={assigneeId ?? null}
+        onChange={(value) => list.setFilter('assigneeId', value)}
+        clearable
+      />
+      <Select
+        label="Team"
+        placeholder="All"
+        data={(teams.data?.items ?? []).map((team) => ({ value: team.id, label: team.name }))}
+        value={teamId ?? null}
+        onChange={(value) => list.setFilter('teamId', value)}
+        error={teams.isError ? 'The teams did not load.' : undefined}
+        searchable
         clearable
       />
       {customerId ? (

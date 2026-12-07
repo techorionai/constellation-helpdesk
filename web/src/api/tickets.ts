@@ -70,3 +70,24 @@ export function useUpdateTicket() {
     },
   });
 }
+
+export type TicketAssignmentUpdate = components['schemas']['TicketAssignmentUpdate'];
+
+/**
+ * Assign a ticket. The body replaces the full assignment. The response holds the full ticket, so
+ * it goes into the cache. The lists load again (D7). There is no optimistic update.
+ */
+export function useAssignTicket() {
+  const api = useHelpdeskApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: TicketAssignmentUpdate }) =>
+      unwrap(
+        api.PUT('/v1/tickets/{ticketId}/assignment', { params: { path: { ticketId: id } }, body }),
+      ),
+    onSuccess: (ticket) => {
+      client.setQueryData(ticketKeys.detail(ticket.id), ticket);
+      void client.invalidateQueries({ queryKey: ticketKeys.lists() });
+    },
+  });
+}

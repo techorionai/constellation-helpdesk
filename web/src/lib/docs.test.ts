@@ -16,4 +16,13 @@ describe('docs', () => {
       expect(text).toContain('No help desk role');
     }
   });
+
+  // U18
+  it('U18 the user guide has no "Not available yet" text for the assignee, and the UI doc names /teams', () => {
+    const guide = readFileSync(resolve(process.cwd(), '..', 'docs', 'user-guide.md'), 'utf8');
+    const section = guide.split('## Not available yet')[1]?.split(/\n## /)[0] ?? '';
+    expect(section).not.toMatch(/assignee|team/i);
+    const ui = readFileSync(resolve(process.cwd(), '..', 'docs', 'web-ui.md'), 'utf8');
+    expect(ui).toContain('/teams');
+  });
 });
