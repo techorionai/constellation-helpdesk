@@ -49,6 +49,16 @@ func (s *Server) TicketsList(ctx context.Context, req gen.TicketsListRequestObje
 		id := req.Params.CustomerId.String()
 		q.CustomerID = &id
 	}
+	if req.Params.TeamId != nil {
+		id := req.Params.TeamId.String()
+		q.TeamID = &id
+	}
+	q.AssigneeID = req.Params.AssigneeId
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q.Principal = p
 	if req.Params.PageSize != nil {
 		size := int(*req.Params.PageSize)
 		q.PageSize = &size
@@ -151,5 +161,35 @@ func (s *Server) TicketsUpdate(ctx context.Context, req gen.TicketsUpdateRequest
 	return gen.TicketsUpdate200JSONResponse{
 		Body:    body,
 		Headers: gen.TicketsUpdate200ResponseHeaders{CacheControl: cacheControl, Pragma: pragma},
+	}, nil
+}
+
+// TicketsAssign implements gen.StrictServerInterface.
+func (s *Server) TicketsAssign(ctx context.Context, req gen.TicketsAssignRequestObject) (gen.TicketsAssignResponseObject, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Body == nil {
+		return nil, errNoBody
+	}
+	in := domain.AssignmentInput{}
+	if req.Body.TeamId != nil {
+		in.TeamID = req.Body.TeamId.String()
+	}
+	if req.Body.AssigneeId != nil {
+		in.AssigneeID = *req.Body.AssigneeId
+	}
+	t, err := s.d.AssignTicket.Execute(ctx, commands.AssignTicket{ID: req.TicketId.String(), Input: in, Principal: p})
+	if err != nil {
+		return nil, err
+	}
+	body, err := apimap.Ticket(t)
+	if err != nil {
+		return nil, err
+	}
+	return gen.TicketsAssign200JSONResponse{
+		Body:    body,
+		Headers: gen.TicketsAssign200ResponseHeaders{CacheControl: cacheControl, Pragma: pragma},
 	}, nil
 }

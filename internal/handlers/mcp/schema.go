@@ -133,6 +133,13 @@ func buildOperation(root, raw map[string]any) (operation, error) {
 		return op, err
 	}
 	responses, _ := raw["responses"].(map[string]any)
+	// A 204 response has no body. The output schema is the closed empty object,
+	// and the tool returns {}.
+	if _, ok := responses["204"].(map[string]any); ok {
+		if op.Output, err = toSchema(map[string]any{"type": "object", "additionalProperties": false}); err != nil {
+			return op, err
+		}
+	}
 	for _, code := range []string{"200", "201", "202"} {
 		resp, ok := responses[code].(map[string]any)
 		if !ok {

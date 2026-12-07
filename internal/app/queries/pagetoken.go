@@ -11,6 +11,7 @@ import (
 
 	"github.com/techorionai/constellation-helpdesk/internal/ports/customers"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/messages"
+	"github.com/techorionai/constellation-helpdesk/internal/ports/teams"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/tickets"
 )
 
@@ -21,6 +22,8 @@ const (
 	OpTicketsList   = "Tickets_list"
 	// OpTicketMessagesList is the operation of the list of the messages of a ticket.
 	OpTicketMessagesList = "TicketMessages_list"
+	// OpTeamsList is the operation of the list of the teams.
+	OpTeamsList = "Teams_list"
 )
 
 // checkBytes is the length of the check value at the end of a token.
@@ -43,6 +46,14 @@ type pageTokenBody struct {
 	Sla string `json:"b,omitempty"`
 	// Ticket is the ticket of a list of messages. A token works for this ticket only.
 	Ticket string `json:"t,omitempty"`
+	// Assignee is the filter assigneeId of a list of tickets as the request sent
+	// it, for example me. The token of one caller never gives the tickets of
+	// another caller.
+	Assignee string `json:"a,omitempty"`
+	// Team is the filter teamId of a list of tickets.
+	Team string `json:"m,omitempty"`
+	// Name is the name of the last team of a list of teams.
+	Name string `json:"n,omitempty"`
 }
 
 // EncodePageToken makes an opaque token for the list of customers. The token
@@ -55,10 +66,11 @@ func EncodePageToken(op string, c customers.Cursor) string {
 
 // encodeTicketPageToken makes the token for the list of tickets. The token has
 // the filters of the request.
-func encodeTicketPageToken(f tickets.Filter, c tickets.Cursor) string {
+func encodeTicketPageToken(f tickets.Filter, assignee string, c tickets.Cursor) string {
 	return encodeToken(pageTokenBody{
 		Op: OpTicketsList, Created: c.CreatedAt.UTC().Format(time.RFC3339Nano), ID: c.ID,
 		Status: string(f.Status), Priority: string(f.Priority), Customer: f.CustomerID, Sla: slaFilterText(f.SlaBreached),
+		Assignee: assignee, Team: f.TeamID,
 	})
 }
 
@@ -89,7 +101,8 @@ func encodeToken(b pageTokenBody) string {
 // changed.
 func decodePageToken(op, token string) (customers.Cursor, error) {
 	b, err := decodeToken(op, token)
-	if err != nil || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Ticket != "" || b.Sla != "" {
+	if err != nil || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Ticket != "" || b.Sla != "" ||
+		b.Assignee != "" || b.Team != "" || b.Name != "" {
 		return customers.Cursor{}, errPageToken
 	}
 	created, err := time.Parse(time.RFC3339Nano, b.Created)
@@ -102,9 +115,10 @@ func decodePageToken(op, token string) (customers.Cursor, error) {
 // decodeTicketPageToken reads a token of the list of tickets. It returns an
 // error for a token that is not valid, that has another operation, that has
 // other filters than f, or that was changed.
-func decodeTicketPageToken(f tickets.Filter, token string) (tickets.Cursor, error) {
+func decodeTicketPageToken(f tickets.Filter, assignee, token string) (tickets.Cursor, error) {
 	b, err := decodeToken(OpTicketsList, token)
-	if err != nil || b.Status != string(f.Status) || b.Priority != string(f.Priority) || b.Customer != f.CustomerID || b.Ticket != "" || b.Sla != slaFilterText(f.SlaBreached) {
+	if err != nil || b.Status != string(f.Status) || b.Priority != string(f.Priority) || b.Customer != f.CustomerID || b.Ticket != "" ||
+		b.Sla != slaFilterText(f.SlaBreached) || b.Assignee != assignee || b.Team != f.TeamID || b.Name != "" {
 		return tickets.Cursor{}, errPageToken
 	}
 	created, err := time.Parse(time.RFC3339Nano, b.Created)
@@ -127,7 +141,8 @@ func encodeMessagePageToken(ticketID string, c messages.Cursor) string {
 // operation or another ticket, or that was changed.
 func decodeMessagePageToken(ticketID, token string) (messages.Cursor, error) {
 	b, err := decodeToken(OpTicketMessagesList, token)
-	if err != nil || b.Ticket != ticketID || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Sla != "" {
+	if err != nil || b.Ticket != ticketID || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Sla != "" ||
+		b.Assignee != "" || b.Team != "" || b.Name != "" {
 		return messages.Cursor{}, errPageToken
 	}
 	created, err := time.Parse(time.RFC3339Nano, b.Created)
@@ -135,6 +150,23 @@ func decodeMessagePageToken(ticketID, token string) (messages.Cursor, error) {
 		return messages.Cursor{}, errPageToken
 	}
 	return messages.Cursor{CreatedAt: created, ID: b.ID}, nil
+}
+
+// encodeTeamPageToken makes the token for the list of teams. The token has the
+// name of the last team.
+func encodeTeamPageToken(c teams.Cursor) string {
+	return encodeToken(pageTokenBody{Op: OpTeamsList, ID: c.ID, Name: c.Name})
+}
+
+// decodeTeamPageToken reads a token of the list of teams. It returns an error for
+// a token that is not valid, that is for another operation, or that was changed.
+func decodeTeamPageToken(token string) (teams.Cursor, error) {
+	b, err := decodeToken(OpTeamsList, token)
+	if err != nil || b.Created != "" || b.Status != "" || b.Priority != "" || b.Customer != "" || b.Ticket != "" || b.Sla != "" ||
+		b.Assignee != "" || b.Team != "" || b.Name == "" || !validUUID(b.ID) {
+		return teams.Cursor{}, errPageToken
+	}
+	return teams.Cursor{Name: b.Name, ID: b.ID}, nil
 }
 
 func decodeToken(op, token string) (pageTokenBody, error) {

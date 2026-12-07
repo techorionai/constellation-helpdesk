@@ -13,18 +13,38 @@ var _ tickets.Repository = (*Tickets)(nil)
 // Tickets is a mock of the ticket store. Each method calls its function. A
 // method with no function returns no value and no error.
 type Tickets struct {
-	InsertFunc         func(ctx context.Context, t domain.Ticket) (int64, error)
-	GetForUpdateFunc   func(ctx context.Context, id string) (domain.Ticket, error)
-	UpdateFunc         func(ctx context.Context, t domain.Ticket) error
-	UpdateSlaFunc      func(ctx context.Context, t domain.Ticket) error
-	GetFunc            func(ctx context.Context, id string) (domain.Ticket, error)
-	ListFunc           func(ctx context.Context, f tickets.Filter, after *tickets.Cursor, limit int) ([]domain.Ticket, error)
-	UnavailableMatches func(err error) bool
+	InsertFunc           func(ctx context.Context, t domain.Ticket) (int64, error)
+	GetForUpdateFunc     func(ctx context.Context, id string) (domain.Ticket, error)
+	UpdateFunc           func(ctx context.Context, t domain.Ticket) error
+	UpdateSlaFunc        func(ctx context.Context, t domain.Ticket) error
+	UpdateAssignmentFunc func(ctx context.Context, id string, a *domain.Assignment) error
+	GetFunc              func(ctx context.Context, id string) (domain.Ticket, error)
+	ListFunc             func(ctx context.Context, f tickets.Filter, after *tickets.Cursor, limit int) ([]domain.Ticket, error)
+	UnavailableMatches   func(err error) bool
 
 	mu       sync.Mutex
 	inserted []domain.Ticket
 	updated  []domain.Ticket
 	slaWrote []domain.Ticket
+	assigned []*domain.Assignment
+}
+
+// AssignmentUpdated returns the assignments of the UpdateAssignment calls.
+func (m *Tickets) AssignmentUpdated() []*domain.Assignment {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]*domain.Assignment(nil), m.assigned...)
+}
+
+// UpdateAssignment records the assignment and calls UpdateAssignmentFunc.
+func (m *Tickets) UpdateAssignment(ctx context.Context, id string, a *domain.Assignment) error {
+	m.mu.Lock()
+	m.assigned = append(m.assigned, a)
+	m.mu.Unlock()
+	if m.UpdateAssignmentFunc != nil {
+		return m.UpdateAssignmentFunc(ctx, id, a)
+	}
+	return nil
 }
 
 // Inserted returns the tickets of the Insert calls.

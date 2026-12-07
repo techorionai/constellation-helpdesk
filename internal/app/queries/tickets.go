@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/techorionai/constellation-platform-go/auth"
+
 	apperrors "github.com/techorionai/constellation-helpdesk/internal/common/errors"
 	"github.com/techorionai/constellation-helpdesk/internal/domain"
 	"github.com/techorionai/constellation-helpdesk/internal/ports/tickets"
@@ -60,6 +62,13 @@ type ListTickets struct {
 	CustomerID *string
 	// SlaBreached is the filter slaBreached. A nil value is no filter.
 	SlaBreached *bool
+	// TeamID is the filter teamId. A nil value is no filter.
+	TeamID *string
+	// AssigneeID is the filter assigneeId: me, none, or a UUID. A nil value is no
+	// filter.
+	AssigneeID *string
+	// Principal is the caller. It gives the value of the filter me.
+	Principal auth.Principal
 }
 
 // ListTicketsResult is a page of tickets. NextPageToken is empty on the last
@@ -103,6 +112,30 @@ func (h *ListTicketsHandler) Execute(ctx context.Context, q ListTickets) (ListTi
 		f.CustomerID = *q.CustomerID
 	}
 	f.SlaBreached = q.SlaBreached
+	assignee := ""
+	noResult := false
+	if q.TeamID != nil {
+		if !validUUID(*q.TeamID) {
+			return ListTicketsResult{}, invalidParameter("The teamId is not valid.")
+		}
+		f.TeamID = *q.TeamID
+	}
+	if q.AssigneeID != nil {
+		assignee = *q.AssigneeID
+		switch {
+		case assignee == "none":
+			f.Unassigned = true
+		case assignee == domain.AssigneeMe:
+			// A principal ID that is not a UUID, for example a service client ID,
+			// owns no ticket.
+			f.AssigneeID = q.Principal.ID
+			noResult = !validUUID(f.AssigneeID)
+		case validUUID(assignee):
+			f.AssigneeID = assignee
+		default:
+			return ListTicketsResult{}, invalidParameter("The assigneeId is not valid.")
+		}
+	}
 	size := DefaultPageSize
 	if q.PageSize != nil {
 		size = *q.PageSize
@@ -115,11 +148,14 @@ func (h *ListTicketsHandler) Execute(ctx context.Context, q ListTickets) (ListTi
 		if len(q.PageToken) > MaxPageTokenLength {
 			return ListTicketsResult{}, apperrors.NewBadRequest(CodeInvalidPageToken, "The page token is not valid.")
 		}
-		c, err := decodeTicketPageToken(f, q.PageToken)
+		c, err := decodeTicketPageToken(f, assignee, q.PageToken)
 		if err != nil {
 			return ListTicketsResult{}, apperrors.NewBadRequest(CodeInvalidPageToken, "The page token is not valid.")
 		}
 		after = &c
+	}
+	if noResult {
+		return ListTicketsResult{Items: []domain.Ticket{}}, nil
 	}
 	items, err := h.repo.List(ctx, f, after, size+1)
 	if err != nil {
@@ -129,7 +165,7 @@ func (h *ListTicketsHandler) Execute(ctx context.Context, q ListTickets) (ListTi
 	if len(items) > size {
 		res.Items = items[:size]
 		last := res.Items[size-1]
-		res.NextPageToken = encodeTicketPageToken(f, tickets.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
+		res.NextPageToken = encodeTicketPageToken(f, assignee, tickets.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}
 	return res, nil
 }

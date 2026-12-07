@@ -39,6 +39,16 @@ const (
 	// ToolListSlaPolicies and ToolUpdateSlaPolicy are the tools of the SLA policies.
 	ToolListSlaPolicies = "list_sla_policies"
 	ToolUpdateSlaPolicy = "update_sla_policy"
+	// The tools of the teams, of the members, and of the assignment.
+	ToolListTeams        = "list_teams"
+	ToolGetTeam          = "get_team"
+	ToolCreateTeam       = "create_team"
+	ToolUpdateTeam       = "update_team"
+	ToolDeleteTeam       = "delete_team"
+	ToolListTeamMembers  = "list_team_members"
+	ToolAddTeamMember    = "add_team_member"
+	ToolRemoveTeamMember = "remove_team_member"
+	ToolAssignTicket     = "assign_ticket"
 )
 
 // toolDef is the fixed data of a tool. The write tools have the audit data of
@@ -67,6 +77,7 @@ const (
 	scopeTicketWrite   = "helpdesk:ticket:write"
 	scopeTicketReply   = "helpdesk:ticket:reply"
 	scopeSlaPolicy     = "helpdesk:sla_policy:write"
+	scopeTeamWrite     = "helpdesk:team:write"
 )
 
 const invalidNote = " A bad argument gives the error code invalid_arguments."
@@ -96,7 +107,7 @@ var toolDefs = []toolDef{
 	},
 	{
 		Name: ToolListTickets, Operation: "Tickets_list", Scopes: []string{scopeTicketRead},
-		Description: "List the tickets, newest first, one page at a time. The filters status, priority, customerId, and slaBreached combine with AND. A ticket has the field sla if it has an SLA timer. Scope: helpdesk:ticket:read. Error codes: invalid_page_token, invalid_parameter, unavailable." + invalidNote,
+		Description: "List the tickets, newest first, one page at a time. The filters status, priority, customerId, slaBreached, teamId, and assigneeId combine with AND. The value of assigneeId is me (the caller), none (no assignee), or a UUID. A ticket has the field sla if it has an SLA timer. A ticket has the field assignment if it has a team or an assignee. Scope: helpdesk:ticket:read. Error codes: invalid_page_token, invalid_parameter, unavailable." + invalidNote,
 	},
 	{
 		Name: ToolGetTicket, Operation: "Tickets_get", Scopes: []string{scopeTicketRead},
@@ -130,6 +141,48 @@ var toolDefs = []toolDef{
 		Description: "Replace the SLA policy of one priority. A target that is not in the arguments has no timer after the change. A change applies only to new tickets and to later priority changes. Scope: helpdesk:sla_policy:write. Error codes: sla_policy_not_found, validation_failed, unavailable." + invalidNote,
 		Action:      commands.ActionSlaPolicyUpdate, TargetType: commands.TargetSlaPolicy, IDProp: "priority", PriorityID: true,
 	},
+	{
+		Name: ToolListTeams, Operation: "Teams_list", Scopes: []string{scopeTicketRead},
+		Description: "List the teams in the order of the name in lower case, one page at a time. A team has the number of its members. Scope: helpdesk:ticket:read. Error codes: invalid_page_token, invalid_parameter, unavailable." + invalidNote,
+	},
+	{
+		Name: ToolGetTeam, Operation: "Teams_get", Scopes: []string{scopeTicketRead},
+		Description: "Get one team by ID. Scope: helpdesk:ticket:read. Error codes: team_not_found, unavailable." + invalidNote,
+	},
+	{
+		Name: ToolCreateTeam, Operation: "Teams_create", Scopes: []string{scopeTeamWrite},
+		Description: "Create a team. The name is unique. The compare ignores case. Scope: helpdesk:team:write. Error codes: team_name_taken, validation_failed, unavailable." + invalidNote,
+		Action:      commands.ActionTeamCreate, TargetType: commands.TargetTeam,
+	},
+	{
+		Name: ToolUpdateTeam, Operation: "Teams_update", Scopes: []string{scopeTeamWrite},
+		Description: "Change a team. A field that is not present does not change. You cannot clear the description. Scope: helpdesk:team:write. Error codes: team_not_found, team_name_taken, empty_update, validation_failed, unavailable." + invalidNote,
+		Action:      commands.ActionTeamUpdate, TargetType: commands.TargetTeam, IDProp: "teamId",
+	},
+	{
+		Name: ToolDeleteTeam, Operation: "Teams_delete", Scopes: []string{scopeTeamWrite},
+		Description: "Delete a team. A team that has a ticket with a status other than closed cannot be deleted. The result is an empty object. Scope: helpdesk:team:write. Error codes: team_not_found, team_in_use, unavailable." + invalidNote,
+		Action:      commands.ActionTeamDelete, TargetType: commands.TargetTeam, IDProp: "teamId",
+	},
+	{
+		Name: ToolListTeamMembers, Operation: "TeamMembers_list", Scopes: []string{scopeTicketRead},
+		Description: "List all members of a team in the order of addedAt. The result has no page token. Scope: helpdesk:ticket:read. Error codes: team_not_found, unavailable." + invalidNote,
+	},
+	{
+		Name: ToolAddTeamMember, Operation: "TeamMembers_add", Scopes: []string{scopeTeamWrite},
+		Description: "Add a principal to a team. A principal that is a member already gives the member with no change. A principal has the same principalType in all teams. A team has a maximum of 200 members. Scope: helpdesk:team:write. Error codes: team_not_found, team_member_limit, team_member_type_conflict, validation_failed, unavailable." + invalidNote,
+		Action:      commands.ActionTeamAddMember, TargetType: commands.TargetTeam, IDProp: "teamId",
+	},
+	{
+		Name: ToolRemoveTeamMember, Operation: "TeamMembers_remove", Scopes: []string{scopeTeamWrite},
+		Description: "Remove a principal from a team. The open tickets of the member keep their assignee. The result is an empty object. Scope: helpdesk:team:write. Error codes: team_not_found, team_member_not_found, unavailable." + invalidNote,
+		Action:      commands.ActionTeamRemoveMember, TargetType: commands.TargetTeam, IDProp: "teamId",
+	},
+	{
+		Name: ToolAssignTicket, Operation: "Tickets_assign", Scopes: []string{scopeTicketWrite},
+		Description: "Assign a ticket to a team and to one member. The arguments replace the full assignment. A field that is not present is cleared. A call with only ticketId clears the assignment. The value me for assigneeId is the caller. The assignee must be a member of the team, or of one or more teams if teamId is not present. A closed ticket cannot be assigned. Scope: helpdesk:ticket:write. Error codes: ticket_not_found, ticket_closed, team_unknown, assignee_not_member, validation_failed, unavailable." + invalidNote,
+		Action:      commands.ActionTicketAssign, TargetType: commands.TargetTicket, IDProp: "ticketId",
+	},
 }
 
 func defByName(name string) (toolDef, bool) {
@@ -157,6 +210,16 @@ type Deps struct {
 	// ListSlaPolicies and UpdateSlaPolicy are the use cases of the SLA policy tools.
 	ListSlaPolicies executor.ExecutorWithReturn[queries.ListSlaPolicies, []domain.SlaPolicy]
 	UpdateSlaPolicy executor.ExecutorWithReturn[commands.UpdateSlaPolicy, domain.SlaPolicy]
+	// The use cases of the teams, of the members, and of the assignment.
+	AssignTicket     executor.ExecutorWithReturn[commands.AssignTicket, domain.Ticket]
+	ListTeams        executor.ExecutorWithReturn[queries.ListTeams, queries.ListTeamsResult]
+	GetTeam          executor.ExecutorWithReturn[queries.GetTeam, domain.Team]
+	CreateTeam       executor.ExecutorWithReturn[commands.CreateTeam, domain.Team]
+	UpdateTeam       executor.ExecutorWithReturn[commands.UpdateTeam, domain.Team]
+	DeleteTeam       executor.Executor[commands.DeleteTeam]
+	ListTeamMembers  executor.ExecutorWithReturn[queries.ListTeamMembers, []domain.TeamMember]
+	AddTeamMember    executor.ExecutorWithReturn[commands.AddTeamMember, domain.TeamMember]
+	RemoveTeamMember executor.Executor[commands.RemoveTeamMember]
 }
 
 // Input types of the tools. The schemas come from the OpenAPI file.
@@ -172,6 +235,8 @@ type (
 		Priority    *string `json:"priority,omitempty"`
 		CustomerID  *string `json:"customerId,omitempty"`
 		SlaBreached *bool   `json:"slaBreached,omitempty"`
+		TeamID      *string `json:"teamId,omitempty"`
+		AssigneeID  *string `json:"assigneeId,omitempty"`
 	}
 	listSlaPoliciesIn struct{}
 	updateSlaPolicyIn struct {
@@ -215,6 +280,35 @@ type (
 		Text           string  `json:"text"`
 		IdempotencyKey *string `json:"idempotencyKey,omitempty"`
 	}
+	getTeamIn struct {
+		TeamID string `json:"teamId"`
+	}
+	createTeamIn struct {
+		Name        string  `json:"name"`
+		Description *string `json:"description,omitempty"`
+	}
+	updateTeamIn struct {
+		TeamID      string  `json:"teamId"`
+		Name        *string `json:"name,omitempty"`
+		Description *string `json:"description,omitempty"`
+	}
+	addTeamMemberIn struct {
+		TeamID        string `json:"teamId"`
+		PrincipalID   string `json:"principalId"`
+		PrincipalType string `json:"principalType"`
+	}
+	removeTeamMemberIn struct {
+		TeamID      string `json:"teamId"`
+		PrincipalID string `json:"principalId"`
+	}
+	assignTicketIn struct {
+		TicketID   string  `json:"ticketId"`
+		TeamID     *string `json:"teamId,omitempty"`
+		AssigneeID *string `json:"assigneeId,omitempty"`
+	}
+	// emptyOut is the output of a tool whose operation gives 204. It is the
+	// empty object.
+	emptyOut       struct{}
 	updateTicketIn struct {
 		TicketID    string  `json:"ticketId"`
 		Subject     *string `json:"subject,omitempty"`
@@ -224,7 +318,7 @@ type (
 	}
 )
 
-// Register adds the 13 tools to the server. The schemas come from the OpenAPI
+// Register adds the 22 tools to the server. The schemas come from the OpenAPI
 // file of the service.
 func Register(s *mcpserver.Server, d Deps) error {
 	ops, err := loadOperations(openapi.Spec)
@@ -269,6 +363,15 @@ func Register(s *mcpserver.Server, d Deps) error {
 	add(ToolReplyToTicket, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.replyToTicket) })
 	add(ToolListSlaPolicies, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.listSlaPolicies) })
 	add(ToolUpdateSlaPolicy, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.updateSlaPolicy) })
+	add(ToolListTeams, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.listTeams) })
+	add(ToolGetTeam, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.getTeam) })
+	add(ToolCreateTeam, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.createTeam) })
+	add(ToolUpdateTeam, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.updateTeam) })
+	add(ToolDeleteTeam, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.deleteTeam) })
+	add(ToolListTeamMembers, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.listTeamMembers) })
+	add(ToolAddTeamMember, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.addTeamMember) })
+	add(ToolRemoveTeamMember, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.removeTeamMember) })
+	add(ToolAssignTicket, func(sp mcpserver.ToolSpec) error { return mcpserver.AddTool(s, sp, d.assignTicket) })
 	return errors.Join(errs...)
 }
 
@@ -348,8 +451,18 @@ func (d Deps) updateCustomer(ctx context.Context, p auth.Principal, in updateCus
 	return apimap.Customer(c)
 }
 
-func (d Deps) listTickets(ctx context.Context, _ auth.Principal, in listTicketsIn) (gen.TicketPage, error) {
-	q := queries.ListTickets{PageSize: in.PageSize, Status: in.Status, Priority: in.Priority, SlaBreached: in.SlaBreached}
+func (d Deps) listTickets(ctx context.Context, p auth.Principal, in listTicketsIn) (gen.TicketPage, error) {
+	q := queries.ListTickets{
+		PageSize: in.PageSize, Status: in.Status, Priority: in.Priority, SlaBreached: in.SlaBreached,
+		AssigneeID: in.AssigneeID, Principal: p,
+	}
+	if in.TeamID != nil {
+		id, err := canonicalID("teamId", *in.TeamID)
+		if err != nil {
+			return gen.TicketPage{}, err
+		}
+		q.TeamID = &id
+	}
 	if in.CustomerID != nil {
 		id, err := canonicalID("customerId", *in.CustomerID)
 		if err != nil {
@@ -490,6 +603,146 @@ func (d Deps) updateSlaPolicy(ctx context.Context, p auth.Principal, in updateSl
 		return gen.SlaPolicy{}, toolError(ToolUpdateSlaPolicy, err)
 	}
 	return apimap.SlaPolicy(policy), nil
+}
+
+func (d Deps) listTeams(ctx context.Context, _ auth.Principal, in listIn) (gen.TeamPage, error) {
+	q := queries.ListTeams{PageSize: in.PageSize}
+	if in.PageToken != nil {
+		q.PageToken = *in.PageToken
+	}
+	res, err := d.ListTeams.Execute(mcpCtx(ctx), q)
+	if err != nil {
+		return gen.TeamPage{}, toolError(ToolListTeams, err)
+	}
+	items := make([]gen.Team, 0, len(res.Items))
+	for _, t := range res.Items {
+		item, err := apimap.Team(t)
+		if err != nil {
+			return gen.TeamPage{}, err
+		}
+		items = append(items, item)
+	}
+	page := gen.TeamPage{Items: items}
+	if res.NextPageToken != "" {
+		next := res.NextPageToken
+		page.NextPageToken = &next
+	}
+	return page, nil
+}
+
+func (d Deps) getTeam(ctx context.Context, _ auth.Principal, in getTeamIn) (gen.Team, error) {
+	id, err := canonicalID("teamId", in.TeamID)
+	if err != nil {
+		return gen.Team{}, err
+	}
+	t, err := d.GetTeam.Execute(mcpCtx(ctx), queries.GetTeam{ID: id})
+	if err != nil {
+		return gen.Team{}, toolError(ToolGetTeam, err)
+	}
+	return apimap.Team(t)
+}
+
+func (d Deps) createTeam(ctx context.Context, p auth.Principal, in createTeamIn) (gen.Team, error) {
+	t, err := d.CreateTeam.Execute(mcpCtx(ctx), commands.CreateTeam{
+		Input: domain.TeamInput{Name: in.Name, Description: in.Description}, Principal: p,
+	})
+	if err != nil {
+		return gen.Team{}, toolError(ToolCreateTeam, err)
+	}
+	return apimap.Team(t)
+}
+
+func (d Deps) updateTeam(ctx context.Context, p auth.Principal, in updateTeamIn) (gen.Team, error) {
+	id, err := canonicalID("teamId", in.TeamID)
+	if err != nil {
+		return gen.Team{}, err
+	}
+	t, err := d.UpdateTeam.Execute(mcpCtx(ctx), commands.UpdateTeam{
+		ID: id, Input: domain.TeamUpdateInput{Name: in.Name, Description: in.Description}, Principal: p,
+	})
+	if err != nil {
+		return gen.Team{}, toolError(ToolUpdateTeam, err)
+	}
+	return apimap.Team(t)
+}
+
+func (d Deps) deleteTeam(ctx context.Context, p auth.Principal, in getTeamIn) (emptyOut, error) {
+	id, err := canonicalID("teamId", in.TeamID)
+	if err != nil {
+		return emptyOut{}, err
+	}
+	if err := d.DeleteTeam.Execute(mcpCtx(ctx), commands.DeleteTeam{ID: id, Principal: p}); err != nil {
+		return emptyOut{}, toolError(ToolDeleteTeam, err)
+	}
+	return emptyOut{}, nil
+}
+
+func (d Deps) listTeamMembers(ctx context.Context, _ auth.Principal, in getTeamIn) (gen.TeamMemberList, error) {
+	id, err := canonicalID("teamId", in.TeamID)
+	if err != nil {
+		return gen.TeamMemberList{}, err
+	}
+	items, err := d.ListTeamMembers.Execute(mcpCtx(ctx), queries.ListTeamMembers{TeamID: id})
+	if err != nil {
+		return gen.TeamMemberList{}, toolError(ToolListTeamMembers, err)
+	}
+	return apimap.TeamMemberList(items)
+}
+
+func (d Deps) addTeamMember(ctx context.Context, p auth.Principal, in addTeamMemberIn) (gen.TeamMember, error) {
+	teamID, err := canonicalID("teamId", in.TeamID)
+	if err != nil {
+		return gen.TeamMember{}, err
+	}
+	principalID, err := canonicalID("principalId", in.PrincipalID)
+	if err != nil {
+		return gen.TeamMember{}, err
+	}
+	m, err := d.AddTeamMember.Execute(mcpCtx(ctx), commands.AddTeamMember{
+		TeamID: teamID, PrincipalID: principalID, PrincipalType: domain.TeamPrincipalType(in.PrincipalType), Principal: p,
+	})
+	if err != nil {
+		return gen.TeamMember{}, toolError(ToolAddTeamMember, err)
+	}
+	return apimap.TeamMember(m)
+}
+
+func (d Deps) removeTeamMember(ctx context.Context, p auth.Principal, in removeTeamMemberIn) (emptyOut, error) {
+	teamID, err := canonicalID("teamId", in.TeamID)
+	if err != nil {
+		return emptyOut{}, err
+	}
+	principalID, err := canonicalID("principalId", in.PrincipalID)
+	if err != nil {
+		return emptyOut{}, err
+	}
+	if err := d.RemoveTeamMember.Execute(mcpCtx(ctx), commands.RemoveTeamMember{
+		TeamID: teamID, PrincipalID: principalID, Principal: p,
+	}); err != nil {
+		return emptyOut{}, toolError(ToolRemoveTeamMember, err)
+	}
+	return emptyOut{}, nil
+}
+
+func (d Deps) assignTicket(ctx context.Context, p auth.Principal, in assignTicketIn) (gen.Ticket, error) {
+	id, err := canonicalID("ticketId", in.TicketID)
+	if err != nil {
+		return gen.Ticket{}, err
+	}
+	input := domain.AssignmentInput{}
+	if in.TeamID != nil {
+		if input.TeamID, err = canonicalID("teamId", *in.TeamID); err != nil {
+			return gen.Ticket{}, err
+		}
+	}
+	if in.AssigneeID != nil {
+		input.AssigneeID = *in.AssigneeID
+	}
+	t, err := d.AssignTicket.Execute(mcpCtx(ctx), commands.AssignTicket{ID: id, Input: input, Principal: p})
+	if err != nil {
+		return gen.Ticket{}, toolError(ToolAssignTicket, err)
+	}
+	return apimap.Ticket(t)
 }
 
 // canonicalID returns an ID in lower case text form. The schema pattern lets only

@@ -15,6 +15,8 @@ var (
 	ErrNotFound = errors.New("ticket not found")
 	// ErrCustomerUnknown means that the customer of the ticket does not exist.
 	ErrCustomerUnknown = errors.New("the customer does not exist")
+	// ErrTeamUnknown means that the team of an assignment does not exist.
+	ErrTeamUnknown = errors.New("the team does not exist")
 	// ErrUnavailable means that the store did not answer.
 	ErrUnavailable = errors.New("the store is not available")
 )
@@ -34,6 +36,12 @@ type Filter struct {
 	// SlaBreached is nil for no filter. True returns the tickets with a breached
 	// SLA target. False returns the tickets with no breached target.
 	SlaBreached *bool
+	// TeamID limits the list to the tickets of this team.
+	TeamID string
+	// AssigneeID limits the list to the tickets of this assignee. Unassigned
+	// limits the list to the tickets with no assignee. They are not both set.
+	AssigneeID string
+	Unassigned bool
 }
 
 // Repository stores the tickets. A method that changes data joins the
@@ -51,6 +59,10 @@ type Repository interface {
 	// UpdateSla writes the SLA state of a ticket only. It does not change
 	// updated_at.
 	UpdateSla(ctx context.Context, t domain.Ticket) error
+	// UpdateAssignment writes the assignment of a ticket. A nil assignment clears
+	// it. It does not change updated_at. It returns ErrTeamUnknown if the team
+	// does not exist.
+	UpdateAssignment(ctx context.Context, id string, a *domain.Assignment) error
 	// Get returns a ticket, or ErrNotFound.
 	Get(ctx context.Context, id string) (domain.Ticket, error)
 	// List returns at most limit tickets that match the filter, newest first,
