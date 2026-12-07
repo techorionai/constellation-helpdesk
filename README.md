@@ -8,6 +8,7 @@ This version has the customer operations: create, change, get, list, and lookup 
 
 ## Docs
 
+- [Using the help desk](docs/user-guide.md)
 - [Architecture](docs/architecture.md)
 - [Configuration](docs/configuration.md)
 - [API](docs/api.md)
@@ -15,6 +16,7 @@ This version has the customer operations: create, change, get, list, and lookup 
 - [Events and audit](docs/events-and-audit.md)
 - [Inbound email](docs/inbound-email.md)
 - [Web form](docs/web-form.md)
+- [SLA timers](docs/sla.md)
 - [Retention](docs/retention.md)
 - [Web UI](docs/web-ui.md)
 - [Development](docs/development.md)

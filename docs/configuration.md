@@ -2,6 +2,10 @@
 
 The service reads its settings from environment variables with the prefix `HELPDESK_`. A double underscore `__` separates the levels of a nested name. A variable with a `_FILE` form reads its value from a file where the platform-go package says so.
 
+## Names in the Compose install
+
+The service reads only the names of this page, with `__` between the levels. The Compose install of [constellation-deploy](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/configuration.md#names) uses other names in the `.env` file, and `compose.yaml` maps them to the names of this page. For example, the deploy name `HELPDESK_INBOUND_ADDRESSES` is the service name `HELPDESK_INBOUND__ADDRESSES`. A container that gets a deploy name directly ignores it and gives no error. For example, a container with `HELPDESK_INBOUND_ADDRESSES` keeps the inbound path off. See the names table in the deploy page for all names.
+
 ## Variables
 
 | Variable | Default | Rule | Use |
@@ -82,7 +86,7 @@ The revocation listener reads `events.stream:identity` with `XRANGE` and `XINFO 
 
 The inbound consumer reads `events.stream:email` with the consumer group `helpdesk`. The consumer selector gives the group commands on this stream only. The service has no group command on any other stream. If the user has no such right, the consumer logs an error and tries again with a backoff, and no email becomes a ticket.
 
-The `constellation-deploy` install gives these selectors. Give them before you start the image. The service cannot read any audit stream. The service sends no command to an audit index.
+The Compose install of [constellation-deploy](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/operations.md#valkey) gives these selectors. Give them before you start the image. The service cannot read any audit stream. The service sends no command to an audit index.
 
 The audit service reads only the audit streams of the apps in the trusted set `audit.apps`. Only the provisioner writes this set. As the Valkey admin, register the helpdesk service:
 

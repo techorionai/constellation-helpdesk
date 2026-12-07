@@ -1,5 +1,7 @@
 # Web UI
 
+For the tasks of each role, see the [user guide](user-guide.md).
+
 The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.4.2` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
 The UI has a page for each operation of the current API. For tickets and for customers, it has a list, a detail page, and a form for a new record. It also has the SLA policy page. It also has one public page, the request form at `/support`.
@@ -349,7 +351,7 @@ The UI reads the granted scopes from the `scope` field of the token response thr
 
 ## Local development
 
-1. Start the helpdesk service and its dependencies, for example with the Compose install of `constellation-deploy`.
+1. Start the helpdesk service and its dependencies, for example with the Compose install of [constellation-deploy](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/install.md).
 2. Add a public client with the redirect URI `http://127.0.0.1/auth/callback` to the clients file of identity.
 3. In `web/`, run `npm ci` and then `npm run dev`. The dev server proxies `/v1` and `/config.json` to `http://127.0.0.1:8080`. Set `HELPDESK_DEV_TARGET` to use another address.
 4. Open `http://127.0.0.1:5173`. The issuer in `/config.json` must be an issuer that the browser can reach. The kit accepts `http` only for `localhost`, `127.0.0.1`, and `[::1]`.
