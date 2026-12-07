@@ -1,0 +1,73 @@
+# Using the help desk
+
+This page is for the people who use the help desk web UI, and for the admin who gives roles. For the settings of the service, see [Configuration](configuration.md). For the details of each page of the UI, see [Web UI](web-ui.md).
+
+## Sign in
+
+1. Open the URL of the help desk in a browser. The UI sends you to the login page of identity.
+2. Log in with your email and your password. Your admin sends you an invite email to set the password.
+3. The help desk opens. The navigation shows only the pages that your role permits.
+
+A user with no help desk role cannot use the help desk. Ask your admin for a role.
+
+If your admin changes your role, sign out and sign in again. A token that was issued before the change does not have the permissions of the new role.
+
+## Roles
+
+A role gives a set of permissions. The API checks the permissions on each request. The UI hides each action that your role does not permit.
+
+| Role | Permissions | What the role can do in the UI | MCP tools |
+| ---- | ----------- | ------------------------------ | --------- |
+| `helpdesk:viewer` | `helpdesk:ticket:read`, `helpdesk:customer:read` | See the ticket list, the tickets, the messages, the customers, and the SLA policies. | `list_tickets`, `get_ticket`, `list_ticket_messages`, `list_customers`, `get_customer`, `lookup_customer`, `list_sla_policies` |
+| `helpdesk:support_agent` | `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:ticket:reply`, `helpdesk:customer:read`, `helpdesk:customer:write` | Do all tasks of the viewer. Also make and change tickets, close tickets, send replies, and make and change customers. | All tools of the viewer. Also `create_ticket`, `update_ticket`, `reply_to_ticket`, `create_customer`, `update_customer` |
+| `helpdesk:admin` | `helpdesk:ticket:read`, `helpdesk:ticket:write`, `helpdesk:ticket:reply`, `helpdesk:customer:read`, `helpdesk:customer:write`, `helpdesk:sla_policy:write` | Do all tasks of the support agent. Also change the SLA policies. | All 13 tools. Also `update_sla_policy` |
+
+The admin gives a role with the `assign-role` command of identity. The admin adds a new user with the `invite` command. The commands, with the Git Bash form for Windows, are in [step 8](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/install.md#step-8-give-the-admin-a-helpdesk-role) and [step 10](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/install.md#step-10-add-users-and-agents) of the install procedure of [constellation-deploy](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/install.md). Use the full role name, for example `helpdesk:support_agent`.
+
+## Tickets
+
+The page "Tickets" shows the tickets, with the newest first. Use the filters "Status", "Priority", and "SLA breached" to find tickets. Use "Next page" to see older tickets.
+
+A ticket has a subject, a description, a priority (`urgent`, `high`, `normal`, or `low`), and a status (`open`, `pending`, `resolved`, or `closed`). The channel of a ticket shows how it started, for example `API`, `Email`, or `Web form`.
+
+- **Open a ticket.** Select the subject in the list. The ticket page shows the fields, the SLA panel, and the conversation.
+- **Create a ticket.** Select "New ticket". Find the customer by exact email, or select one from the list. Write a subject and select a priority. This needs the permission `helpdesk:ticket:write`.
+- **Change a ticket.** Change the subject, the description, the priority, or the status on the ticket page, and save. This needs `helpdesk:ticket:write`.
+- **Close a ticket.** Set the status to `closed` and confirm. A closed ticket takes no new reply.
+- **Reply.** Write the text under the conversation and select "Send reply". This needs `helpdesk:ticket:reply`. The service sends the reply to the customer by email.
+
+Each reply shows its delivery state: `pending`, `accepted`, `sent`, or `failed`. A `failed` reply shows the reason, for example that the customer address is on the suppression list. A ticket of the web form or of an email shows the badge "Sender not verified" when the service has no proof of the sender address. Do not trust the sender of such a message.
+
+The SLA panel shows the due time of the first response and of the resolution, or "Breached" for a late target. See [SLA timers](sla.md) for the rules.
+
+## Customers
+
+The page "Customers" shows the customers. Find a customer by exact email with the lookup. The customer page shows the fields and the tickets of the customer.
+
+- **Create a customer.** Select "New customer", write the name and the email, and save. This needs `helpdesk:customer:write`.
+- **Change a customer.** Change the fields on the customer page and save. This needs `helpdesk:customer:write`.
+
+## Search
+
+Press Ctrl K to open the search. Enter the UUID of a ticket, or the exact email of a customer. The search shows the record. It does not search the text of tickets.
+
+## SLA policies
+
+The page "SLA policies" shows the targets for each priority, in minutes. An admin can change a target and save. An empty target means no timer. A change applies to new tickets and to later priority changes. Other roles see the table and cannot change it.
+
+## Agents and MCP tools
+
+An agent that uses the MCP server does the same tasks as a user, with the same roles. Each tool needs the permission of its operation. See [MCP server](mcp.md) for the tools and their scopes.
+
+## Not available yet
+
+The help desk does not have these features:
+
+- An assignee of a ticket, and teams. A later release adds them.
+- A free-text search of tickets and customers.
+- A download of an attachment. The UI shows the file name and the size only.
+- A merge of tickets.
+
+## How customers reach you
+
+A customer can send an email, use the web form, or use the API. The setup is in the install of [constellation-deploy](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/helpdesk.md). See [How customers reach you](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/customers.md). For the settings of the service, see [Inbound email](inbound-email.md) and [Web form](web-form.md).

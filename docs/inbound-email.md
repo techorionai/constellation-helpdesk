@@ -4,7 +4,7 @@ The helpdesk turns an inbound email into a ticket, or into a message on a ticket
 
 ## Set up
 
-1. In the email service, turn the inbound path on and add the support address as a recipient that the service accepts. The email service receives for the whole install, so the helpdesk filters by address.
+1. In the email service, use the SES provider, turn the inbound path on, and add the support address as a recipient that the service accepts. SES receives the email and sends an SNS notice to a public HTTPS endpoint of the email service. The email service receives for the whole install, so the helpdesk filters by address. The setup is in [How customers reach you](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/customers.md) and in [Inbound email in the helpdesk](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/helpdesk.md#inbound-email-in-the-helpdesk) of [constellation-deploy](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/install.md). The Compose install uses other variable names. See [Names in the Compose install](configuration.md#names-in-the-compose-install).
 2. Give the role `email:inbound_reader` to the client `helpdesk` in the clients file of identity. Give the Valkey user the consumer selector for `events.stream:email`. See `configuration.md`.
 3. Set `HELPDESK_INBOUND__ADDRESSES` to the support addresses. An empty list turns the path off. The consumer does not start, and the service makes no consumer group.
 4. Check the limits `HELPDESK_INBOUND__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR` and `HELPDESK_INBOUND__MAX_NEW_UNVERIFIED_TICKETS_PER_HOUR`. Lower the first value if a flood from many addresses of one domain is a risk.

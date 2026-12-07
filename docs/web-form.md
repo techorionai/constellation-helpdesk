@@ -1,6 +1,6 @@
 # Web form
 
-The web form lets a person on the internet send a request to the helpdesk with no account. The service makes a ticket with the channel `web`. The hosted page is part of the web UI of this service. The Compose settings are in another repository. This page describes the 2 public operations of the service.
+The web form lets a person on the internet send a request to the helpdesk with no account. The service makes a ticket with the channel `web`. The hosted page is part of the web UI of this service. The Compose settings are in [constellation-deploy](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/helpdesk.md#web-form-in-the-helpdesk). See also [How customers reach you](https://github.com/techorionai/constellation-deploy/blob/v0.21.2/docs/customers.md). The Compose install uses other variable names. See [Names in the Compose install](configuration.md#names-in-the-compose-install). This page describes the 2 public operations of the service.
 
 The web form is off by default. See `configuration.md` for the variables.
 
