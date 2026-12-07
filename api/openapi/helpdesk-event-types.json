@@ -563,6 +563,74 @@
       },
       "description": "The SLA policy of a priority changed.",
       "type": "helpdesk.sla_policy.updated"
+    },
+    {
+      "dataSchema": {
+        "$defs": {
+          "EventResourceId": {
+            "description": "A UUID in lowercase text form. The pattern is RE2 syntax.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "TeamPrincipalType": {
+            "anyOf": [
+              {
+                "const": "user",
+                "type": "string"
+              },
+              {
+                "const": "agent",
+                "type": "string"
+              }
+            ],
+            "description": "Type of the principal of a team member.\nA client must accept an unknown value in a response. A later release can add a value as a MINOR change.\nThe closed schema of the event data `TicketAssignedData` applies to the producer only. A consumer must accept an unknown `assigneeType`."
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Data of the event `helpdesk.ticket.assigned`. It has IDs only.\nAn assignment with no team and no assignee has no `teamId` and no `assigneeId`.",
+        "properties": {
+          "assigneeId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the assignee after the change."
+          },
+          "assigneeType": {
+            "$ref": "#/$defs/TeamPrincipalType",
+            "description": "Type of the assignee after the change."
+          },
+          "number": {
+            "description": "Number of the ticket.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "previousAssigneeId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the assignee before the change."
+          },
+          "previousTeamId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the team before the change."
+          },
+          "teamId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the team after the change."
+          },
+          "ticketId": {
+            "$ref": "#/$defs/EventResourceId",
+            "description": "ID of the ticket."
+          }
+        },
+        "required": [
+          "ticketId",
+          "number"
+        ],
+        "type": "object",
+        "unevaluatedProperties": {
+          "not": {}
+        }
+      },
+      "description": "The team or the assignee of a ticket changed.",
+      "type": "helpdesk.ticket.assigned"
     }
   ],
   "source": "/helpdesk"

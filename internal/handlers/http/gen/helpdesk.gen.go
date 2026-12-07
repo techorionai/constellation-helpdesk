@@ -18,6 +18,24 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for TeamPrincipalType.
+const (
+	TeamPrincipalTypeAgent TeamPrincipalType = "agent"
+	TeamPrincipalTypeUser  TeamPrincipalType = "user"
+)
+
+// Valid indicates whether the value is a known member of the TeamPrincipalType enum.
+func (e TeamPrincipalType) Valid() bool {
+	switch e {
+	case TeamPrincipalTypeAgent:
+		return true
+	case TeamPrincipalTypeUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TicketChannel.
 const (
 	Api   TicketChannel = "api"
@@ -41,22 +59,22 @@ func (e TicketChannel) Valid() bool {
 
 // Defines values for TicketMessageAuthorType.
 const (
-	Agent    TicketMessageAuthorType = "agent"
-	Service  TicketMessageAuthorType = "service"
-	User     TicketMessageAuthorType = "user"
-	Workflow TicketMessageAuthorType = "workflow"
+	TicketMessageAuthorTypeAgent    TicketMessageAuthorType = "agent"
+	TicketMessageAuthorTypeService  TicketMessageAuthorType = "service"
+	TicketMessageAuthorTypeUser     TicketMessageAuthorType = "user"
+	TicketMessageAuthorTypeWorkflow TicketMessageAuthorType = "workflow"
 )
 
 // Valid indicates whether the value is a known member of the TicketMessageAuthorType enum.
 func (e TicketMessageAuthorType) Valid() bool {
 	switch e {
-	case Agent:
+	case TicketMessageAuthorTypeAgent:
 		return true
-	case Service:
+	case TicketMessageAuthorTypeService:
 		return true
-	case User:
+	case TicketMessageAuthorTypeUser:
 		return true
-	case Workflow:
+	case TicketMessageAuthorTypeWorkflow:
 		return true
 	default:
 		return false
@@ -695,8 +713,89 @@ type SlaTarget struct {
 	StoppedAt *time.Time `json:"stoppedAt,omitempty"`
 }
 
+// Team A team of the helpdesk. A team has members. A ticket can have a team.
+type Team struct {
+	// CreatedAt Time when the team was created.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Description Description of the team.
+	Description *string `json:"description,omitempty"`
+
+	// Id ID of the team. A UUID in lowercase text form.
+	Id ResourceId `json:"id"`
+
+	// MemberCount Number of members of the team. A team has a maximum of 200 members.
+	MemberCount int32 `json:"memberCount"`
+
+	// Name Name of the team. The name is unique. The service ignores case when it compares names.
+	Name string `json:"name"`
+
+	// UpdatedAt Time when the team was changed.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// TeamCreate Request to create a team.
+type TeamCreate struct {
+	// Description Description of the team.
+	Description *string `json:"description,omitempty"`
+
+	// Name Name of the team. The name is unique. The service ignores case when it compares names.
+	Name string `json:"name"`
+}
+
+// TeamMember A member of a team.
+type TeamMember struct {
+	// AddedAt Time when the principal became a member.
+	AddedAt time.Time `json:"addedAt"`
+
+	// PrincipalId ID of the principal. A UUID in lowercase text form.
+	PrincipalId ResourceId `json:"principalId"`
+
+	// PrincipalType Type of the principal.
+	PrincipalType TeamPrincipalType `json:"principalType"`
+}
+
+// TeamMemberAdd Request to add a member to a team.
+type TeamMemberAdd struct {
+	// PrincipalType Type of the principal.
+	PrincipalType TeamPrincipalType `json:"principalType"`
+}
+
+// TeamMemberList All members of a team. The order is `addedAt`. It is not a cursor page. A team has a maximum of 200 members.
+type TeamMemberList struct {
+	// Items The members.
+	Items []TeamMember `json:"items"`
+}
+
+// TeamPage One page of teams. The order is `name` in lowercase, compared by Unicode code point, then `id`.
+type TeamPage struct {
+	// Items Items of the page.
+	Items []Team `json:"items"`
+
+	// NextPageToken Token for the next page. No value means that this is the last page.
+	NextPageToken *string `json:"nextPageToken,omitempty"`
+}
+
+// TeamPrincipalType Type of the principal of a team member.
+// A client must accept an unknown value in a response. A later release can add a value as a MINOR change.
+// The closed schema of the event data `TicketAssignedData` applies to the producer only. A consumer must accept an unknown `assigneeType`.
+type TeamPrincipalType string
+
+// TeamUpdate Request to change a team. A field that is not present does not change. The request needs at least one field.
+// A client cannot clear the description. To change it, send a new description of 1 to 500 characters.
+type TeamUpdate struct {
+	// Description Description of the team.
+	Description *string `json:"description,omitempty"`
+
+	// Name Name of the team. The name is unique. The service ignores case when it compares names.
+	Name *string `json:"name,omitempty"`
+}
+
 // Ticket A ticket of the helpdesk.
 type Ticket struct {
+	// Assignment Team and assignee of the ticket. Present only when the ticket has a team or an assignee.
+	Assignment *TicketAssignment `json:"assignment,omitempty"`
+
 	// Channel Channel of the ticket. A ticket that the API creates has the channel `api`.
 	Channel TicketChannel `json:"channel"`
 
@@ -729,6 +828,33 @@ type Ticket struct {
 
 	// UpdatedAt Time when the ticket was changed.
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// TicketAssignment The assignment of a ticket. It is present only when the ticket has a team or an assignee.
+// The service always writes `assigneeType` with `assigneeId`, and never writes one without the other.
+// The service never writes an assignment that has only `assignedAt`. The schema does not enforce these rules.
+type TicketAssignment struct {
+	// AssignedAt Time when the team or the assignee changed last.
+	AssignedAt time.Time `json:"assignedAt"`
+
+	// AssigneeId ID of the principal that owns the ticket.
+	AssigneeId *ResourceId `json:"assigneeId,omitempty"`
+
+	// AssigneeType Type of the principal that owns the ticket.
+	AssigneeType *TeamPrincipalType `json:"assigneeType,omitempty"`
+
+	// TeamId ID of the team of the ticket.
+	TeamId *ResourceId `json:"teamId,omitempty"`
+}
+
+// TicketAssignmentUpdate Request to assign a ticket. The body replaces the full assignment.
+// A field that is not present is cleared. The body `{}` clears the assignment.
+type TicketAssignmentUpdate struct {
+	// AssigneeId ID of the assignee, or `me`. The value `me` is the `sub` of the token.
+	AssigneeId *string `json:"assigneeId,omitempty"`
+
+	// TeamId ID of the team.
+	TeamId *ResourceId `json:"teamId,omitempty"`
 }
 
 // TicketChannel Channel through which the helpdesk got a ticket.
@@ -974,6 +1100,9 @@ type CursorPageParamsPageToken = string
 // IdempotencyKeyHeader defines model for IdempotencyKeyHeader.
 type IdempotencyKeyHeader = string
 
+// TicketFiltersAssigneeId defines model for TicketFilters.assigneeId.
+type TicketFiltersAssigneeId = string
+
 // TicketFiltersCustomerId A UUID in lowercase text form. The pattern is RE2 syntax.
 type TicketFiltersCustomerId = ResourceId
 
@@ -986,6 +1115,9 @@ type TicketFiltersSlaBreached = bool
 // TicketFiltersStatus Status of a ticket.
 type TicketFiltersStatus = TicketStatus
 
+// TicketFiltersTeamId A UUID in lowercase text form. The pattern is RE2 syntax.
+type TicketFiltersTeamId = ResourceId
+
 // TicketMessagePageParamsPageSize defines model for TicketMessagePageParams.pageSize.
 type TicketMessagePageParamsPageSize = int32
 
@@ -994,6 +1126,15 @@ type TicketMessagePageParamsPageToken = string
 
 // CustomersListParams defines parameters for CustomersList.
 type CustomersListParams struct {
+	// PageToken Opaque token from `nextPageToken` of the previous page.
+	PageToken *CursorPageParamsPageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
+
+	// PageSize Maximum number of items in the page.
+	PageSize *CursorPageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
+// TeamsListParams defines parameters for TeamsList.
+type TeamsListParams struct {
 	// PageToken Opaque token from `nextPageToken` of the previous page.
 	PageToken *CursorPageParamsPageToken `form:"pageToken,omitempty" json:"pageToken,omitempty"`
 
@@ -1020,6 +1161,13 @@ type TicketsListParams struct {
 
 	// SlaBreached `true` returns the tickets with a breached SLA target. `false` returns the tickets with no breached target.
 	SlaBreached *TicketFiltersSlaBreached `form:"slaBreached,omitempty" json:"slaBreached,omitempty"`
+
+	// TeamId Return only the tickets of this team.
+	TeamId *TicketFiltersTeamId `form:"teamId,omitempty" json:"teamId,omitempty"`
+
+	// AssigneeId Return only the tickets of this assignee. The value `me` is the `sub` of the token.
+	// If the `sub` is not a UUID, `me` gives an empty page. The value `none` gives the tickets that have no assignee.
+	AssigneeId *TicketFiltersAssigneeId `form:"assigneeId,omitempty" json:"assigneeId,omitempty"`
 }
 
 // TicketMessagesListParams defines parameters for TicketMessagesList.
@@ -1057,11 +1205,23 @@ type WebFormSubmitJSONRequestBody = WebFormSubmission
 // SlaPoliciesUpdateJSONRequestBody defines body for SlaPoliciesUpdate for application/json ContentType.
 type SlaPoliciesUpdateJSONRequestBody = SlaPolicyUpdate
 
+// TeamsCreateJSONRequestBody defines body for TeamsCreate for application/json ContentType.
+type TeamsCreateJSONRequestBody = TeamCreate
+
+// TeamsUpdateJSONRequestBody defines body for TeamsUpdate for application/json ContentType.
+type TeamsUpdateJSONRequestBody = TeamUpdate
+
+// TeamMembersAddJSONRequestBody defines body for TeamMembersAdd for application/json ContentType.
+type TeamMembersAddJSONRequestBody = TeamMemberAdd
+
 // TicketsCreateJSONRequestBody defines body for TicketsCreate for application/json ContentType.
 type TicketsCreateJSONRequestBody = TicketCreate
 
 // TicketsUpdateJSONRequestBody defines body for TicketsUpdate for application/json ContentType.
 type TicketsUpdateJSONRequestBody = TicketUpdate
+
+// TicketsAssignJSONRequestBody defines body for TicketsAssign for application/json ContentType.
+type TicketsAssignJSONRequestBody = TicketAssignmentUpdate
 
 // TicketMessagesReplyJSONRequestBody defines body for TicketMessagesReply for application/json ContentType.
 type TicketMessagesReplyJSONRequestBody = TicketReplyCreate
@@ -1220,6 +1380,30 @@ type ServerInterface interface {
 	// (PUT /v1/sla-policies/{priority})
 	SlaPoliciesUpdate(w http.ResponseWriter, r *http.Request, priority string)
 
+	// (GET /v1/teams)
+	TeamsList(w http.ResponseWriter, r *http.Request, params TeamsListParams)
+
+	// (POST /v1/teams)
+	TeamsCreate(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /v1/teams/{teamId})
+	TeamsDelete(w http.ResponseWriter, r *http.Request, teamId ResourceId)
+
+	// (GET /v1/teams/{teamId})
+	TeamsGet(w http.ResponseWriter, r *http.Request, teamId ResourceId)
+
+	// (PATCH /v1/teams/{teamId})
+	TeamsUpdate(w http.ResponseWriter, r *http.Request, teamId ResourceId)
+
+	// (GET /v1/teams/{teamId}/members)
+	TeamMembersList(w http.ResponseWriter, r *http.Request, teamId ResourceId)
+
+	// (DELETE /v1/teams/{teamId}/members/{principalId})
+	TeamMembersRemove(w http.ResponseWriter, r *http.Request, teamId ResourceId, principalId ResourceId)
+
+	// (PUT /v1/teams/{teamId}/members/{principalId})
+	TeamMembersAdd(w http.ResponseWriter, r *http.Request, teamId ResourceId, principalId ResourceId)
+
 	// (GET /v1/tickets)
 	TicketsList(w http.ResponseWriter, r *http.Request, params TicketsListParams)
 
@@ -1231,6 +1415,9 @@ type ServerInterface interface {
 
 	// (PATCH /v1/tickets/{ticketId})
 	TicketsUpdate(w http.ResponseWriter, r *http.Request, ticketId ResourceId)
+
+	// (PUT /v1/tickets/{ticketId}/assignment)
+	TicketsAssign(w http.ResponseWriter, r *http.Request, ticketId ResourceId)
 
 	// (GET /v1/tickets/{ticketId}/messages)
 	TicketMessagesList(w http.ResponseWriter, r *http.Request, ticketId ResourceId, params TicketMessagesListParams)
@@ -1442,6 +1629,240 @@ func (siw *ServerInterfaceWrapper) SlaPoliciesUpdate(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// TeamsList operation middleware
+func (siw *ServerInterfaceWrapper) TeamsList(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params TeamsListParams
+
+	// ------------- Optional query parameter "pageToken" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "pageToken", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pageToken"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageToken", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "pageSize", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pageSize"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamsList(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TeamsCreate operation middleware
+func (siw *ServerInterfaceWrapper) TeamsCreate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamsCreate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TeamsDelete operation middleware
+func (siw *ServerInterfaceWrapper) TeamsDelete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamsDelete(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TeamsGet operation middleware
+func (siw *ServerInterfaceWrapper) TeamsGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamsGet(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TeamsUpdate operation middleware
+func (siw *ServerInterfaceWrapper) TeamsUpdate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamsUpdate(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TeamMembersList operation middleware
+func (siw *ServerInterfaceWrapper) TeamMembersList(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamMembersList(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TeamMembersRemove operation middleware
+func (siw *ServerInterfaceWrapper) TeamMembersRemove(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "principalId" -------------
+	var principalId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "principalId", r.PathValue("principalId"), &principalId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "principalId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamMembersRemove(w, r, teamId, principalId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TeamMembersAdd operation middleware
+func (siw *ServerInterfaceWrapper) TeamMembersAdd(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "principalId" -------------
+	var principalId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "principalId", r.PathValue("principalId"), &principalId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "principalId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TeamMembersAdd(w, r, teamId, principalId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // TicketsList operation middleware
 func (siw *ServerInterfaceWrapper) TicketsList(w http.ResponseWriter, r *http.Request) {
 
@@ -1529,6 +1950,32 @@ func (siw *ServerInterfaceWrapper) TicketsList(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "teamId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "teamId", r.URL.Query(), &params.TeamId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "teamId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "assigneeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "assigneeId", r.URL.Query(), &params.AssigneeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "assigneeId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "assigneeId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TicketsList(w, r, params)
 	}))
@@ -1597,6 +2044,32 @@ func (siw *ServerInterfaceWrapper) TicketsUpdate(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TicketsUpdate(w, r, ticketId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TicketsAssign operation middleware
+func (siw *ServerInterfaceWrapper) TicketsAssign(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ticketId" -------------
+	var ticketId ResourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ticketId", r.PathValue("ticketId"), &ticketId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ticketId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TicketsAssign(w, r, ticketId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1840,10 +2313,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/public/web-form/submissions", wrapper.WebFormSubmit)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/sla-policies", wrapper.SlaPoliciesList)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/sla-policies/{priority}", wrapper.SlaPoliciesUpdate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/teams", wrapper.TeamsList)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/teams", wrapper.TeamsCreate)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/teams/{teamId}", wrapper.TeamsDelete)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/teams/{teamId}", wrapper.TeamsGet)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/teams/{teamId}", wrapper.TeamsUpdate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/teams/{teamId}/members", wrapper.TeamMembersList)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/teams/{teamId}/members/{principalId}", wrapper.TeamMembersRemove)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/teams/{teamId}/members/{principalId}", wrapper.TeamMembersAdd)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets", wrapper.TicketsList)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tickets", wrapper.TicketsCreate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets/{ticketId}", wrapper.TicketsGet)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/tickets/{ticketId}", wrapper.TicketsUpdate)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/tickets/{ticketId}/assignment", wrapper.TicketsAssign)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tickets/{ticketId}/messages", wrapper.TicketMessagesList)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tickets/{ticketId}/replies", wrapper.TicketMessagesReply)
 
@@ -3490,6 +3972,1554 @@ func (response SlaPoliciesUpdate503ApplicationProblemPlusJSONResponse) VisitSlaP
 	return err
 }
 
+type TeamsListRequestObject struct {
+	Params TeamsListParams
+}
+
+type TeamsListResponseObject interface {
+	VisitTeamsListResponse(w http.ResponseWriter) error
+}
+
+type TeamsList200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsList200JSONResponse struct {
+	Body    TeamPage
+	Headers TeamsList200ResponseHeaders
+}
+
+func (response TeamsList200JSONResponse) VisitTeamsListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsList400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsList400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamsList400ResponseHeaders
+}
+
+func (response TeamsList400ApplicationProblemPlusJSONResponse) VisitTeamsListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsList401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsList401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamsList401ResponseHeaders
+}
+
+func (response TeamsList401ApplicationProblemPlusJSONResponse) VisitTeamsListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsList403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsList403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamsList403ResponseHeaders
+}
+
+func (response TeamsList403ApplicationProblemPlusJSONResponse) VisitTeamsListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsList500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsList500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamsList500ResponseHeaders
+}
+
+func (response TeamsList500ApplicationProblemPlusJSONResponse) VisitTeamsListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsList503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamsList503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamsList503ResponseHeaders
+}
+
+func (response TeamsList503ApplicationProblemPlusJSONResponse) VisitTeamsListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreateRequestObject struct {
+	Body *TeamsCreateJSONRequestBody
+}
+
+type TeamsCreateResponseObject interface {
+	VisitTeamsCreateResponse(w http.ResponseWriter) error
+}
+
+type TeamsCreate201ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsCreate201JSONResponse struct {
+	Body    Team
+	Headers TeamsCreate201ResponseHeaders
+}
+
+func (response TeamsCreate201JSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreate400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsCreate400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamsCreate400ResponseHeaders
+}
+
+func (response TeamsCreate400ApplicationProblemPlusJSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreate401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsCreate401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamsCreate401ResponseHeaders
+}
+
+func (response TeamsCreate401ApplicationProblemPlusJSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreate403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsCreate403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamsCreate403ResponseHeaders
+}
+
+func (response TeamsCreate403ApplicationProblemPlusJSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreate409ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsCreate409ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskConflict
+	Headers TeamsCreate409ResponseHeaders
+}
+
+func (response TeamsCreate409ApplicationProblemPlusJSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreate422ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsCreate422ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnprocessableContent
+	Headers TeamsCreate422ResponseHeaders
+}
+
+func (response TeamsCreate422ApplicationProblemPlusJSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreate500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsCreate500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamsCreate500ResponseHeaders
+}
+
+func (response TeamsCreate500ApplicationProblemPlusJSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsCreate503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamsCreate503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamsCreate503ResponseHeaders
+}
+
+func (response TeamsCreate503ApplicationProblemPlusJSONResponse) VisitTeamsCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsDeleteRequestObject struct {
+	TeamId ResourceId `json:"teamId"`
+}
+
+type TeamsDeleteResponseObject interface {
+	VisitTeamsDeleteResponse(w http.ResponseWriter) error
+}
+
+type TeamsDelete204ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsDelete204Response struct {
+	Headers TeamsDelete204ResponseHeaders
+}
+
+func (response TeamsDelete204Response) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(204)
+	return nil
+}
+
+type TeamsDelete400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsDelete400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamsDelete400ResponseHeaders
+}
+
+func (response TeamsDelete400ApplicationProblemPlusJSONResponse) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsDelete401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsDelete401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamsDelete401ResponseHeaders
+}
+
+func (response TeamsDelete401ApplicationProblemPlusJSONResponse) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsDelete403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsDelete403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamsDelete403ResponseHeaders
+}
+
+func (response TeamsDelete403ApplicationProblemPlusJSONResponse) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsDelete404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsDelete404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TeamsDelete404ResponseHeaders
+}
+
+func (response TeamsDelete404ApplicationProblemPlusJSONResponse) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsDelete409ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsDelete409ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskConflict
+	Headers TeamsDelete409ResponseHeaders
+}
+
+func (response TeamsDelete409ApplicationProblemPlusJSONResponse) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsDelete500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsDelete500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamsDelete500ResponseHeaders
+}
+
+func (response TeamsDelete500ApplicationProblemPlusJSONResponse) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsDelete503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamsDelete503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamsDelete503ResponseHeaders
+}
+
+func (response TeamsDelete503ApplicationProblemPlusJSONResponse) VisitTeamsDeleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsGetRequestObject struct {
+	TeamId ResourceId `json:"teamId"`
+}
+
+type TeamsGetResponseObject interface {
+	VisitTeamsGetResponse(w http.ResponseWriter) error
+}
+
+type TeamsGet200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsGet200JSONResponse struct {
+	Body    Team
+	Headers TeamsGet200ResponseHeaders
+}
+
+func (response TeamsGet200JSONResponse) VisitTeamsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsGet400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsGet400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamsGet400ResponseHeaders
+}
+
+func (response TeamsGet400ApplicationProblemPlusJSONResponse) VisitTeamsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsGet401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsGet401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamsGet401ResponseHeaders
+}
+
+func (response TeamsGet401ApplicationProblemPlusJSONResponse) VisitTeamsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsGet403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsGet403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamsGet403ResponseHeaders
+}
+
+func (response TeamsGet403ApplicationProblemPlusJSONResponse) VisitTeamsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsGet404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsGet404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TeamsGet404ResponseHeaders
+}
+
+func (response TeamsGet404ApplicationProblemPlusJSONResponse) VisitTeamsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsGet500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsGet500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamsGet500ResponseHeaders
+}
+
+func (response TeamsGet500ApplicationProblemPlusJSONResponse) VisitTeamsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsGet503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamsGet503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamsGet503ResponseHeaders
+}
+
+func (response TeamsGet503ApplicationProblemPlusJSONResponse) VisitTeamsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdateRequestObject struct {
+	TeamId ResourceId `json:"teamId"`
+	Body   *TeamsUpdateJSONRequestBody
+}
+
+type TeamsUpdateResponseObject interface {
+	VisitTeamsUpdateResponse(w http.ResponseWriter) error
+}
+
+type TeamsUpdate200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate200JSONResponse struct {
+	Body    Team
+	Headers TeamsUpdate200ResponseHeaders
+}
+
+func (response TeamsUpdate200JSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamsUpdate400ResponseHeaders
+}
+
+func (response TeamsUpdate400ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamsUpdate401ResponseHeaders
+}
+
+func (response TeamsUpdate401ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamsUpdate403ResponseHeaders
+}
+
+func (response TeamsUpdate403ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TeamsUpdate404ResponseHeaders
+}
+
+func (response TeamsUpdate404ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate409ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate409ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskConflict
+	Headers TeamsUpdate409ResponseHeaders
+}
+
+func (response TeamsUpdate409ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate422ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate422ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnprocessableContent
+	Headers TeamsUpdate422ResponseHeaders
+}
+
+func (response TeamsUpdate422ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamsUpdate500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamsUpdate500ResponseHeaders
+}
+
+func (response TeamsUpdate500ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamsUpdate503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamsUpdate503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamsUpdate503ResponseHeaders
+}
+
+func (response TeamsUpdate503ApplicationProblemPlusJSONResponse) VisitTeamsUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersListRequestObject struct {
+	TeamId ResourceId `json:"teamId"`
+}
+
+type TeamMembersListResponseObject interface {
+	VisitTeamMembersListResponse(w http.ResponseWriter) error
+}
+
+type TeamMembersList200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersList200JSONResponse struct {
+	Body    TeamMemberList
+	Headers TeamMembersList200ResponseHeaders
+}
+
+func (response TeamMembersList200JSONResponse) VisitTeamMembersListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersList400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersList400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamMembersList400ResponseHeaders
+}
+
+func (response TeamMembersList400ApplicationProblemPlusJSONResponse) VisitTeamMembersListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersList401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersList401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamMembersList401ResponseHeaders
+}
+
+func (response TeamMembersList401ApplicationProblemPlusJSONResponse) VisitTeamMembersListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersList403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersList403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamMembersList403ResponseHeaders
+}
+
+func (response TeamMembersList403ApplicationProblemPlusJSONResponse) VisitTeamMembersListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersList404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersList404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TeamMembersList404ResponseHeaders
+}
+
+func (response TeamMembersList404ApplicationProblemPlusJSONResponse) VisitTeamMembersListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersList500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersList500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamMembersList500ResponseHeaders
+}
+
+func (response TeamMembersList500ApplicationProblemPlusJSONResponse) VisitTeamMembersListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersList503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamMembersList503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamMembersList503ResponseHeaders
+}
+
+func (response TeamMembersList503ApplicationProblemPlusJSONResponse) VisitTeamMembersListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersRemoveRequestObject struct {
+	TeamId      ResourceId `json:"teamId"`
+	PrincipalId ResourceId `json:"principalId"`
+}
+
+type TeamMembersRemoveResponseObject interface {
+	VisitTeamMembersRemoveResponse(w http.ResponseWriter) error
+}
+
+type TeamMembersRemove204ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersRemove204Response struct {
+	Headers TeamMembersRemove204ResponseHeaders
+}
+
+func (response TeamMembersRemove204Response) VisitTeamMembersRemoveResponse(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(204)
+	return nil
+}
+
+type TeamMembersRemove400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersRemove400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamMembersRemove400ResponseHeaders
+}
+
+func (response TeamMembersRemove400ApplicationProblemPlusJSONResponse) VisitTeamMembersRemoveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersRemove401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersRemove401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamMembersRemove401ResponseHeaders
+}
+
+func (response TeamMembersRemove401ApplicationProblemPlusJSONResponse) VisitTeamMembersRemoveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersRemove403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersRemove403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamMembersRemove403ResponseHeaders
+}
+
+func (response TeamMembersRemove403ApplicationProblemPlusJSONResponse) VisitTeamMembersRemoveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersRemove404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersRemove404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TeamMembersRemove404ResponseHeaders
+}
+
+func (response TeamMembersRemove404ApplicationProblemPlusJSONResponse) VisitTeamMembersRemoveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersRemove500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersRemove500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamMembersRemove500ResponseHeaders
+}
+
+func (response TeamMembersRemove500ApplicationProblemPlusJSONResponse) VisitTeamMembersRemoveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersRemove503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamMembersRemove503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamMembersRemove503ResponseHeaders
+}
+
+func (response TeamMembersRemove503ApplicationProblemPlusJSONResponse) VisitTeamMembersRemoveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAddRequestObject struct {
+	TeamId      ResourceId `json:"teamId"`
+	PrincipalId ResourceId `json:"principalId"`
+	Body        *TeamMembersAddJSONRequestBody
+}
+
+type TeamMembersAddResponseObject interface {
+	VisitTeamMembersAddResponse(w http.ResponseWriter) error
+}
+
+type TeamMembersAdd200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd200JSONResponse struct {
+	Body    TeamMember
+	Headers TeamMembersAdd200ResponseHeaders
+}
+
+func (response TeamMembersAdd200JSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TeamMembersAdd400ResponseHeaders
+}
+
+func (response TeamMembersAdd400ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TeamMembersAdd401ResponseHeaders
+}
+
+func (response TeamMembersAdd401ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TeamMembersAdd403ResponseHeaders
+}
+
+func (response TeamMembersAdd403ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TeamMembersAdd404ResponseHeaders
+}
+
+func (response TeamMembersAdd404ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd409ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd409ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskConflict
+	Headers TeamMembersAdd409ResponseHeaders
+}
+
+func (response TeamMembersAdd409ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd422ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd422ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnprocessableContent
+	Headers TeamMembersAdd422ResponseHeaders
+}
+
+func (response TeamMembersAdd422ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TeamMembersAdd500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TeamMembersAdd500ResponseHeaders
+}
+
+func (response TeamMembersAdd500ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TeamMembersAdd503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TeamMembersAdd503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TeamMembersAdd503ResponseHeaders
+}
+
+func (response TeamMembersAdd503ApplicationProblemPlusJSONResponse) VisitTeamMembersAddResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TicketsListRequestObject struct {
 	Params TicketsListParams
 }
@@ -4211,6 +6241,235 @@ func (response TicketsUpdate503ApplicationProblemPlusJSONResponse) VisitTicketsU
 	return err
 }
 
+type TicketsAssignRequestObject struct {
+	TicketId ResourceId `json:"ticketId"`
+	Body     *TicketsAssignJSONRequestBody
+}
+
+type TicketsAssignResponseObject interface {
+	VisitTicketsAssignResponse(w http.ResponseWriter) error
+}
+
+type TicketsAssign200ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign200JSONResponse struct {
+	Body    Ticket
+	Headers TicketsAssign200ResponseHeaders
+}
+
+func (response TicketsAssign200JSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign400ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign400ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskBadRequest
+	Headers TicketsAssign400ResponseHeaders
+}
+
+func (response TicketsAssign400ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign401ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign401ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnauthorized
+	Headers TicketsAssign401ResponseHeaders
+}
+
+func (response TicketsAssign401ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign403ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign403ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskForbidden
+	Headers TicketsAssign403ResponseHeaders
+}
+
+func (response TicketsAssign403ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign404ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign404ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskNotFound
+	Headers TicketsAssign404ResponseHeaders
+}
+
+func (response TicketsAssign404ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign409ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign409ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskConflict
+	Headers TicketsAssign409ResponseHeaders
+}
+
+func (response TicketsAssign409ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign422ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign422ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskUnprocessableContent
+	Headers TicketsAssign422ResponseHeaders
+}
+
+func (response TicketsAssign422ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign500ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+}
+
+type TicketsAssign500ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskInternalServerError
+	Headers TicketsAssign500ResponseHeaders
+}
+
+func (response TicketsAssign500ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TicketsAssign503ResponseHeaders struct {
+	CacheControl string
+	Pragma       string
+	RetryAfter   *int32
+}
+
+type TicketsAssign503ApplicationProblemPlusJSONResponse struct {
+	Body    HelpdeskServiceUnavailable
+	Headers TicketsAssign503ResponseHeaders
+}
+
+func (response TicketsAssign503ApplicationProblemPlusJSONResponse) VisitTicketsAssignResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.Header().Set("Pragma", fmt.Sprint(response.Headers.Pragma))
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TicketMessagesListRequestObject struct {
 	TicketId ResourceId `json:"ticketId"`
 	Params   TicketMessagesListParams
@@ -4708,6 +6967,30 @@ type StrictServerInterface interface {
 	// (PUT /v1/sla-policies/{priority})
 	SlaPoliciesUpdate(ctx context.Context, request SlaPoliciesUpdateRequestObject) (SlaPoliciesUpdateResponseObject, error)
 
+	// (GET /v1/teams)
+	TeamsList(ctx context.Context, request TeamsListRequestObject) (TeamsListResponseObject, error)
+
+	// (POST /v1/teams)
+	TeamsCreate(ctx context.Context, request TeamsCreateRequestObject) (TeamsCreateResponseObject, error)
+
+	// (DELETE /v1/teams/{teamId})
+	TeamsDelete(ctx context.Context, request TeamsDeleteRequestObject) (TeamsDeleteResponseObject, error)
+
+	// (GET /v1/teams/{teamId})
+	TeamsGet(ctx context.Context, request TeamsGetRequestObject) (TeamsGetResponseObject, error)
+
+	// (PATCH /v1/teams/{teamId})
+	TeamsUpdate(ctx context.Context, request TeamsUpdateRequestObject) (TeamsUpdateResponseObject, error)
+
+	// (GET /v1/teams/{teamId}/members)
+	TeamMembersList(ctx context.Context, request TeamMembersListRequestObject) (TeamMembersListResponseObject, error)
+
+	// (DELETE /v1/teams/{teamId}/members/{principalId})
+	TeamMembersRemove(ctx context.Context, request TeamMembersRemoveRequestObject) (TeamMembersRemoveResponseObject, error)
+
+	// (PUT /v1/teams/{teamId}/members/{principalId})
+	TeamMembersAdd(ctx context.Context, request TeamMembersAddRequestObject) (TeamMembersAddResponseObject, error)
+
 	// (GET /v1/tickets)
 	TicketsList(ctx context.Context, request TicketsListRequestObject) (TicketsListResponseObject, error)
 
@@ -4719,6 +7002,9 @@ type StrictServerInterface interface {
 
 	// (PATCH /v1/tickets/{ticketId})
 	TicketsUpdate(ctx context.Context, request TicketsUpdateRequestObject) (TicketsUpdateResponseObject, error)
+
+	// (PUT /v1/tickets/{ticketId}/assignment)
+	TicketsAssign(ctx context.Context, request TicketsAssignRequestObject) (TicketsAssignResponseObject, error)
 
 	// (GET /v1/tickets/{ticketId}/messages)
 	TicketMessagesList(ctx context.Context, request TicketMessagesListRequestObject) (TicketMessagesListResponseObject, error)
@@ -5025,6 +7311,235 @@ func (sh *strictHandler) SlaPoliciesUpdate(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// TeamsList operation middleware
+func (sh *strictHandler) TeamsList(w http.ResponseWriter, r *http.Request, params TeamsListParams) {
+	var request TeamsListRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamsList(ctx, request.(TeamsListRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamsList")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamsListResponseObject); ok {
+		if err := validResponse.VisitTeamsListResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TeamsCreate operation middleware
+func (sh *strictHandler) TeamsCreate(w http.ResponseWriter, r *http.Request) {
+	var request TeamsCreateRequestObject
+
+	var body TeamsCreateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamsCreate(ctx, request.(TeamsCreateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamsCreate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamsCreateResponseObject); ok {
+		if err := validResponse.VisitTeamsCreateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TeamsDelete operation middleware
+func (sh *strictHandler) TeamsDelete(w http.ResponseWriter, r *http.Request, teamId ResourceId) {
+	var request TeamsDeleteRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamsDelete(ctx, request.(TeamsDeleteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamsDelete")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamsDeleteResponseObject); ok {
+		if err := validResponse.VisitTeamsDeleteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TeamsGet operation middleware
+func (sh *strictHandler) TeamsGet(w http.ResponseWriter, r *http.Request, teamId ResourceId) {
+	var request TeamsGetRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamsGet(ctx, request.(TeamsGetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamsGet")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamsGetResponseObject); ok {
+		if err := validResponse.VisitTeamsGetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TeamsUpdate operation middleware
+func (sh *strictHandler) TeamsUpdate(w http.ResponseWriter, r *http.Request, teamId ResourceId) {
+	var request TeamsUpdateRequestObject
+
+	request.TeamId = teamId
+
+	var body TeamsUpdateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamsUpdate(ctx, request.(TeamsUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamsUpdate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamsUpdateResponseObject); ok {
+		if err := validResponse.VisitTeamsUpdateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TeamMembersList operation middleware
+func (sh *strictHandler) TeamMembersList(w http.ResponseWriter, r *http.Request, teamId ResourceId) {
+	var request TeamMembersListRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamMembersList(ctx, request.(TeamMembersListRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamMembersList")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamMembersListResponseObject); ok {
+		if err := validResponse.VisitTeamMembersListResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TeamMembersRemove operation middleware
+func (sh *strictHandler) TeamMembersRemove(w http.ResponseWriter, r *http.Request, teamId ResourceId, principalId ResourceId) {
+	var request TeamMembersRemoveRequestObject
+
+	request.TeamId = teamId
+	request.PrincipalId = principalId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamMembersRemove(ctx, request.(TeamMembersRemoveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamMembersRemove")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamMembersRemoveResponseObject); ok {
+		if err := validResponse.VisitTeamMembersRemoveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TeamMembersAdd operation middleware
+func (sh *strictHandler) TeamMembersAdd(w http.ResponseWriter, r *http.Request, teamId ResourceId, principalId ResourceId) {
+	var request TeamMembersAddRequestObject
+
+	request.TeamId = teamId
+	request.PrincipalId = principalId
+
+	var body TeamMembersAddJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TeamMembersAdd(ctx, request.(TeamMembersAddRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TeamMembersAdd")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TeamMembersAddResponseObject); ok {
+		if err := validResponse.VisitTeamMembersAddResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // TicketsList operation middleware
 func (sh *strictHandler) TicketsList(w http.ResponseWriter, r *http.Request, params TicketsListParams) {
 	var request TicketsListRequestObject
@@ -5134,6 +7649,39 @@ func (sh *strictHandler) TicketsUpdate(w http.ResponseWriter, r *http.Request, t
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TicketsUpdateResponseObject); ok {
 		if err := validResponse.VisitTicketsUpdateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TicketsAssign operation middleware
+func (sh *strictHandler) TicketsAssign(w http.ResponseWriter, r *http.Request, ticketId ResourceId) {
+	var request TicketsAssignRequestObject
+
+	request.TicketId = ticketId
+
+	var body TicketsAssignJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TicketsAssign(ctx, request.(TicketsAssignRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TicketsAssign")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TicketsAssignResponseObject); ok {
+		if err := validResponse.VisitTicketsAssignResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
