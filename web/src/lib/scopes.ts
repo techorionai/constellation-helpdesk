@@ -8,4 +8,5 @@ export const SCOPE = {
   customerRead: 'helpdesk:customer:read',
   customerWrite: 'helpdesk:customer:write',
   slaPolicyWrite: 'helpdesk:sla_policy:write',
+  teamWrite: 'helpdesk:team:write',
 } as const;

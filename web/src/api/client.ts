@@ -48,3 +48,20 @@ export async function unwrap<T>(
   if (data !== undefined && response.ok) return data;
   throw toProblem(error, response);
 }
+
+/**
+ * Wait for an openapi-fetch call with a 204 response. It gives nothing. It throws the Problem of a
+ * response that is not a success. A network error throws FAILED_PROBLEM.
+ */
+export async function unwrapEmpty(
+  call: Promise<{ data?: unknown; error?: unknown; response: Response }>,
+): Promise<void> {
+  let result: { error?: unknown; response: Response };
+  try {
+    result = await call;
+  } catch {
+    throw FAILED_PROBLEM;
+  }
+  if (result.response.ok) return;
+  throw toProblem(result.error, result.response);
+}

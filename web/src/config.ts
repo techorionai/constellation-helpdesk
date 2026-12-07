@@ -8,7 +8,7 @@ export interface AppConfig {
   clientId: string;
 }
 
-/** The 6 permission keys that the UI requests. Identity gives the intersection with the user. */
+/** The 7 permission keys that the UI requests. Identity gives the intersection with the user. */
 export const SCOPES: string[] = [
   SCOPE.ticketRead,
   SCOPE.ticketWrite,
@@ -16,6 +16,7 @@ export const SCOPES: string[] = [
   SCOPE.customerWrite,
   SCOPE.ticketReply,
   SCOPE.slaPolicyWrite,
+  SCOPE.teamWrite,
 ];
 
 /** Get /config.json. It throws an Error if the request or the body is not good. */

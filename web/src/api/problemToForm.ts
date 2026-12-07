@@ -7,6 +7,15 @@ export const TICKET_CLOSED_TEXT = 'This ticket is closed.';
 export const REPLY_IN_PROGRESS_TEXT = 'The reply is in progress. Try again.';
 export const SLA_POLICY_UNKNOWN_TEXT = 'This SLA policy does not exist.';
 export const LOOKUP_EMAIL_TEXT = 'Enter a valid email address.';
+export const TEAM_NAME_TAKEN_TEXT = 'A team with this name exists.';
+export const TEAM_EMPTY_UPDATE_TEXT = 'Change the name or the description first.';
+export const TEAM_IN_USE_TEXT = 'Open tickets use this team. Assign them to another team first.';
+export const ASSIGNEE_NOT_MEMBER_TEXT = 'This principal is not a member of the team.';
+export const TEAM_UNKNOWN_TEXT = 'This team does not exist now.';
+export const ASSIGN_CLOSED_TEXT = 'This ticket is closed. It cannot be assigned.';
+export const MEMBER_LIMIT_TEXT = 'A team has a maximum of 200 members.';
+export const MEMBER_TYPE_CONFLICT_TEXT =
+  'This ID is a member of another team with a different type.';
 
 /** The errors of a form. `fields` has the text for each field. */
 export interface FormErrors {
@@ -22,6 +31,8 @@ export interface ProblemToFormOptions {
   fields: string[];
   /** The request is a customer lookup. A 400 `invalid_request` is an error of the email field. */
   lookup?: boolean;
+  /** The request is a ticket assignment. A closed ticket gives the text of the assignment. */
+  assign?: boolean;
 }
 
 /** Map a Problem of the API to the errors of a form. */
@@ -52,7 +63,28 @@ export function problemToForm(problem: Problem, options: ProblemToFormOptions): 
       result.text = SLA_POLICY_UNKNOWN_TEXT;
       return result;
     case 'ticket_closed':
-      result.text = TICKET_CLOSED_TEXT;
+      result.text = options.assign ? ASSIGN_CLOSED_TEXT : TICKET_CLOSED_TEXT;
+      return result;
+    case 'team_name_taken':
+      result.fields['name'] = TEAM_NAME_TAKEN_TEXT;
+      return result;
+    case 'empty_update':
+      result.text = TEAM_EMPTY_UPDATE_TEXT;
+      return result;
+    case 'team_in_use':
+      result.text = TEAM_IN_USE_TEXT;
+      return result;
+    case 'assignee_not_member':
+      result.fields['assigneeId'] = ASSIGNEE_NOT_MEMBER_TEXT;
+      return result;
+    case 'team_unknown':
+      result.fields['teamId'] = TEAM_UNKNOWN_TEXT;
+      return result;
+    case 'team_member_limit':
+      result.fields['principalId'] = MEMBER_LIMIT_TEXT;
+      return result;
+    case 'team_member_type_conflict':
+      result.fields['principalId'] = MEMBER_TYPE_CONFLICT_TEXT;
       return result;
     case 'idempotency_request_in_progress':
       result.text = REPLY_IN_PROGRESS_TEXT;
@@ -80,6 +112,29 @@ export function problemToForm(problem: Problem, options: ProblemToFormOptions): 
 /** True if a Problem means that the page does not exist. */
 export function isNotFound(problem: Problem): boolean {
   return problem.code === 'ticket_not_found' || problem.code === 'customer_not_found';
+}
+
+/** The text of a red notification, for an action that has no form (D8). */
+export interface Notice {
+  title: string;
+  message: string;
+}
+
+/**
+ * The red notification for the Problem of an action with no form: "Assign to me", "Unassign",
+ * "Undo", "Add me", and `Remove` (D8). It uses the texts of the form errors.
+ */
+export function problemNotice(problem: Problem, options: ProblemToFormOptions): Notice {
+  if (problem.code === 'team_not_found') {
+    return { title: 'Team not found', message: 'The team does not exist now.' };
+  }
+  if (problem.code === 'team_member_not_found') {
+    return { title: 'Member not found', message: 'This member is not in the team now.' };
+  }
+  const errors = problemToForm(problem, options);
+  const message =
+    errors.text ?? Object.values(errors.fields)[0] ?? errors.problem?.title ?? 'Request failed';
+  return { title: 'The action failed', message };
 }
 
 /** The part of a Mantine form that `applyProblem` uses. */
