@@ -9,6 +9,7 @@ import {
   jsonResponse,
   problemResponse,
   renderRoute,
+  setViewportWidth,
   TICKET_ID,
   ticketOf,
 } from '../test/render';
@@ -64,8 +65,13 @@ describe('ticket page conversation', () => {
 
   // R-U6
   it('R-U6 shows the channel badge in the ticket list', async () => {
-    const { api } = fakeApi(() =>
-      jsonResponse({ items: [ticketOf(1, { channel: 'email' }), ticketOf(2, { channel: 'api' })] }),
+    setViewportWidth(1200);
+    const { api } = fakeApi((r) =>
+      r.url.pathname === '/v1/teams'
+        ? jsonResponse({ items: [] })
+        : jsonResponse({
+            items: [ticketOf(1, { channel: 'email' }), ticketOf(2, { channel: 'api' })],
+          }),
     );
     renderRoute(<TicketListPage />, '/tickets', '/tickets', api);
     await screen.findByRole('link', { name: '#1 Subject 1' });

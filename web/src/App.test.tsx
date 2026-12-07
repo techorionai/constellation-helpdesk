@@ -182,6 +182,23 @@ describe('AuthedApp', () => {
     expect(requests).toEqual([]);
   });
 
+  // U16
+  it('U16 shows the Teams nav item to a reader, and the page at /teams', async () => {
+    renderAuthed('/teams', [SCOPE.ticketRead]);
+    expect(await screen.findByRole('heading', { name: 'Teams' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Teams' })).toBeInTheDocument();
+  });
+
+  // U16
+  it('U16 hides the Teams nav item and shows the permission text without the read scope', async () => {
+    const { requests } = renderAuthed('/teams', [SCOPE.customerRead]);
+    expect(
+      await screen.findByText('You do not have permission to see this page.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Teams' })).not.toBeInTheDocument();
+    expect(requests).toEqual([]);
+  });
+
   it('shows the permission text for the new ticket page without the write scope', async () => {
     renderAuthed('/tickets/new', [SCOPE.ticketRead, SCOPE.customerRead]);
     expect(
@@ -194,7 +211,7 @@ describe('AuthedApp', () => {
   it('U20 each nav item has an icon of width 16', async () => {
     renderAuthed('/tickets');
     await screen.findByRole('heading', { name: 'Tickets' });
-    for (const name of ['Tickets', 'Customers', 'SLA policies']) {
+    for (const name of ['Tickets', 'Customers', 'Teams', 'SLA policies']) {
       const link = screen.getByRole('link', { name });
       expect(link.querySelector('svg')).toHaveAttribute('width', '16');
     }

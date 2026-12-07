@@ -132,7 +132,7 @@ test.describe('SLA', () => {
     const table = page.getByRole('table');
     await expect(table.getByRole('row', { name: /normal/ })).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
     const before = await apiCall('GET', '/v1/sla-policies');
     const result = await userApiCall(page, 'PUT', '/v1/sla-policies/high', {
       resolutionMinutes: 5000,
@@ -153,7 +153,7 @@ test.describe('SLA', () => {
     const lowDue = await page.getByRole('row', { name: /^First response/ }).innerText();
     await page.getByRole('combobox', { name: 'Priority', exact: true }).click();
     await page.getByRole('option', { name: 'urgent', exact: true }).click();
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Priority: urgent')).toBeVisible();
     await expect(page.getByRole('row', { name: /^First response/ })).not.toHaveText(lowDue);
     // The urgent first response target is 60 minutes, so the time left is less than 1 hour.

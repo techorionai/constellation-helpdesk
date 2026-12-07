@@ -65,7 +65,7 @@ test.describe('ticket pages and customer pages', () => {
     await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
     await choose(page, 'Status', 'resolved');
     await choose(page, 'Priority', 'urgent');
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Priority: urgent')).toBeVisible();
     // #31 I2
     await expect(page.getByText('Ticket saved')).toBeVisible();
@@ -155,7 +155,7 @@ test.describe('ticket pages and customer pages', () => {
     await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
     await expect(page.getByLabel('Ticket values')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Conversation' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
     const result = await userApiCall(page, 'PATCH', `/v1/tickets/${ticket.id}`, {
       priority: 'urgent',
