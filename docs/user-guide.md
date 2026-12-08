@@ -31,21 +31,22 @@ The admin gives a role with the `assign-role` command of identity. The admin add
 
 ## Tickets
 
-The page "Tickets" shows the tickets, with the newest first. Use the filters "Status", "Priority", "Assignee", "Team", and "SLA breached" to find tickets. The filter "Assignee" has "Assigned to me" and "Unassigned". The list shows the assignee of each ticket. For a person other than you, it shows the type and the first 8 characters of the ID, for example "User 0190f0e0". The UI does not show names of other people yet. Use "Next page" to see older tickets.
+The page "Tickets" shows the tickets, with the newest first. Use the filters "Status", "Priority", "Assignee", "Team", and "SLA breached" to find tickets. The filter "Assignee" has "Assigned to me" and "Unassigned". On a small screen, each ticket is a card with the subject, the status, the SLA text, and the assignee. The list shows the assignee of each ticket. For a person other than you, it shows the type and the first 8 characters of the ID, for example "User 0190f0e0". The UI does not show names of other people yet. The list shows the range of the page, for example "1 to 25". When the list has more than one page, use "Next page" to see older tickets.
 
 A ticket has a subject, a description, a priority (`urgent`, `high`, `normal`, or `low`), and a status (`open`, `pending`, `resolved`, or `closed`). The channel of a ticket shows how it started, for example `API`, `Email`, or `Web form`.
 
-- **Open a ticket.** Select the subject in the list. The ticket page shows the fields, the SLA panel, and the conversation.
+- **Open a ticket.** Select the subject in the list. The ticket page shows the conversation first. The header has the status and the priority as badges. The side panel has the customer, the team, the assignee, the SLA timers, and the channel and the times.
 - **Create a ticket.** Select "New ticket". Find the customer by exact email, or select one from the list. Write a subject and select a priority. This needs the permission `helpdesk:ticket:write`.
-- **Change a ticket.** Change the subject, the description, the priority, or the status on the ticket page, and save. This needs `helpdesk:ticket:write`.
-- **Close a ticket.** Set the status to `closed` and confirm. A closed ticket takes no new reply.
-- **Assign a ticket.** The section "Assignment" on the ticket page has the fields "Team" and "Assignee". Choose a team first. "Assignee" then shows the members of that team. Select "Save assignment". Only a member of a team can own a ticket. If you are a member of the team, select "Assign to me". This needs `helpdesk:ticket:write`. A closed ticket cannot be assigned.
-- **Unassign a ticket.** Select "Unassign". The ticket keeps its team and loses its assignee. The notification has an "Undo" button.
-- **Reply.** Write the text under the conversation and select "Send reply". This needs `helpdesk:ticket:reply`. The service sends the reply to the customer by email.
+- **Change a ticket.** Each change saves at once. Select the status badge or the priority badge and select a new value. To change the subject, select "Edit subject". To change the description, select "Edit description". Then select "Save". This needs `helpdesk:ticket:write`.
+- **Undo a change.** After a change of the status, the priority, the team, or the assignee, the notification has an "Undo" button. "Undo" puts back the old value.
+- **Close a ticket.** Set the status to "Closed" with the status badge. There is no confirmation, and you can use "Undo". A closed ticket takes no new reply. "Undo" of a change to "Resolved" or "Closed" changes only the status. The SLA timers stay stopped, because the ticket was resolved. The notification says this for a ticket with an SLA.
+- **Assign a ticket.** The side panel has the fields "Team" and "Assignee". Choose a team first. "Assignee" then shows the members of that team. A change of the team clears the assignee. Only a member of a team can own a ticket. If you are a member of the team, select "Assign to me" in the header. This needs `helpdesk:ticket:write`. A closed ticket cannot be assigned. Change the status to assign it.
+- **Unassign a ticket.** Use the clear button of the field "Assignee". The ticket keeps its team and loses its assignee. The notification has an "Undo" button.
+- **Reply.** Write the text under the conversation and select "Send". This needs `helpdesk:ticket:reply`. The service sends the reply to the customer by email. To send a reply and set the status in one step, select the arrow after "Send" and then "Send and set Resolved", for example. This needs `helpdesk:ticket:write` also. "Undo" of this action changes only the status. A closed ticket shows no composer. Change the status first.
 
-Each reply shows its delivery state: `pending`, `accepted`, `sent`, or `failed`. A `failed` reply shows the reason, for example that the customer address is on the suppression list. A ticket of the web form or of an email shows the badge "Sender not verified" when the service has no proof of the sender address. Do not trust the sender of such a message.
+Each reply shows its delivery state: "Pending", "Accepted", "Sent", or "Failed". A "Failed" reply shows the reason, for example that the customer address is on the suppression list. A message of the web form or of an email shows a warning when the service has no proof of the sender address. Do not trust the sender of such a message.
 
-The SLA panel shows the due time of the first response and of the resolution, or "Breached" for a late target. See [SLA timers](sla.md) for the rules.
+The SLA timers show the first response and the resolution, for example "Due in 20 minutes". The text is orange when little time is left and red when the target is late. See [SLA timers](sla.md) for the rules. The list and the ticket page show the same text and color.
 
 ## Customers
 
@@ -60,7 +61,7 @@ Press Ctrl K to open the search. Enter the UUID of a ticket, or the exact email 
 
 ## Teams
 
-The page "Teams" shows the teams. Select the name of a team to see its members. A change of an assignment does not change the field "Changed" of a ticket. The section "Assignment" shows the time of the assignment.
+The page "Teams" shows the teams. Select the name of a team to see its members. A change of an assignment does not change the time "Changed" of a ticket.
 
 - **Create a team.** Select "New team", write the name and the description, and save. This needs `helpdesk:team:write`.
 - **Rename a team.** Open the menu of the row and select "Rename". You can change the description, but you cannot remove it.
@@ -85,6 +86,7 @@ The help desk does not have these features:
 - A free-text search of tickets and customers.
 - A download of an attachment. The UI shows the file name and the size only.
 - A merge of tickets.
+- Internal notes and a list of events in the conversation. The service has no note kind and no event list yet.
 
 ## How customers reach you
 

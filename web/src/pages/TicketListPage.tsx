@@ -2,11 +2,14 @@ import { useState } from 'react';
 import {
   Anchor,
   Badge,
+  Box,
   Button,
+  Card,
   Drawer,
   EmptyState,
   Group,
   Select,
+  Skeleton,
   Stack,
   Text,
   type MantineTheme,
@@ -25,19 +28,19 @@ import {
 } from '@techorionai/constellation-ui-kit';
 import type { components } from '../api/schema';
 import { useTeams } from '../api/teams';
+import { useSlaPolicyList } from '../api/slaPolicies';
 import { useTickets, type Ticket } from '../api/tickets';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { InvalidPageAlert, ListPager, isInvalidPageToken } from '../components/ListPager';
 import { LoadError } from '../components/messages';
-import { PrincipalBadge } from '../components/PrincipalBadge';
+import { Person } from '../components/Person';
 import { SlaBadge } from '../components/SlaBadge';
-import { TableSkeleton } from '../components/TableSkeleton';
 import { RelativeTime } from '../components/Time';
 import { useNow } from '../components/useNow';
 import { isUuid } from '../lib/ids';
 import { NEWEST_FIRST, useListParams, type ListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
-import { statusColor } from '../lib/status';
+import { priorityLabel, statusColor, statusLabel } from '../lib/status';
 import classes from './TicketListPage.module.css';
 import { usePageTitle } from '../lib/pageTitle';
 
@@ -109,6 +112,7 @@ export function TicketListPage() {
   const filters = readFilters(list.params);
   const { status, priority, customerId, slaBreached, assigneeId, teamId } = filters;
   const now = useNow();
+  const policies = useSlaPolicyList();
   const [drawer, setDrawer] = useState(false);
 
   const query = useTickets({
@@ -128,6 +132,8 @@ export function TicketListPage() {
     {
       accessor: 'subject',
       title: 'Ticket',
+      // The subject has a minimum width, so a narrow table does not wrap it one word on a line (D11).
+      cellsClassName: classes.subjectCell,
       render: (ticket) => (
         <Anchor component={Link} to={`/tickets/${ticket.id}`}>
           {`#${ticket.number} ${ticket.subject}`}
@@ -139,28 +145,28 @@ export function TicketListPage() {
       title: 'Status',
       noWrap: true,
       cellsClassName: classes.badgeCell,
-      render: (ticket) => <Badge color={statusColor(ticket.status)}>{ticket.status}</Badge>,
+      render: (ticket) => <TicketStatus ticket={ticket} />,
     },
-    { accessor: 'priority', title: 'Priority', noWrap: true },
+    {
+      accessor: 'priority',
+      title: 'Priority',
+      noWrap: true,
+      render: (ticket) => priorityLabel(ticket.priority),
+    },
     {
       accessor: 'assignee',
       title: 'Assignee',
       noWrap: true,
-      render: ({ assignment }) =>
-        assignment?.assigneeId ? (
-          <PrincipalBadge id={assignment.assigneeId} type={assignment.assigneeType} />
-        ) : (
-          <Text size="sm" c="dimmed">
-            Unassigned
-          </Text>
-        ),
+      render: ({ assignment }) => <Assignee assignment={assignment} />,
     },
     {
       accessor: 'sla',
       title: 'SLA',
       noWrap: true,
       cellsClassName: classes.badgeCell,
-      render: (ticket) => <SlaBadge sla={ticket.sla} now={now} />,
+      render: (ticket) => (
+        <SlaBadge sla={ticket.sla} priority={ticket.priority} policies={policies} now={now} />
+      ),
     },
     {
       accessor: 'channel',
@@ -181,7 +187,7 @@ export function TicketListPage() {
 
   let body;
   if (query.isPending) {
-    body = <TableSkeleton label="Loading tickets" />;
+    body = <TicketsSkeleton />;
   } else if (query.isError && isInvalidPageToken(query.error)) {
     body = <InvalidPageAlert problem={query.error} list={list} />;
   } else if (query.isError) {
@@ -205,18 +211,35 @@ export function TicketListPage() {
   } else {
     body = (
       <>
-        <DataTable
-          {...dataTableDefaults}
+        {/* A CSS switch gives no layout shift at the first paint (D11). */}
+        <Box visibleFrom="sm">
+          <DataTable
+            {...dataTableDefaults}
+            aria-label="Tickets"
+            columns={columns}
+            records={query.data.items}
+            fetching={query.isPlaceholderData}
+          />
+        </Box>
+        <Stack
+          component="ul"
+          gap="sm"
+          m={0}
+          p={0}
+          hiddenFrom="sm"
           aria-label="Tickets"
-          columns={columns}
-          records={query.data.items}
-          fetching={query.isPlaceholderData}
-        />
+          className={classes.cards}
+        >
+          {query.data.items.map((ticket) => (
+            <TicketCard key={ticket.id} ticket={ticket} policies={policies} now={now} />
+          ))}
+        </Stack>
         <ListPager
           list={list}
           nextPageToken={query.data.nextPageToken}
           loading={query.isPlaceholderData}
           label="tickets"
+          count={query.data.items.length}
         />
       </>
     );
@@ -241,7 +264,7 @@ export function TicketListPage() {
         }
       />
       {/* One set of filter inputs is in the DOM: in the Group, or in the open Drawer. */}
-      <Group mb="md" align="flex-end" visibleFrom="sm">
+      <Group mb="md" align="flex-end" visibleFrom="sm" className={classes.filters}>
         {drawer ? null : inputs}
       </Group>
       <Group mb="md" hiddenFrom="sm">
@@ -264,6 +287,65 @@ export function TicketListPage() {
       </Drawer>
       {body}
     </>
+  );
+}
+
+/** The status badge of a ticket. The list and the page use the same texts and colors (D18). */
+function TicketStatus({ ticket }: { ticket: Ticket }) {
+  return <Badge color={statusColor(ticket.status)}>{statusLabel(ticket.status)}</Badge>;
+}
+
+function Assignee({ assignment }: { assignment: Ticket['assignment'] }) {
+  return assignment?.assigneeId ? (
+    <Person id={assignment.assigneeId} type={assignment.assigneeType} size="sm" />
+  ) : (
+    <Text size="sm" c="dimmed">
+      Unassigned
+    </Text>
+  );
+}
+
+/** A ticket below `sm`: the subject, the status, the SLA, and the assignee (D11). */
+function TicketCard({
+  ticket,
+  policies,
+  now,
+}: {
+  ticket: Ticket;
+  policies: ReturnType<typeof useSlaPolicyList>;
+  now: number;
+}) {
+  return (
+    <Card withBorder padding="sm" component="li" className={classes.card}>
+      <Stack gap="xs">
+        <Anchor component={Link} to={`/tickets/${ticket.id}`} className={classes.cardLink}>
+          {`#${ticket.number} ${ticket.subject}`}
+        </Anchor>
+        <Group gap="xs">
+          <TicketStatus ticket={ticket} />
+          <SlaBadge sla={ticket.sla} priority={ticket.priority} policies={policies} now={now} />
+        </Group>
+        <Assignee assignment={ticket.assignment} />
+      </Stack>
+    </Card>
+  );
+}
+
+/** The first load of the list: bars for the table, or cards below `sm` (guideline 8.3). */
+function TicketsSkeleton() {
+  return (
+    <div role="status" aria-label="Loading tickets">
+      <Stack gap="xs" visibleFrom="sm">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Skeleton key={index} h="xl" />
+        ))}
+      </Stack>
+      <Stack gap="sm" hiddenFrom="sm">
+        {Array.from({ length: 4 }, (_, index) => (
+          <Skeleton key={index} h="6rem" />
+        ))}
+      </Stack>
+    </div>
   );
 }
 

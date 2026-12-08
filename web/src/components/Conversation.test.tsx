@@ -52,10 +52,10 @@ describe('MessageItem', () => {
 
   // R-U5
   it.each([
-    ['pending', 'pending'],
-    ['accepted', 'accepted'],
-    ['sent', 'sent'],
-  ])('R-U5 shows the badge %s with no failure text', (status, label) => {
+    ['pending', 'Pending'],
+    ['accepted', 'Accepted'],
+    ['sent', 'Sent'],
+  ])('R-U5 and 47-U33 shows the badge %s with no failure text', (status, label) => {
     show({ kind: 'agent_reply', deliveryStatus: status as TicketMessage['deliveryStatus'] });
     expect(screen.getByText(label)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -73,7 +73,7 @@ describe('MessageItem', () => {
       deliveryStatus: 'failed',
       failureCode: code as TicketMessage['failureCode'],
     });
-    expect(screen.getByText('failed')).toBeInTheDocument();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 
@@ -95,18 +95,18 @@ describe('MessageItem', () => {
   });
 
   // R-U12
-  it('R-U12 shows the badge for senderVerified false and for a missing value, not for true', () => {
+  it('R-U12 shows one warning text for senderVerified false and for a missing value, not for true', () => {
+    const warning = 'The email checks found no proof of the sender address.';
     const { unmount } = show({ senderVerified: false });
-    expect(screen.getByText('Sender not verified')).toBeInTheDocument();
-    expect(
-      screen.getByText('The email checks found no proof of the sender address.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    // 47-U33: no "Sender not verified" badge
+    expect(screen.queryByText('Sender not verified')).toBeNull();
     unmount();
     const second = show({ senderVerified: undefined });
-    expect(screen.getByText('Sender not verified')).toBeInTheDocument();
+    expect(screen.getByText(warning)).toBeInTheDocument();
     second.unmount();
     show({ senderVerified: true });
-    expect(screen.queryByText('Sender not verified')).toBeNull();
+    expect(screen.queryByText(warning)).toBeNull();
   });
 
   // R-U15

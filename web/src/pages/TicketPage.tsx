@@ -1,48 +1,74 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Anchor,
-  Badge,
-  Button,
-  DataList,
-  Group,
-  Select,
-  Stack,
-  Text,
-  TextInput,
-  Textarea,
-} from '@mantine/core';
-import { schemaResolver, useForm } from '@mantine/form';
+import { useEffect, useRef, useState } from 'react';
+import { ActionIcon, Anchor, Breadcrumbs, Button, Skeleton, Stack, Text } from '@mantine/core';
+import { IconPencil } from '@tabler/icons-react';
 import { Link, useParams } from 'react-router';
 import {
-  ConfirmAction,
-  LoadingState,
+  ICON_SM,
+  ICON_STROKE_SM,
+  InlineSelect,
   PageHeader,
-  ScopeGate,
+  RecordDetailLayout,
+  notifyError,
+  notifySuccess,
+  notifyUndo,
   useAuth,
   type Problem,
 } from '@techorionai/constellation-ui-kit';
 import { useCustomer } from '../api/customers';
-import { applyProblem, isNotFound, type FormErrors } from '../api/problemToForm';
-import { useTicket, useUpdateTicket, type Ticket, type TicketUpdate } from '../api/tickets';
-import { AssignmentSection, type RegisterGuard } from '../components/AssignmentSection';
-import { ChannelBadge } from '../components/ChannelBadge';
+import { isNotFound, problemNotice, problemToForm } from '../api/problemToForm';
+import { useSlaPolicyList } from '../api/slaPolicies';
+import { useTicket, useUpdateTicket, type Ticket } from '../api/tickets';
+import { AssignmentFields, AssignToMeButton } from '../components/AssignmentSection';
 import { Conversation } from '../components/Conversation';
-import { FormMessage, LoadError } from '../components/messages';
+import { DescriptionField } from '../components/DescriptionField';
+import { LoadError } from '../components/messages';
 import { SlaPanel } from '../components/SlaPanel';
+import { SAVE_FAILED_TEXT, TextFieldEdit } from '../components/TextFieldEdit';
 import { DateTime } from '../components/Time';
-import { ReplyForm } from '../forms/ReplyForm';
-import { ticketUpdateSchema, type TicketUpdateValues } from '../forms/schemas';
-import { useRecordValues } from '../forms/useRecordValues';
+import {
+  CLOSED_COMPOSER_TEXT,
+  CLOSED_COMPOSER_VIEWER_TEXT,
+  ReplyForm,
+  statusChangeMessage,
+} from '../forms/ReplyForm';
+import { description as descriptionRule, subject as subjectRule } from '../forms/schemas';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { usePageTitle } from '../lib/pageTitle';
-import { notifySuccess } from '../lib/notify';
 import { SCOPE } from '../lib/scopes';
-import { statusColor } from '../lib/status';
+import {
+  PRIORITY_VALUES,
+  STATUS_VALUES,
+  priorityBadgeLabel,
+  priorityColor,
+  priorityLabel,
+  statusColor,
+  statusLabel,
+} from '../lib/status';
+import sideClasses from '../components/SidePanel.module.css';
 import { NotFound } from './NotFound';
-import { PRIORITIES, STATUSES } from './TicketListPage';
+import classes from './TicketPage.module.css';
 
-const FIELDS = ['subject', 'description', 'status', 'priority'];
+const STATUS_OPTIONS = STATUS_VALUES.map((value) => ({
+  value,
+  label: statusLabel(value),
+  color: statusColor(value),
+}));
+const PRIORITY_OPTIONS = PRIORITY_VALUES.map((value) => ({
+  value,
+  label: priorityBadgeLabel(value),
+  color: priorityColor(value),
+}));
+
+export const NO_CUSTOMER_PERMISSION_TEXT = 'You do not have permission to see the customer.';
+export const CUSTOMER_LOAD_FAILED_TEXT = 'The customer data did not load.';
+
+/** The words for the channel in the details text (D20). */
+const CHANNEL_WORDS: Record<string, string> = {
+  email: 'by email',
+  web: 'from the web form',
+  api: 'with the API',
+};
 
 /** The ticket page at /tickets/:ticketId. */
 export function TicketPage() {
@@ -51,236 +77,301 @@ export function TicketPage() {
   return <TicketView key={ticketId} ticketId={ticketId} />;
 }
 
+/** The breadcrumb of the page: "Tickets / #N". */
+function TicketBreadcrumbs({ number }: { number?: number }) {
+  return (
+    <Breadcrumbs>
+      <Anchor component={Link} to="/tickets">
+        Tickets
+      </Anchor>
+      {number !== undefined ? <Text span>{`#${number}`}</Text> : null}
+    </Breadcrumbs>
+  );
+}
+
+/** The text of a Problem for the error of a field. */
+function problemText(problem: Problem, field: string): string {
+  const errors = problemToForm(problem, { fields: [field] });
+  return errors.fields[field] ?? errors.text ?? errors.problem?.title ?? SAVE_FAILED_TEXT;
+}
+
 function TicketView({ ticketId }: { ticketId: string }) {
   const ticket = useTicket(ticketId);
-  // A router has one blocker, so the page has one guard for the ticket form and the assignment form.
-  const guards = useRef(new Map<string, () => boolean>());
-  const register = useCallback<RegisterGuard>((name, isDirty) => {
-    guards.current.set(name, isDirty);
-    return () => guards.current.delete(name);
-  }, []);
-  useUnsavedChangesGuard(() => [...guards.current.values()].some((isDirty) => isDirty()));
-  const customerId = ticket.data?.customerId ?? '';
+  const { hasScope } = useAuth();
+  const canWrite = hasScope(SCOPE.ticketWrite);
+  const canReply = hasScope(SCOPE.ticketReply);
   // The customer data and the link to the customer page need the customer read scope (13.2).
-  const canCustomers = useAuth().hasScope(SCOPE.customerRead);
+  const canCustomers = hasScope(SCOPE.customerRead);
+  const customerId = ticket.data?.customerId ?? '';
   const customer = useCustomer(customerId, { enabled: customerId !== '' && canCustomers });
-  // The title has the number and not the subject (D3). `NotFound` sets its own title (D15).
+  const policies = useSlaPolicyList();
+  const update = useUpdateTicket();
+
+  // The page keeps the text of the composer, so a change to `closed` and an Undo keep it (D16).
+  const [text, setText] = useState('');
+  const [editingSubject, setEditingSubject] = useState(false);
+  const [editingDescription, setEditingDescription] = useState(false);
+  const subjectButton = useRef<HTMLButtonElement>(null);
+  const restoreSubjectFocus = useRef(false);
+  // One guard for the composer text and the open edit views. A router has one blocker.
+  const dirty = text.trim() !== '' || editingSubject || editingDescription;
+  useUnsavedChangesGuard(() => dirty);
+  useEffect(() => {
+    if (!editingSubject && restoreSubjectFocus.current) {
+      restoreSubjectFocus.current = false;
+      subjectButton.current?.focus();
+    }
+  });
+
+  // The title has the number and not the subject (D10). `NotFound` sets its own title.
   const notFound = ticket.isError && isNotFound(ticket.error);
   usePageTitle(notFound ? null : ticket.data ? `Ticket ${ticket.data.number}` : 'Ticket');
 
-  if (ticket.isPending) return <LoadingState text="Loading the ticket" />;
+  if (ticket.isPending) return <TicketSkeleton />;
   if (ticket.isError) {
     return isNotFound(ticket.error) ? (
       <NotFound />
     ) : (
-      <LoadError problem={ticket.error} onRetry={() => void ticket.refetch()} />
+      <>
+        <PageHeader title="Ticket" breadcrumbs={<TicketBreadcrumbs />} />
+        <LoadError problem={ticket.error} onRetry={() => void ticket.refetch()} />
+      </>
     );
   }
   const data = ticket.data;
-  const customerLabel = customer.data
-    ? `${customer.data.name} (${customer.data.email})`
-    : customer.isError
-      ? 'Customer (the customer data did not load)'
-      : 'Customer';
+  const closed = data.status === 'closed';
+
+  function saveSubject(value: string): Promise<void> {
+    return update.mutateAsync({ id: data.id, body: { subject: value } }).then(
+      () => void notifySuccess('Subject changed', 'The subject is changed.'),
+      (problem: Problem) => Promise.reject(new Error(problemText(problem, 'subject'))),
+    );
+  }
+  function saveDescription(value: string): Promise<void> {
+    return update.mutateAsync({ id: data.id, body: { description: value } }).then(
+      () => void notifySuccess('Description changed', 'The description is changed.'),
+      (problem: Problem) => Promise.reject(new Error(problemText(problem, 'description'))),
+    );
+  }
+
+  const header = (
+    <>
+      <PageHeader
+        title={`#${data.number} ${data.subject}`}
+        breadcrumbs={<TicketBreadcrumbs number={data.number} />}
+        badges={
+          <>
+            {canWrite ? (
+              <ActionIcon
+                ref={subjectButton}
+                variant="subtle"
+                color="gray"
+                aria-label="Edit subject"
+                onClick={() => setEditingSubject(true)}
+              >
+                <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
+              </ActionIcon>
+            ) : null}
+            <TicketBadges ticket={data} canWrite={canWrite} />
+          </>
+        }
+        actions={<AssignToMeButton ticket={data} />}
+      />
+      {editingSubject ? (
+        <TextFieldEdit
+          label="Subject"
+          value={data.subject}
+          onSave={saveSubject}
+          validate={(value) => subjectRule(value) ?? null}
+          onClose={() => {
+            restoreSubjectFocus.current = true;
+            setEditingSubject(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+
+  const customerData = customer.data
+    ? { id: customer.data.id, name: customer.data.name }
+    : undefined;
+  const main = (
+    <Stack gap="lg">
+      <DescriptionField
+        value={data.description ?? ''}
+        canEdit={canWrite}
+        editing={editingDescription}
+        onEditingChange={setEditingDescription}
+        onSave={saveDescription}
+        validate={(value) => descriptionRule(data.description !== undefined)(value) ?? null}
+      />
+      <Conversation ticketId={data.id} customer={customerData} />
+      {canReply ? (
+        <div className={classes.composer}>
+          {closed ? (
+            <Text c="dimmed">{canWrite ? CLOSED_COMPOSER_TEXT : CLOSED_COMPOSER_VIEWER_TEXT}</Text>
+          ) : (
+            <ReplyForm ticket={data} value={text} onChange={setText} canSetStatus={canWrite} />
+          )}
+        </div>
+      ) : null}
+    </Stack>
+  );
+
+  const side = (
+    <Stack gap="lg">
+      <div>
+        <Text size="sm" c="dimmed">
+          Customer
+        </Text>
+        {!canCustomers ? (
+          <Text size="sm" c="dimmed">
+            {NO_CUSTOMER_PERMISSION_TEXT}
+          </Text>
+        ) : customer.data ? (
+          <>
+            <Anchor
+              component={Link}
+              to={`/customers/${data.customerId}`}
+              underline="always"
+              className={sideClasses.link}
+            >
+              {customer.data.name}
+            </Anchor>
+            <Text size="sm" c="dimmed">
+              {customer.data.email}
+            </Text>
+          </>
+        ) : customer.isError ? (
+          <Stack gap="xs" align="flex-start">
+            <Text size="sm">{CUSTOMER_LOAD_FAILED_TEXT}</Text>
+            <Button size="compact-sm" variant="default" onClick={() => void customer.refetch()}>
+              Try again
+            </Button>
+          </Stack>
+        ) : (
+          <Skeleton h="md" w="70%" mt={4} />
+        )}
+      </div>
+      <AssignmentFields ticket={data} />
+      <SlaPanel sla={data.sla} priority={data.priority} policies={policies} />
+      <Text size="xs" c="dimmed">
+        Created <DateTime value={data.createdAt} />
+        {CHANNEL_WORDS[data.channel] ? ` ${CHANNEL_WORDS[data.channel]}` : ''}. Changed{' '}
+        <DateTime value={data.updatedAt} />.
+      </Text>
+    </Stack>
+  );
+
+  return <RecordDetailLayout header={header} main={main} side={side} sideLabel="Ticket details" />;
+}
+
+/** The status and the priority as badges in the header (D6, D17, D18, D31). */
+function TicketBadges({ ticket, canWrite }: { ticket: Ticket; canWrite: boolean }) {
+  const update = useUpdateTicket();
+  const [pending, setPending] = useState<'status' | 'priority' | null>(null);
+  const [errors, setErrors] = useState<{ status?: string; priority?: string }>({});
+
+  /** Save one field. A success shows `notifyUndo`, and Undo sends the old value again. */
+  function change(
+    field: 'status' | 'priority',
+    body: { status: Ticket['status'] } | { priority: Ticket['priority'] },
+    undoBody: { status: Ticket['status'] } | { priority: Ticket['priority'] },
+    title: string,
+    message: string,
+  ) {
+    setErrors({});
+    setPending(field);
+    update
+      .mutateAsync({ id: ticket.id, body })
+      .then(
+        () => {
+          notifyUndo(title, message, () => {
+            update.mutateAsync({ id: ticket.id, body: undoBody }).catch((problem: Problem) => {
+              const notice = problemNotice(problem, { fields: [field] });
+              notifyError(notice.title, notice.message);
+            });
+          });
+        },
+        () => setErrors({ [field]: SAVE_FAILED_TEXT }),
+      )
+      .finally(() => setPending(null));
+  }
+
   return (
     <>
-      <PageHeader title={`Ticket ${data.number}`} description={data.subject} />
-      <Stack gap="xs" mb="lg">
-        <Text>
-          Status: <Badge color={statusColor(data.status)}>{data.status}</Badge>
-        </Text>
-        <Text>Priority: {data.priority}</Text>
-        <Text>
-          Channel: <ChannelBadge channel={data.channel} />
-        </Text>
-        <Text>
-          Customer:{' '}
-          {canCustomers ? (
-            <Anchor component={Link} to={`/customers/${data.customerId}`}>
-              {customerLabel}
-            </Anchor>
-          ) : (
-            customerLabel
-          )}
-        </Text>
-        <Text>Description: {data.description ?? 'No description.'}</Text>
-        <Text>
-          Created: <DateTime value={data.createdAt} />
-        </Text>
-        <Text>
-          Changed: <DateTime value={data.updatedAt} />
-        </Text>
-      </Stack>
-      <SlaPanel sla={data.sla} />
-      {/* The form stays for one ticket. New data of the ticket does not remove a change. */}
-      <ScopeGate scope={SCOPE.ticketWrite} fallback={<TicketValues ticket={data} />}>
-        <TicketForm key={data.id} ticket={data} register={register} />
-      </ScopeGate>
-      <AssignmentSection key={`assignment-${data.id}`} ticket={data} register={register} />
-      <Stack mt="xl" gap="lg">
-        <Conversation ticketId={data.id} />
-        {/* A closed ticket keeps the form, with "Send reply" disabled and the reason (D8). */}
-        <ScopeGate scope={SCOPE.ticketReply}>
-          <ReplyForm ticketId={data.id} closed={data.status === 'closed'} />
-        </ScopeGate>
-      </Stack>
+      <InlineSelect
+        variant="badge"
+        label="Status"
+        canEdit={canWrite}
+        value={ticket.status}
+        data={STATUS_OPTIONS}
+        pending={pending === 'status'}
+        {...(errors.status ? { error: errors.status } : {})}
+        onChange={(next) => {
+          if (next === null) return;
+          const value = next as Ticket['status'];
+          change(
+            'status',
+            { status: value },
+            { status: ticket.status },
+            'Status changed',
+            statusChangeMessage(value, ticket.status, ticket.sla !== undefined),
+          );
+        }}
+      />
+      <InlineSelect
+        variant="badge"
+        label="Priority"
+        canEdit={canWrite}
+        value={ticket.priority}
+        data={PRIORITY_OPTIONS}
+        pending={pending === 'priority'}
+        {...(errors.priority ? { error: errors.priority } : {})}
+        onChange={(next) => {
+          if (next === null) return;
+          const value = next as Ticket['priority'];
+          change(
+            'priority',
+            { priority: value },
+            { priority: ticket.priority },
+            'Priority changed',
+            `The priority is ${priorityLabel(value)}.`,
+          );
+        }}
+      />
     </>
   );
 }
 
-/** The values of a ticket for a user without the write scope (D7). */
-function TicketValues({ ticket }: { ticket: Ticket }) {
+/** The first load of the page: skeletons in the shape of the page (D30). */
+function TicketSkeleton() {
   return (
-    <DataList aria-label="Ticket values">
-      <DataList.Item>
-        <DataList.ItemLabel>Subject</DataList.ItemLabel>
-        <DataList.ItemValue>{ticket.subject}</DataList.ItemValue>
-      </DataList.Item>
-      <DataList.Item>
-        <DataList.ItemLabel>Description</DataList.ItemLabel>
-        <DataList.ItemValue>{ticket.description ?? 'No description.'}</DataList.ItemValue>
-      </DataList.Item>
-      <DataList.Item>
-        <DataList.ItemLabel>Status</DataList.ItemLabel>
-        <DataList.ItemValue>
-          <Badge color={statusColor(ticket.status)}>{ticket.status}</Badge>
-        </DataList.ItemValue>
-      </DataList.Item>
-      <DataList.Item>
-        <DataList.ItemLabel>Priority</DataList.ItemLabel>
-        <DataList.ItemValue>{ticket.priority}</DataList.ItemValue>
-      </DataList.Item>
-    </DataList>
-  );
-}
-
-/** The form values of a ticket. A ticket with no description has an empty text. */
-function valuesOf(ticket: Ticket): TicketUpdateValues {
-  return {
-    subject: ticket.subject,
-    description: ticket.description ?? '',
-    status: ticket.status,
-    priority: ticket.priority,
-  };
-}
-
-/**
- * The request body has only the fields that are not equal to the initial values. The initial
- * values are the values of the ticket. An empty description is never sent.
- */
-function changes(values: TicketUpdateValues, initial: TicketUpdateValues): TicketUpdate {
-  const body: TicketUpdate = {};
-  if (values.subject !== initial.subject) body.subject = values.subject;
-  if (values.description !== initial.description && values.description !== '') {
-    body.description = values.description;
-  }
-  if (values.status !== initial.status) body.status = values.status;
-  if (values.priority !== initial.priority) body.priority = values.priority;
-  return body;
-}
-
-interface Derived {
-  /** A field has a value that is not the value of the ticket. */
-  changed: boolean;
-  /** The status changes to closed. */
-  closing: boolean;
-  valid: boolean;
-}
-
-function TicketForm({ ticket, register }: { ticket: Ticket; register: RegisterGuard }) {
-  const update = useUpdateTicket();
-  const [general, setGeneral] = useState<FormErrors | null>(null);
-  const [derived, setDerived] = useState<Derived>({ changed: false, closing: false, valid: true });
-  const schema = ticketUpdateSchema(ticket.description !== undefined);
-  const record = useMemo(() => valuesOf(ticket), [ticket]);
-  // The derived state compares the values with the initial values of the form. They are the values
-  // of the ticket, also after new data of the ticket comes (`useRecordValues`).
-  const derive = (values: TicketUpdateValues): Derived => {
-    const initial = form.getInitialValues();
-    return {
-      changed:
-        Object.keys(changes(values, initial)).length > 0 ||
-        values.description !== initial.description,
-      closing: values.status === 'closed' && initial.status !== 'closed',
-      valid: schema.safeParse(values).success,
-    };
-  };
-  const form = useForm<TicketUpdateValues>({
-    mode: 'uncontrolled',
-    initialValues: record,
-    validate: schemaResolver(schema, { sync: true }),
-    validateInputOnBlur: true,
-    onValuesChange: (values) => setDerived(derive(values)),
-  });
-  useRecordValues(form, record, () => setDerived(derive(form.getValues())));
-  const isDirty = form.isDirty;
-  useEffect(() => register('ticket', isDirty), [register, isDirty]);
-
-  function save(): Promise<void> {
-    setGeneral(null);
-    const body = changes(form.getValues(), form.getInitialValues());
-    return update.mutateAsync({ id: ticket.id, body }).then(
-      () => {
-        // The values are saved. The new data of the ticket becomes the initial values.
-        form.resetDirty();
-        notifySuccess('Ticket saved', 'The ticket is saved.');
-      },
-      (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
-    );
-  }
-
-  function submit() {
-    if (!derived.changed) return;
-    void save();
-  }
-
-  return (
-    <form onSubmit={form.onSubmit(submit)} noValidate aria-label="Change the ticket">
-      <Stack>
-        <TextInput label="Subject" key={form.key('subject')} {...form.getInputProps('subject')} />
-        <Textarea
-          label="Description"
-          rows={4}
-          key={form.key('description')}
-          {...form.getInputProps('description')}
-        />
-        <Group align="flex-start">
-          <Select
-            label="Status"
-            data={STATUSES}
-            allowDeselect={false}
-            key={form.key('status')}
-            {...form.getInputProps('status')}
-          />
-          <Select
-            label="Priority"
-            data={PRIORITIES}
-            allowDeselect={false}
-            key={form.key('priority')}
-            {...form.getInputProps('priority')}
-          />
-        </Group>
-        <FormMessage errors={general} />
-        <Group>
-          {derived.closing && derived.changed && derived.valid ? (
-            <ConfirmAction
-              label="Save"
-              title="Close the ticket"
-              message="The status of the ticket changes to closed. Do you want to continue?"
-              confirmLabel="Close the ticket"
-              onConfirm={save}
-            />
-          ) : (
-            <Button
-              type="submit"
-              disabled={!derived.changed || update.isPending}
-              loading={update.isPending}
-            >
-              Save
-            </Button>
-          )}
-        </Group>
-      </Stack>
-    </form>
+    <div role="status" aria-label="Loading the ticket">
+      <RecordDetailLayout
+        header={
+          <Stack gap="xs" mb="lg">
+            <Skeleton h="sm" w="20%" />
+            <Skeleton h="xl" w="60%" />
+          </Stack>
+        }
+        main={
+          <Stack gap="md">
+            <Skeleton h="4rem" />
+            <Skeleton h="6rem" />
+            <Skeleton h="6rem" />
+          </Stack>
+        }
+        side={
+          <Stack gap="md">
+            <Skeleton h="3rem" />
+            <Skeleton h="3rem" />
+            <Skeleton h="3rem" />
+            <Skeleton h="4rem" />
+          </Stack>
+        }
+        sideLabel="Ticket details"
+      />
+    </div>
   );
 }

@@ -37,3 +37,12 @@ export function useUpdateSlaPolicy() {
     },
   });
 }
+
+/**
+ * The policies for the SLA totals of the ticket list and the ticket page (D5, D22). The value is
+ * `undefined` while the query loads and after it fails. Then the helpers use no total.
+ */
+export function useSlaPolicyList(): SlaPolicy[] | undefined {
+  const items = useSlaPolicies().data?.items;
+  return Array.isArray(items) ? items : undefined;
+}

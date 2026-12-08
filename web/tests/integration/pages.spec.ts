@@ -8,9 +8,13 @@ import {
   TICKETS,
   USERS,
   apiCall,
+  chooseBadge,
   fillLogin,
   login,
   readAuditStream,
+  ticketHeading,
+  ticketPanel,
+  ticketTable,
   userApiCall,
   watch,
 } from './helpers';
@@ -44,8 +48,9 @@ test.describe('ticket pages and customer pages', () => {
     await page.getByRole('button', { name: 'Create ticket' }).click();
     await expect(page).toHaveURL(/\/tickets\/[0-9a-f-]{36}$/);
     await expect(page.getByText('Ticket created')).toBeVisible();
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: `Ivo Customer (${email})` })).toBeVisible();
+    await expect(ticketHeading(page)).toBeVisible();
+    await expect(ticketPanel(page).getByRole('link', { name: 'Ivo Customer' })).toBeVisible();
+    await expect(ticketPanel(page).getByText(email)).toBeVisible();
     const id = new URL(page.url()).pathname.split('/').pop();
     const api = await apiCall('GET', `/v1/tickets/${id}`);
     expect(api.status).toBe(200);
@@ -62,16 +67,17 @@ test.describe('ticket pages and customer pages', () => {
     const problems = watch(page);
     const ticket = EXTRA.changeTicket;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
-    await choose(page, 'Status', 'resolved');
-    await choose(page, 'Priority', 'urgent');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Priority: urgent')).toBeVisible();
-    // #31 I2
-    await expect(page.getByText('Ticket saved')).toBeVisible();
+    await expect(ticketHeading(page)).toBeVisible();
+    await chooseBadge(page, 'Status', 'Resolved');
+    // #31 I2: each change saves at once and shows a notification with "Undo".
+    await expect(page.getByText('Status changed')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Status: Resolved/ })).toBeVisible();
+    await chooseBadge(page, 'Priority', 'Urgent priority');
+    await expect(page.getByText('Priority changed')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Priority: Urgent priority/ })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('resolved');
-    await expect(page.getByRole('combobox', { name: 'Priority' })).toHaveValue('urgent');
+    await expect(page.getByRole('button', { name: /^Status: Resolved/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Priority: Urgent priority/ })).toBeVisible();
     await expect
       .poll(
         () =>
@@ -102,14 +108,14 @@ test.describe('ticket pages and customer pages', () => {
   }) => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/tickets');
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     await choose(page, 'Status', 'pending');
     await expect(page).toHaveURL(/status=pending/);
-    await expect(page.getByText('Invoice question')).toBeVisible();
-    await expect(page.getByText(TICKETS[0]!.subject)).toHaveCount(0);
+    await expect(ticketTable(page).getByText('Invoice question')).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toHaveCount(0);
     await page.goBack();
     await expect(page).not.toHaveURL(/status=/);
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     // I10
     expect(problems).toEqual([]);
   });
@@ -124,7 +130,7 @@ test.describe('ticket pages and customer pages', () => {
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await fillLogin(page, USERS.agent!);
     await expect(page).toHaveURL(`${ORIGIN}/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
+    await expect(ticketHeading(page)).toBeVisible();
     await expect(page.getByText(ticket.subject).first()).toBeVisible();
     // I10
     expect(problems).toEqual([]);
@@ -145,15 +151,15 @@ test.describe('ticket pages and customer pages', () => {
     expect(problems).toEqual([]);
   });
 
-  // 32-I3 (replaces I7): the viewer sees no write action, and the API refuses the change.
+  // 32-I3 (replaces I7) and 47-E7: the viewer sees no write action, and the API refuses the change.
   test('32-I3 shows no "Save" and no reply form to a viewer, and the API gives 403', async ({
     page,
   }) => {
     const problems = watch(page);
     const ticket = TICKETS[0]!;
     await login(page, USERS.viewer!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
-    await expect(page.getByLabel('Ticket values')).toBeVisible();
+    await expect(ticketHeading(page)).toBeVisible();
+    await expect(ticketPanel(page)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Conversation' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
@@ -202,7 +208,7 @@ test.describe('ticket pages and customer pages', () => {
   }) => {
     await login(page, USERS.agent!, `/tickets/${TICKETS[0]!.id}`);
     for (const [path, ready] of [
-      [`/tickets/${TICKETS[0]!.id}`, page.getByRole('heading', { name: /^Ticket \d+$/ })],
+      [`/tickets/${TICKETS[0]!.id}`, ticketHeading(page)],
       ['/tickets/new', page.getByRole('heading', { name: 'New ticket' })],
       [`/customers/${EXTRA.customer.id}`, page.getByRole('heading', { name: EXTRA.customer.name })],
       ['/customers/new', page.getByRole('heading', { name: 'New customer' })],
@@ -220,8 +226,8 @@ test.describe('ticket pages and customer pages', () => {
   }) => {
     await login(page, USERS.agent!, '/tickets');
     const pages = [
-      ['/tickets', page.getByText(TICKETS[0]!.subject)],
-      [`/tickets/${TICKETS[0]!.id}`, page.getByRole('heading', { name: /^Ticket \d+$/ })],
+      ['/tickets', ticketTable(page).getByText(TICKETS[0]!.subject)],
+      [`/tickets/${TICKETS[0]!.id}`, ticketHeading(page)],
       ['/tickets/new', page.getByRole('heading', { name: 'New ticket' })],
       ['/customers', page.getByRole('heading', { name: 'Customers' })],
       [`/customers/${EXTRA.customer.id}`, page.getByRole('heading', { name: EXTRA.customer.name })],
@@ -246,8 +252,9 @@ test.describe('ticket pages and customer pages', () => {
     const problems = watch(page);
     const ticket = TICKETS[0]!;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
-    await page.getByLabel('Subject').fill(`${ticket.subject} changed`);
+    await expect(ticketHeading(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Edit subject' }).click();
+    await page.getByRole('textbox', { name: 'Subject' }).fill(`${ticket.subject} changed`);
     const nav = page.getByRole('link', { name: 'Customers', exact: true });
     await nav.click();
     const modal = page.getByRole('dialog', { name: 'Unsaved changes' });
@@ -255,7 +262,9 @@ test.describe('ticket pages and customer pages', () => {
     await modal.getByRole('button', { name: 'Stay on page' }).click();
     await expect(modal).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/tickets/${ticket.id}$`));
-    await expect(page.getByLabel('Subject')).toHaveValue(`${ticket.subject} changed`);
+    await expect(page.getByRole('textbox', { name: 'Subject' })).toHaveValue(
+      `${ticket.subject} changed`,
+    );
     await nav.click();
     await modal.getByRole('button', { name: 'Leave page' }).click();
     await expect(page).toHaveURL(/\/customers$/);

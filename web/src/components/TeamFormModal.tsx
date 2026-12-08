@@ -4,7 +4,7 @@ import { schemaResolver, useForm } from '@mantine/form';
 import { applyProblem, type FormErrors } from '../api/problemToForm';
 import { useCreateTeam, useUpdateTeam, type Team, type TeamUpdate } from '../api/teams';
 import { teamSchema, teamUpdateSchema, type TeamValues } from '../forms/schemas';
-import { notifyError, notifySuccess } from '../lib/notify';
+import { notifyError, notifySuccess } from '@techorionai/constellation-ui-kit';
 import { FormMessage } from './messages';
 import { useRestoreFocus } from '../lib/useRestoreFocus';
 

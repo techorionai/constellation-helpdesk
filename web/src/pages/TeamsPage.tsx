@@ -140,6 +140,7 @@ export function TeamsPage() {
           nextPageToken={query.data.nextPageToken}
           loading={query.isPlaceholderData}
           label="teams"
+          count={query.data.items.length}
         />
       </>
     );

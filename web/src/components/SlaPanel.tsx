@@ -1,46 +1,50 @@
-import { Paper, Table, Title } from '@mantine/core';
-import { slaTargetState, type SlaTargetState, type TicketSla } from './sla';
-import { DateTime } from './Time';
+import { Stack, Text } from '@mantine/core';
+import { TimerProgress } from '@techorionai/constellation-ui-kit';
+import {
+  FIRST_RESPONSE_STOPPED_TEXT,
+  NO_SLA_TEXT,
+  SLA_LABELS,
+  ticketSla,
+  type SlaPolicy,
+  type TicketSla,
+} from './sla';
 import { useNow } from './useNow';
 
-/** The main text of a target. A time is in a `<time>` element (guideline section 12.2). */
-function StateText({ state }: { state: SlaTargetState }) {
-  if (state.at === undefined) return <>{state.text}</>;
-  return (
-    <>
-      {state.text} <DateTime value={state.at} />
-      {state.after ?? ''}
-    </>
-  );
-}
-
-/** The SLA panel of the ticket page (D3). It shows nothing if the ticket has no `sla`. */
-export function SlaPanel({ sla, now }: { sla: TicketSla | undefined; now?: number }) {
+/**
+ * The SLA timers of the side panel of the ticket page (D5, D22, D23). Each target is a kit
+ * `TimerProgress`. A ticket with no SLA shows one dimmed text.
+ */
+export function SlaPanel({
+  sla,
+  priority,
+  policies,
+  now,
+}: {
+  sla: TicketSla | undefined;
+  priority: string;
+  policies: readonly SlaPolicy[] | undefined;
+  now?: number;
+}) {
   const clock = useNow();
-  if (!sla) return null;
-  const at = now ?? clock;
-  const rows = [
-    { label: 'First response', state: slaTargetState(sla.firstResponse, at, 'first_response') },
-    { label: 'Resolution', state: slaTargetState(sla.resolution, at, 'resolution') },
-  ];
+  const view = ticketSla(sla, priority, policies, now ?? clock);
+  if (!view) {
+    return (
+      <Text size="sm" c="dimmed">
+        {NO_SLA_TEXT}
+      </Text>
+    );
+  }
   return (
-    <Paper withBorder p="sm" mb="lg" component="section" aria-labelledby="sla-heading">
-      <Title order={2} size="h4" id="sla-heading" mb="xs">
-        SLA
-      </Title>
-      <Table>
-        <Table.Tbody>
-          {rows.map((row) => (
-            <Table.Tr key={row.label}>
-              <Table.Th scope="row">{row.label}</Table.Th>
-              <Table.Td>
-                <StateText state={row.state} />
-              </Table.Td>
-              <Table.Td>{row.state.detail ?? ''}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Paper>
+    <Stack gap="md">
+      <Stack gap={4}>
+        <TimerProgress label={SLA_LABELS.first_response} state={view.firstResponse} />
+        {view.firstResponseStopped ? (
+          <Text size="xs" c="dimmed">
+            {FIRST_RESPONSE_STOPPED_TEXT}
+          </Text>
+        ) : null}
+      </Stack>
+      <TimerProgress label={SLA_LABELS.resolution} state={view.resolution} />
+    </Stack>
   );
 }

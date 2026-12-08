@@ -287,3 +287,24 @@ export async function mailsWithSubject(subject: string): Promise<{ to: string[];
 export function replySubject(ticket: { subject: string; number: number }): string {
   return `Re: ${ticket.subject} [#${ticket.number}]`;
 }
+
+/** The `h1` of the ticket page: "#N subject" (plan 024, D10). */
+export function ticketHeading(page: Page, text?: string | RegExp) {
+  return page.getByRole('heading', { level: 1, name: text ?? /^#\d+ / });
+}
+
+/** The side panel of the ticket page. */
+export function ticketPanel(page: Page) {
+  return page.getByRole('complementary', { name: 'Ticket details' });
+}
+
+/** Change the status or the priority with the badge of the header. */
+export async function chooseBadge(page: Page, field: 'Status' | 'Priority', option: string) {
+  await page.getByRole('button', { name: new RegExp(`^${field}: `) }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+
+/** The table of the ticket list. The cards below `sm` are in the DOM too, and CSS hides them. */
+export function ticketTable(page: Page) {
+  return page.getByRole('table', { name: 'Tickets' });
+}

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifications } from '@mantine/notifications';
 import { screen, waitFor } from '@testing-library/react';
@@ -11,8 +12,10 @@ import {
   problemResponse,
   renderApp,
   testQueryClient,
+  ticketOf,
   TICKET_ID,
 } from '../test/render';
+import type { Ticket } from '../api/tickets';
 import { ReplyForm } from './ReplyForm';
 
 const accepted = () =>
@@ -30,18 +33,30 @@ const accepted = () =>
     202,
   );
 
+/** The page keeps the text of the composer. The test page does the same (D16). */
+function Harness({
+  ticket = ticketOf(1) as unknown as Ticket,
+  canSetStatus = true,
+}: {
+  ticket?: Ticket;
+  canSetStatus?: boolean;
+}) {
+  const [text, setText] = useState('');
+  return <ReplyForm ticket={ticket} value={text} onChange={setText} canSetStatus={canSetStatus} />;
+}
+
 function setup(handler: Parameters<typeof fakeApi>[0]) {
   const { api, requests } = fakeApi(handler);
   const queryClient = testQueryClient();
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-  renderApp(<ReplyForm ticketId={TICKET_ID} />, { api, queryClient });
+  renderApp(<Harness />, { api, queryClient });
   // The form shows the notification after each 202.
   const sent = () => screen.queryAllByText('Reply sent').length;
   return { requests, invalidate, sent };
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Reply' });
-const send = () => screen.getByRole('button', { name: 'Send reply' });
+const send = () => screen.getByRole('button', { name: 'Send' });
 async function typeText(value: string) {
   await userEvent.clear(box());
   await userEvent.click(box());
@@ -50,9 +65,12 @@ async function typeText(value: string) {
 
 describe('ReplyForm', () => {
   // R-U7
-  it('R-U7 disables the button for an empty text and shows the length error', async () => {
+  it('R-U7 and 47-U12 shows "Enter a reply." for an empty text, no disabled button, and the length error', async () => {
     const { requests } = setup(accepted);
-    expect(send()).toBeDisabled();
+    expect(send()).toBeEnabled();
+    await userEvent.click(send());
+    expect(await screen.findByText('Enter a reply.')).toBeVisible();
+    expect(requests).toHaveLength(0);
     await typeText('a'.repeat(65537));
     await userEvent.click(send());
     expect(await screen.findByText('The reply has a maximum of 65536 characters.')).toBeVisible();
@@ -113,15 +131,17 @@ describe('ReplyForm', () => {
 });
 
 describe('ReplyForm while a send runs', () => {
-  it('disables the text area during the send', async () => {
+  it('47-U10 makes the text area read only and shows a loader on "Send" during the send', async () => {
     setup(async () => {
       await new Promise((r) => setTimeout(r, 50));
       return accepted();
     });
     await typeText('Hello');
     await userEvent.click(send());
-    await waitFor(() => expect(box()).toBeDisabled());
-    await waitFor(() => expect(box()).toBeEnabled());
+    await waitFor(() => expect(box()).toHaveAttribute('readonly'));
+    expect(send()).toHaveAttribute('data-loading', 'true');
+    expect(screen.getByRole('button', { name: 'Send and set status' })).toBeEnabled();
+    await waitFor(() => expect(box()).not.toHaveAttribute('readonly'));
   });
 });
 
@@ -141,7 +161,7 @@ describe('ReplyForm idempotency key', () => {
   }
 
   function render(fake: typeof fetch) {
-    renderApp(<ReplyForm ticketId={TICKET_ID} />, { api: createApi(fake, 'http://localhost') });
+    renderApp(<Harness />, { api: createApi(fake, 'http://localhost') });
   }
 
   /** Wait for the notification of the reply number `n` and close the notifications. */
@@ -170,7 +190,7 @@ describe('ReplyForm idempotency key', () => {
     render(fake);
     await typeText('Hello');
     await userEvent.click(send());
-    await screen.findByRole('button', { name: 'Send reply' });
+    await screen.findByRole('button', { name: 'Send' });
     await waitFor(() => expect(send()).toBeEnabled());
     expect(box()).toHaveValue('Hello');
     // Retry of the same text.
@@ -235,5 +255,82 @@ describe('ReplyForm idempotency key', () => {
     await userEvent.click(send());
     await sentReply(1);
     expect(keys[2]).not.toBe(keys[1]);
+  });
+});
+
+describe('Send and set status', () => {
+  const ticket = ticketOf(1, {
+    sla: { resolution: { dueAt: '2026-12-01T10:00:00Z', breached: false, paused: false } },
+  });
+
+  function statusSetup(patch: () => Response, props: { canSetStatus?: boolean } = {}) {
+    const { api, requests } = fakeApi((r) => {
+      if (r.method === 'PATCH') return patch();
+      return accepted();
+    });
+    renderApp(<Harness ticket={ticket as unknown as Ticket} {...props} />, { api });
+    return requests;
+  }
+  const menu = () => screen.getByRole('button', { name: 'Send and set status' });
+
+  // 47-U10
+  it('47-U10 sends one reply for a second select of "Send" and a menu item during the request', async () => {
+    const requests = statusSetup(() => jsonResponse({ ...ticket, status: 'resolved' }));
+    await typeText('Hello');
+    await userEvent.click(send());
+    await userEvent.click(send());
+    await waitFor(() => expect(screen.queryAllByText('Reply sent')).toHaveLength(1));
+    expect(requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+  });
+
+  // 47-U23
+  it('47-U23 has no item for the current status, sends the reply and then the status, and Undo sends only the status', async () => {
+    const requests = statusSetup(() => jsonResponse({ ...ticket, status: 'resolved' }));
+    await typeText('Hello');
+    await userEvent.click(menu());
+    expect(screen.queryByRole('menuitem', { name: 'Send and set Open' })).toBeNull();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Send and set Resolved' }));
+    expect(await screen.findByText('Reply sent and status changed')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'The status is Resolved. Undo changes only the status. The SLA timers stay stopped.',
+      ),
+    ).toBeInTheDocument();
+    expect(requests.map((r) => r.method)).toEqual(['POST', 'PATCH']);
+    expect(requests[1]?.body).toEqual({ status: 'resolved' });
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests[2]?.method).toBe('PATCH');
+    expect(requests[2]?.body).toEqual({ status: 'open' });
+  });
+
+  // 47-U11
+  it('47-U11 keeps the sent reply and shows an error when the status change fails', async () => {
+    const requests = statusSetup(() => problemResponse(500, 'internal'));
+    await typeText('Hello');
+    await userEvent.click(menu());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Send and set Closed' }));
+    expect(await screen.findByText('Status not changed')).toBeInTheDocument();
+    expect(screen.getByText('The reply is sent. The status did not change.')).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+    expect(requests.map((r) => r.method)).toEqual(['POST', 'PATCH']);
+  });
+
+  it('sends no status change when the reply fails', async () => {
+    const { api, requests } = fakeApi(() => problemResponse(409, 'ticket_closed'));
+    renderApp(<Harness ticket={ticket as unknown as Ticket} />, { api });
+    await typeText('Hello');
+    await userEvent.click(menu());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Send and set Resolved' }));
+    expect(await screen.findByText('This ticket is closed.')).toBeInTheDocument();
+    expect(requests.map((r) => r.method)).toEqual(['POST']);
+    expect(box()).toHaveValue('Hello');
+  });
+
+  // 47-U21
+  it('47-U21 has no "Send and set status" menu without the write scope', () => {
+    statusSetup(() => jsonResponse(ticket), { canSetStatus: false });
+    expect(screen.queryByRole('button', { name: 'Send and set status' })).toBeNull();
+    expect(send()).toBeInTheDocument();
   });
 });

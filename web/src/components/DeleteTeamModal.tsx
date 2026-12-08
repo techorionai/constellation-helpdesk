@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { problemToForm, type FormErrors } from '../api/problemToForm';
 import { useDeleteTeam, type Team } from '../api/teams';
-import { notifyError, notifySuccess } from '../lib/notify';
+import { notifyError, notifySuccess } from '@techorionai/constellation-ui-kit';
 import { FormMessage } from './messages';
 import { useRestoreFocus } from '../lib/useRestoreFocus';
 

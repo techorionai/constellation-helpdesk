@@ -14,11 +14,11 @@ import {
   type TeamMember,
 } from '../api/teams';
 import { isUuid } from '../lib/ids';
-import { notifyError, notifySuccess, notifyUndo } from '../lib/notify';
+import { notifyError, notifySuccess, notifyUndo } from '@techorionai/constellation-ui-kit';
 import { SCOPE } from '../lib/scopes';
 import { AddMemberModal } from './AddMemberModal';
 import { LoadError } from './messages';
-import { PrincipalBadge, principalType } from './PrincipalBadge';
+import { Person, principalType } from './Person';
 import { DateTime } from './Time';
 import { useRestoreFocus } from '../lib/useRestoreFocus';
 
@@ -97,7 +97,7 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
             {members.data.items.map((member) => (
               <Table.Tr key={member.principalId}>
                 <Table.Td>
-                  <PrincipalBadge id={member.principalId} type={member.principalType} />
+                  <Person id={member.principalId} type={member.principalType} />
                 </Table.Td>
                 <Table.Td>
                   <DateTime value={member.addedAt} />

@@ -7,7 +7,7 @@ import { useCreateCustomer } from '../api/customers';
 import { applyProblem, type FormErrors } from '../api/problemToForm';
 import { FormMessage } from '../components/messages';
 import { newCustomerSchema, type NewCustomerValues } from '../forms/schemas';
-import { notifySuccess } from '../lib/notify';
+import { notifySuccess } from '@techorionai/constellation-ui-kit';
 import { usePageTitle } from '../lib/pageTitle';
 
 const FIELDS = ['name', 'email', 'phone'];

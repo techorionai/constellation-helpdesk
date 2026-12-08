@@ -2,6 +2,13 @@
   list-style: none;
 }
 
+/* A reply differs from a customer message by more than the color (guideline 13.10). */
+.outbound {
+  background-color: var(--mantine-color-default-hover);
+  border-inline-start: calc(0.1875rem * var(--mantine-scale)) solid
+    var(--mantine-primary-color-filled);
+}
+
 .body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

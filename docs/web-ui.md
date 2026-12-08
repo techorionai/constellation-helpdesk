@@ -2,7 +2,7 @@
 
 For the tasks of each role, see the [user guide](user-guide.md).
 
-The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.5.0` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
+The helpdesk has a web UI. It is a single-page app (SPA) with React and Mantine. It uses `constellation-ui-kit` `v0.6.0` and Mantine `9.9.0`. The Go binary embeds the built UI and serves it on the public listener. The UI and the API use one origin.
 
 The UI has a page for each operation of the current API. For tickets and for customers, it has a list, a detail page, and a form for a new record. It also has the teams page and the SLA policy page. It also has one public page, the request form at `/support`.
 
@@ -14,7 +14,7 @@ Each page in this table needs a login. The public page `/support` is in its own 
 | ----- | ---- | ---------- | -------------------------- |
 | `/tickets` | Ticket list with filters, the assignee column, the SLA column, and the filters "Assignee", "Team", and "SLA breached" | `Tickets_list`, `Teams_list` | `ToolListTickets`, `ToolListTeams` |
 | `/tickets/new` | New ticket form | `Tickets_create`, `Customers_list`, `Customers_lookup` | `ToolCreateTicket`, `ToolListCustomers`, `ToolLookupCustomer` |
-| `/tickets/:ticketId` | Ticket page with the SLA panel, the change form, the assignment section, the conversation with the author of each reply, and the reply form | `Tickets_get`, `Tickets_update`, `Tickets_assign`, `Teams_list`, `Teams_get`, `TeamMembers_list`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolAssignTicket`, `ToolListTeams`, `ToolGetTeam`, `ToolListTeamMembers`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
+| `/tickets/:ticketId` | Ticket page in the record detail layout: the header with the status and priority badges, the conversation with the author of each message, the composer, and the side panel with the customer, the team, the assignee, the SLA timers, and the details | `Tickets_get`, `Tickets_update`, `Tickets_assign`, `Teams_list`, `Teams_get`, `TeamMembers_list`, `Customers_get`, `TicketMessages_list`, `TicketMessages_reply` | `ToolGetTicket`, `ToolUpdateTicket`, `ToolAssignTicket`, `ToolListTeams`, `ToolGetTeam`, `ToolListTeamMembers`, `ToolGetCustomer`, `ToolListMessages`, `ToolReplyToTicket` |
 | `/customers` | Customer list and lookup by email | `Customers_list`, `Customers_lookup` | `ToolListCustomers`, `ToolLookupCustomer` |
 | `/customers/new` | New customer form | `Customers_create` | `ToolCreateCustomer` |
 | `/customers/:customerId` | Customer page with the change form and the tickets of the customer | `Customers_get`, `Customers_update`, `Tickets_list` with `customerId` | `ToolGetCustomer`, `ToolUpdateCustomer`, `ToolListTickets` |
@@ -31,7 +31,7 @@ Each page and each page state sets the document title to "<page> - Helpdesk" (WC
 | -------------- | -------------- |
 | `/tickets` | "Tickets - Helpdesk" |
 | `/tickets/new` | "New ticket - Helpdesk" |
-| `/tickets/:ticketId` | "Ticket <number> - Helpdesk". It has the number and not the subject. While the page loads, or after a load error: "Ticket - Helpdesk". |
+| `/tickets/:ticketId` | "Ticket <number> - Helpdesk". It has the number and not the subject. The `h1` is "#<number> <subject>", and the title stays "Ticket <number>". While the page loads, or after a load error: "Ticket - Helpdesk". |
 | `/customers` | "Customers - Helpdesk" |
 | `/customers/new` | "New customer - Helpdesk" |
 | `/customers/:customerId` | "Customer - Helpdesk". It has no customer name. |
@@ -48,8 +48,7 @@ Each page and each page state sets the document title to "<page> - Helpdesk" (WC
 
 - A route parameter that is not a UUID shows the "Page not found" page and sends no request. The UI also ignores a `customerId` query value that is not a UUID.
 - The ticket list and the customer list use `DataTable` of `mantine-datatable` `9.8.5` with `dataTableDefaults` of the kit. See "Lists".
-- A change form sends only the changed fields. If no field changed, the save button is off. An update cannot remove the description or the phone number, so the form needs the field if the value exists.
-- A change of the status to `closed` asks for a confirmation.
+- The ticket page has no change form. Each field saves on its own. See "The ticket page". The customer form and the SLA policy form send only the changed fields, and their save button is off if no field changed. An update cannot remove the description or the phone number, so the field needs a value if the value exists.
 - The new ticket form finds a customer by exact email, or by a list of the first page of customers.
 - The forms check the length limits of `docs/api.md` before a request. The server stays the source of truth. See "Forms".
 - Each data area has 4 states. The first load of a list shows a skeleton. A page change of a list shows the old rows with a loader. A detail page shows a loader. An error shows the Problem with a "Try again" button. A 403 on a page load shows "You do not have permission to see this page." with no button. A list with no data shows an empty state with a Tabler icon. The ticket list with a filter shows "No tickets match this filter." and a "Clear filters" button.
@@ -60,13 +59,15 @@ The API lists have a cursor (`pageToken`) with no total count, no sort parameter
 
 - The URL has the filters, `pageSize`, `pageToken`, and `page`. `page` is the page number for the text "Page N" only. A link and the back button of the browser keep the state. Each page is a new history entry, so the back button goes to the previous page.
 - The page sizes are 25, 50, and 100. The default is 25. A value that is not in the list gives 25. The UI sends `pageSize` to the API.
-- The pager has the buttons "First page" and "Next page", the text "Page N", and the select "Rows per page". Without `pageToken`, the pager shows page 1 and ignores `page`. When `page` is not an integer of 2 or more, the pager shows no page number. While the next page loads, the list shows the old rows and "Next page" is disabled.
+- The pager has the buttons "First page" and "Next page", the text "Page N", and the select "Rows per page". Without `pageToken`, the pager shows page 1 and ignores `page`. When `page` is not an integer of 2 or more, the pager shows no page number. While the next page loads, the list shows the old rows, and "Next page" stays with a loader.
 - A change of a filter or of the page size clears `pageToken` and `page`.
 - The API gives 400 `invalid_page_token` for an old bookmark or a changed URL. The list then shows "This page link is not valid." and a "First page" button. The button removes `pageToken` and `page` and keeps the filters.
-- Ticket list columns: the number and the subject (one link to the ticket page), status (a badge with `statusColor`), priority, assignee, SLA, channel, and created. The assignee column shows the kit `ActorBadge`, or the dimmed text "Unassigned". The channel column is hidden below the `md` breakpoint. The created column shows a relative time with the absolute time in a tooltip. The filters "Status", "Priority", "Assignee", "Team", and "SLA breached" are above the table. The filter "Assignee" has the values "Assigned to me" (`assigneeId=me`) and "Unassigned" (`assigneeId=none`). The URL never has a user ID. The filter "Team" has the first 200 teams (`teamId`). Below the `sm` breakpoint, they are in a drawer that the "Filters" button opens. "Clear filters" removes all filters.
+- The pager is not in the DOM when the list has one page. It has the range text, for example "1 to 25", from the page number and the page size. The API gives no total, so the text has no total. With a page token and no page number in the URL, the range text does not show. "First page" shows only after the first page. "Next page" shows only when the page has a next page token. The pager has no disabled button. While the next page loads, "Next page" stays, shows a loader, sends nothing, and keeps the focus. When the loaded page is the last page, "Next page" goes away and the focus goes to "First page". The customer list and the teams list use the same pager.
+- Below the `sm` breakpoint, the ticket list shows a card for each ticket (a list with the name "Tickets"). A card has "#<number> <subject>" as a link, the status badge, the SLA text, and the assignee. From `sm` up, the table shows. The switch is a CSS switch with `hiddenFrom` and `visibleFrom`, so a hidden view is not in the accessibility tree. The subject column of the table has a minimum width of 20 characters.
+- Ticket list columns: the number and the subject (one link to the ticket page), status (a badge with `statusColor` and the text of `statusLabel`, for example "Open"), priority ("Low", "Normal", "High", or "Urgent"), assignee, SLA, channel, and created. The assignee column shows the kit `PersonLabel`, or the dimmed text "Unassigned". The channel column is hidden below the `md` breakpoint. The created column shows a relative time with the absolute time in a tooltip. The filters "Status", "Priority", "Assignee", "Team", and "SLA breached" are above the table. The filter "Assignee" has the values "Assigned to me" (`assigneeId=me`) and "Unassigned" (`assigneeId=none`). The URL never has a user ID. The filter "Team" has the first 200 teams (`teamId`). Below the `sm` breakpoint, they are in a drawer that the "Filters" button opens. "Clear filters" removes all filters.
 - Customer list columns: name (a link), email, phone, and created. Phone and created are hidden below the `sm` breakpoint.
 - The customer page shows the first 25 tickets of the customer in a Mantine `Table`, and the link "View all tickets" to `/tickets?customerId=<id>`.
-- `statusColor` of `src/lib/status.ts` gives the badge color of a ticket status: `open` `constellation`, `pending` `orange`, `resolved` `green`, `closed` `gray`, and `gray` for an unknown value.
+- `src/lib/status.ts` gives the texts and the colors. `statusColor` and `statusLabel`: `open` "Open" `constellation`, `pending` "Pending" `orange`, `resolved` "Resolved" `green`, `closed` "Closed" `gray`, and `gray` and the raw value for an unknown value. `priorityColor`, `priorityLabel`, and `priorityBadgeLabel`: low and normal are `gray`, high is `orange`, urgent is `red`. The badge text has the word "priority" ("High priority"), and the list column has no word.
 
 ### Spotlight
 
@@ -111,7 +112,7 @@ The route `/support` is a public page. It needs no login. It is the page of the 
 
 ### The web channel in the agent pages
 
-A ticket of the web form has the channel badge "Web form". Its first message has the kind `customer_web`. The conversation shows the label "Customer", the badge "Sender not verified", and the text "The sender address is not verified." The message has no author type badge and no delivery badge. The text of the email channel ("The email checks found no proof of the sender address.") is only for `customer_email`.
+A ticket of the web form has the channel text "from the web form" in the details of the side panel. Its first message has the kind `customer_web`. The conversation shows the label "Customer" and one orange warning text with an icon: "The sender address is not verified." The message has no delivery badge. The text of the email channel ("The email checks found no proof of the sender address.") is only for `customer_email`.
 
 ### Problem map
 
@@ -136,20 +137,40 @@ The function `problemToForm` maps a Problem of the API to the form. The function
 
 The UI shows no value of the request in an error, the same as the API. A lookup with no customer shows "No customer has this email address."
 
+### The ticket page
+
+The ticket page follows the record detail template of the UI guidelines (section 5.8). It uses the kit `RecordDetailLayout`.
+
+- The header has the breadcrumb "Tickets / #<number>", the `h1` "#<number> <subject>", the status badge, the priority badge, and the action "Assign to me". The status badge shows "Open", "Pending", "Resolved", or "Closed". The priority badge shows "Low priority", "Normal priority", "High priority", or "Urgent priority".
+- The main column has the description (a read view with a maximum of 3 lines, "Show all", and "Show less"), the conversation, and the composer. The side panel has the customer (a link and the email), the team, the assignee, the SLA timers, and one small text with the channel and the times, for example "Created 3 Dec 2026, 10:42 by email. Changed 8 Dec 2026, 09:15." The channel words are "by email", "from the web form", and "with the API". No value shows two times. The side panel sticks below the header from `md` up.
+- Each field saves at once with `Tickets_update` or `Tickets_assign` and shows a notification. There is no "Save" button for the ticket. The status badge and the priority badge are the kit `InlineSelect` with `variant="badge"`. A select of a badge sends one `PATCH` with the changed field only. The assignee is a kit `InlineSelect`. The team is a Mantine `Select` with the same rules, because the kit `InlineSelect` has no `searchable` prop and the page loads up to 200 teams. The team select is searchable above 10 options.
+- A success of a status, priority, team, or assignee change shows a notification with an "Undo" button. "Undo" sends the old value again. A change to `closed` has no confirmation. Undo of a change from `open` or `pending` to `resolved` or `closed` puts back the status only. The SLA effects stay: `resolved_at` is set, and a first response timer with no reply stops (`sla.md`). The notification text says "Undo changes only the status. The SLA timers stay stopped." for a ticket with an SLA.
+- While a save runs, the field is read only and shows a loader. A failed save keeps the old value and shows the error text below the field: "The change was not saved. Try again." A change of the team sends only `{teamId}`, so the assignee is cleared. The clear button of the team sends `{}`. The clear button of the assignee sends `{teamId}`. With no team, the assignee shows "Unassigned" and "Select a team first." The options of "Assignee" are the members of the team. The current user is "<name> (you)". Another member is "User 1a2b3c4d" (gap G10).
+- "Assign to me" shows only when all these are true: the user has the write scope, the ticket is not closed, the ticket has a team, the user is a member of the team, and the user is not the assignee. In all other cases it is not in the DOM. It shows a loader while the request runs.
+- The subject has the "Edit subject" button after the `h1`. It opens an edit view below the header with "Save" and "Cancel". The description has the "Edit description" button next to its label. The edit views use the app component `TextFieldEdit`, which follows the rules of the kit `InlineText`: "Save" is never disabled and shows a loader, `Escape` cancels, the focus returns to the button, and a failed save keeps the text and shows the error below the input. An empty description of a ticket that has one gives the error "The description cannot be removed." The API cannot remove a description. An empty text of a ticket with no description closes the edit view and sends no request.
+- A user with no `helpdesk:ticket:write` scope sees the read views. The badges are plain, with no button. A user with no `helpdesk:customer:read` scope sees "You do not have permission to see the customer." in place of the customer.
+- A closed ticket shows the team and the assignee as read views and the text "A closed ticket cannot be assigned. Change the status to assign it." The status badge stays editable, so the user can open the ticket again.
+- The page shows skeletons in the header, main column, and side panel while the ticket loads (`role="status"` and the name "Loading the ticket"). A load error shows the breadcrumb "Tickets" and the error with "Try again".
+- Limits of this version: the composer has no "Note" tab (the API has no note kind), the conversation has no inline events (the API has no ticket event list), and the list range text has no total (the list API gives no total). The names of other users and agents are not available (product gap G10).
+
 ### Conversation and reply form
 
-The ticket page shows the conversation under the ticket fields, and the reply form under the conversation. The ticket list and the ticket page show the channel of the ticket as a badge (`API` or `Email`).
+The conversation is in the main column of the ticket page, after the description. The composer is under the conversation. The ticket list shows the channel of the ticket as a badge (`API`, `Email`, or `Web form`) from the `md` breakpoint. The ticket page shows the channel in the details text of the side panel.
 
 - The conversation loads the first page of `TicketMessages_list` with `pageSize` 50 with `useInfiniteQuery`. The order is the API order (oldest first). The "Load more" button loads the next page (`fetchNextPage`). The "Refresh" button and a sent reply load the loaded pages again (`refetch` and the invalidation of the messages). The old messages stay on screen while a refresh runs. A refresh stops a "Load more" request that runs, so the page of that request does not come into the list. The page has no live updates.
 - Each message shows its time as a relative time, for example "5 minutes ago", with the absolute time in a tooltip.
 - The UI shows the text of a message as plain text in a `pre-wrap` block. It never makes HTML or a link from the text, because the text of a customer message is from an unknown sender.
 - A text of more than 2000 characters shows the first 2000 characters and a "Show all" button. A message with `textTruncated` shows "The message is longer. The full message is not stored."
-- A message of the kind `customer_email` shows the badge "Sender not verified" and the text "The email checks found no proof of the sender address." unless `senderVerified` is `true`.
+- A message of the kind `customer_email` shows one orange warning text with an icon: "The email checks found no proof of the sender address." The warning shows unless `senderVerified` is `true`. A message has one warning at most, and no "Sender not verified" badge.
+- A customer message has a border and the text label "Customer". The author is a kit `PersonLabel` with the name of the customer. With no customer data (no `helpdesk:customer:read` scope, or a failed load), the message has the text label only. A reply has the `surface-muted` background, a 3 px left border in the primary color, and the text label "Reply", so the difference is not only a color. The author of a reply is a `PersonLabel`. A reply that an agent sent for a user keeps the kit `ActorBadge` with the word "for" (guideline 13.3).
 - An attachment shows its file name and its size. The UI has no download.
-- The reply form has one text area (1 to 65536 characters). For a closed ticket, the form shows with the text area and the "Send reply" button disabled. A tooltip on the button says "You cannot reply to a closed ticket.".
-- The UI accepts an unknown value of each response union. An unknown `kind` shows the label "Message". An unknown `channel` shows its raw value in the badge. An unknown delivery state shows the badge "Unknown". An unknown failure code shows "The email was not sent."
+- The composer has one text area (1 to 65536 characters) and the button "Send". An empty text shows the error "Enter a reply." and sends nothing. While the request runs, "Send" shows a loader, the text area is read only, and a second select of "Send" sends nothing. The page keeps the text, so a change of the status and an "Undo" do not lose it. The text of the composer and an open edit view are unsaved changes (see "Change forms and unsaved changes").
+- "Send and set status" is the menu button after "Send". It has one item for each status that is not the current status, for example "Send and set Resolved". It sends the reply, then the status change. If the reply fails, the UI sends no status change. If the status change fails, the reply stays sent and the notification "Status not changed" says so. On success, one notification "Reply sent and status changed" has an "Undo" button. Undo changes only the status. The menu needs `helpdesk:ticket:write` and the reply scope.
+- A closed ticket shows no composer. A user with the write scope sees "This ticket is closed. Change the status to reply." A user with the reply scope and no write scope sees "This ticket is closed." The composer sticks to the bottom of the main column from the `md` breakpoint. Below `md`, the side panel is after the main column and the composer is not sticky.
+- The API has no note kind and no ticket event list, so the composer has no "Note" tab and the conversation has no inline events. A later roadmap item adds them.
+- The UI accepts an unknown value of each response union. An unknown `kind` shows the label "Message". An unknown `channel` shows its raw value in the badge of the list, and no channel words on the ticket page. An unknown delivery state shows the badge "Unknown". An unknown failure code shows "The email was not sent."
 
-Each reply shows a badge for its delivery state: `pending`, `accepted`, `sent`, or `failed`. A `failed` reply shows the text of its failure code:
+Each reply shows a badge for its delivery state: "Pending" and "Accepted" (gray), "Sent" (green), or "Failed" (red). A `failed` reply shows the text of its failure code:
 
 | Failure code | Text |
 | ------------ | ---- |
@@ -161,28 +182,19 @@ Each reply shows a badge for its delivery state: `pending`, `accepted`, `sent`, 
 
 The form makes a random `Idempotency-Key` (a UUID) at the first send of a text. It keeps the key until a 202 or a change of the text. A retry after a network error, 429, 500, 503, or 409 `idempotency_request_in_progress` sends the same key and keeps the text. After a 202, the form makes a new key for the next send. After 422 `idempotency_key_reused`, the form makes a new key. The form has no request time-out.
 
-### SLA column, SLA panel, and SLA policies
+### SLA column, SLA timers, and SLA policies
 
 Only a ticket with an `sla` value shows SLA data. A ticket from before `v0.9.0` has no `sla` and shows no badge and no panel. The times use the clock of the browser and update every 60 seconds. A paused target does not use the clock.
 
-- The ticket list has an SLA badge for each ticket. The rules, in this order: (1) "Breached" (red) if a target has `breached = true`, also if the target is complete or stopped. (2) Else, the running target with the nearest `dueAt`. It shows "Overdue <time>" (red) if `dueAt` is in the past. Else it shows "Due in <time>" (yellow if less than 1 hour). (3) Else, if the resolution pauses: "Paused, <time> left" (gray). The time left is `dueAt - pausedAt`. (4) Else no badge.
+- The list and the ticket page use one helper, `src/components/sla.ts`, on the kit `timerState`. The text and the color come from `timerState` (guideline 12.5): "Due in 20 minutes" (orange when less than 1 hour or 25% of the target time remains, else gray), "Breached 2 hours ago" (red), "Paused, 2 hours left" and "Paused, breached", "Met" (green) and "Met, breached", "Stopped" and "Stopped, breached", and "No target". The text comes from `dueAt`, so it is always correct.
+- The total of a target is the target minutes of the current SLA policy for the priority of the ticket (`GET /v1/sla-policies`). `SlaTarget` has no start time. The total gives the progress bar and the 25% rule. With no policy target, or while the policy query loads or after it fails, the helper uses only the 1-hour rule and shows no progress bar. A policy change after the start of a target can make the bar wrong by the size of the change. The text stays correct.
+- The ticket list and the cards show one SLA badge for each ticket: the target with no completion and no stop that is due first. With no such target, they show the state of the resolution target, for example "Met". The badge has a tooltip and an accessible name with the target name, for example "First response: Due in 20 minutes". A ticket with no `sla` shows "No SLA" in dimmed text.
 - The filter "SLA breached" has the values all (no `slaBreached`), "Breached" (`slaBreached=true`), and "Not breached" (`slaBreached=false`). The value is in the query string. A change clears the page token.
-- The ticket page has the SLA panel with the rows "First response" and "Resolution". The times are absolute, in the time zone of the browser, for example "4 Dec 2026, 14:05". The durations are "45 min", "2 h 15 min", or for 24 hours or more "1 d 3 h".
-
-| State of a target | Text of the row |
-| ----------------- | --------------- |
-| Running | "Due <dueAt>" and "<time> left", or "Overdue <time>" if `dueAt` is in the past |
-| Paused | "Paused since <pausedAt>" and "<time> left. The due time moves at the end of the pause." |
-| Complete | "Complete at <completedAt>" |
-| Stopped | "Stopped at <stoppedAt>." The first response adds "A person resolved the ticket before the first reply." |
-| Breached and running | "Breached" and "<time> over" |
-| Breached and complete | "Complete at <completedAt>, breached" and "<completedAt - dueAt> over" |
-| Breached and stopped | "Stopped at <stoppedAt>, breached" |
-| No target | "No target" |
+- The side panel of the ticket page shows a kit `TimerProgress` for "First response" and for "Resolution". A target with no value shows "No target" and no bar. A stopped first response target shows the dimmed text "The ticket was resolved before the first reply." below its timer. A ticket with no `sla` shows one dimmed text "No SLA" in place of the 2 timers. The panel shows no absolute time of a target. The durations are in words (guideline 12.5), for example "20 minutes" and "1 day 3 hours".
 
 - After a priority change, the panel and the badge show the `sla` of the `Tickets_update` response. A target that goes away shows "No target". A new target shows its due time. A target that breaches at once shows "Breached".
-- A reply of the kind `agent_reply` shows its author with the kit `ActorBadge`. With `actId`, the badge shows the agent `actId`, the word "for", and the user `authorId`. Without `actId`, the badge has the type `authorType` and the ID `authorId`. A reply with no `authorType` comes from before that field, and only users made replies then, so the type is `user`. The API gives no names. When an ID is the `sub` of the current user, the badge shows the name of that user. Else it shows the type and the first 8 characters of the ID, for example "User 0190f0e0", with the full ID in a tooltip. An unknown type shows "Unknown actor". A customer message keeps the label "Customer".
-- The ticket page has the section "Assignment". It shows the assignee with `ActorBadge` and the time of the assignment. A user with `helpdesk:ticket:write` has the fields "Team" and "Assignee", and the buttons "Save assignment", "Assign to me", and "Unassign". The options of "Assignee" are the members of the chosen team, so "Assignee" is off until a team is chosen. A change of "Team" clears "Assignee". "Assign to me" shows only when the `sub` of the user is a UUID and the user is a member of the chosen team. It sends `assigneeId` `me` at once. "Unassign" keeps the team, has no confirmation, and shows a notification with an "Undo" button. A closed ticket shows the controls off with a tooltip. A user without the write scope sees text. "Changed" on the ticket page does not show an assignment change, because `Tickets_assign` does not change `updatedAt`. The section shows the time of the assignment.
+- A reply of the kind `agent_reply` shows its author with the kit `PersonLabel`. With `actId`, the kit `ActorBadge` shows the agent `actId`, the word "for", and the user `authorId`. Without `actId`, the `PersonLabel` has the type `authorType` and the ID `authorId`. A reply with no `authorType` comes from before that field, and only users made replies then, so the type is `user`. A reply with no `authorId` shows the text "Unknown". The API gives no names (product gap G10). When an ID is the `sub` of the current user, the label shows the name of that user. Else it shows the type and the first 8 characters of the ID, for example "User 0190f0e0", with the full ID in a tooltip. An unknown type shows "Unknown actor".
+- The side panel of the ticket page has the fields "Team" and "Assignee" (see "The ticket page"). `Tickets_assign` does not change `updatedAt`, so "Changed" on the ticket page does not show an assignment change.
 - The page `/teams` lists the teams with the columns name, description, members, and updated. A name opens a drawer with the members (`ActorBadge` and the time of the add). A user with `helpdesk:team:write` has the button "New team", the row menu with "Rename" and "Delete team", and in the drawer "Add member", "Add me", and `Remove`. "Rename" sends only the fields that changed, and the description cannot be cleared. "Add member" has the type "User" or "Agent" and the ID, because no identity search exists. "Add me" shows only when the `sub` is a UUID. `Remove` has no confirmation and shows an "Undo" notification. The Spotlight action "New team" opens `/teams?new=true`.
 - The page `/settings/sla` lists the 4 policies. Each priority has 2 inputs in minutes and a "Save" button. An empty input means no target. The form accepts 1 to 525600 and shows each value also in hours and days. "Save" is off while the row has no change. The row shows the values of the response after a save. A user without `helpdesk:sla_policy:write` sees the policies in a read-only table. The navigation has the link "SLA policies".
 
@@ -193,12 +205,13 @@ The UI hides each action when the user does not have its scope (guideline sectio
 | Action | MCP tool | Scope | Without the scope |
 | ------ | -------- | ----- | ----------------- |
 | "New ticket" (ticket list, customer page, Spotlight), page `/tickets/new` | `create_ticket` | `helpdesk:ticket:write` | Hidden. The page shows the permission text. |
-| Save ticket, close ticket | `update_ticket` | `helpdesk:ticket:write` | The ticket values show in a read-only list |
-| Send reply | `reply_to_ticket` | `helpdesk:ticket:reply` | No reply form |
+| Subject, description, status, priority (in-place edits) | `update_ticket` | `helpdesk:ticket:write` | The values show as text. The badges are plain, with no button. |
+| "Send" | `reply_to_ticket` | `helpdesk:ticket:reply` | No composer |
+| "Send and set status" | `reply_to_ticket`, `update_ticket` | `helpdesk:ticket:reply` and `helpdesk:ticket:write` | The menu is not shown. "Send" stays. |
 | "New customer" (customer list, Spotlight), page `/customers/new` | `create_customer` | `helpdesk:customer:write` | Hidden. The page shows the permission text. |
 | Save customer | `update_customer` | `helpdesk:customer:write` | The customer values show in a read-only list |
 | Save SLA policy | `update_sla_policy` | `helpdesk:sla_policy:write` | The policies show in a read-only table |
-| "Save assignment", "Assign to me", "Unassign" | `assign_ticket` | `helpdesk:ticket:write` | The assignment shows as text |
+| Team, assignee, "Assign to me" | `assign_ticket` | `helpdesk:ticket:write` | The assignment shows as text |
 | "New team" (teams page, Spotlight) | `create_team` | `helpdesk:team:write` | Hidden |
 | "Rename" | `update_team` | `helpdesk:team:write` | Hidden |
 | "Delete team" | `delete_team` | `helpdesk:team:write` | Hidden |
@@ -208,7 +221,7 @@ The UI hides each action when the user does not have its scope (guideline sectio
 | Customer list, pager | `list_customers` | `helpdesk:customer:read` | The nav item "Customers" is not shown. The page shows the permission text. |
 | Spotlight search | `get_ticket`, `get_customer`, `lookup_customer` | `helpdesk:ticket:read`, `helpdesk:customer:read` | The search skips the operation |
 
-A page without its read scope shows "You do not have permission to see this page." and sends no request. The ticket page and the customer page need the read scope of their record. A closed ticket shows the reply form to a user with the reply scope. The "Send reply" button is disabled and a tooltip gives the reason.
+A page without its read scope shows "You do not have permission to see this page." and sends no request. The ticket page and the customer page need the read scope of their record. A closed ticket shows the text "This ticket is closed. Change the status to reply." in place of the composer to a user with the reply scope. The API refuses a reply and an assignment on a closed ticket.
 
 ## Providers
 
@@ -261,24 +274,30 @@ The ticket list and the customer list use `placeholderData: keepPreviousData`, s
 
 ## Change forms and unsaved changes
 
-The change forms of the ticket, the customer, and each SLA policy stay mounted for one record ID. New data of the record can come after a save or after a refetch on window focus. Then the new values become the initial values of the form (`src/forms/useRecordValues.ts`). A field that the user did not change shows the new value. A field that the user changed keeps the value of the user. Thus a refetch does not remove a change that is not saved, and a save sends only the fields that the user changed. After a successful save, the form calls `form.resetDirty()`.
+The change forms of the customer and each SLA policy stay mounted for one record ID. New data of the record can come after a save or after a refetch on window focus. Then the new values become the initial values of the form (`src/forms/useRecordValues.ts`). A field that the user did not change shows the new value. A field that the user changed keeps the value of the user. Thus a refetch does not remove a change that is not saved, and a save sends only the fields that the user changed. After a successful save, the form calls `form.resetDirty()`.
 
-When the user goes to another page with a changed form, the page asks a question with `modals.openConfirmModal` (`src/forms/useUnsavedChangesGuard.tsx`, guideline 7.4). The title is "Unsaved changes". The buttons are "Leave page" and "Stay on page". A router has one blocker, so the SLA policies page has one guard for the forms of all rows. The ticket page has one guard for the ticket form and the assignment form. The guard does not stop a full page load.
+When the user goes to another page with a changed form, the page asks a question with `modals.openConfirmModal` (`src/forms/useUnsavedChangesGuard.tsx`, guideline 7.4). The title is "Unsaved changes". The buttons are "Leave page" and "Stay on page". A router has one blocker, so the SLA policies page has one guard for the forms of all rows. The ticket page has one guard for the text of the composer, an open subject edit, and an open description edit. A saved field has no unsaved state, because each field saves at once. The guard does not stop a full page load.
 
 ## Notifications
 
-Each successful change shows a green notification for 4 seconds. A change that the user can undo shows the notification for 8 seconds, with an "Undo" button. The notification has no personal data. The kit theme gives each notification the close button name "Close notification" and a description color with enough contrast. `src/lib/notify.tsx` does not set `closeButtonProps` or a color, so the default stays. A new `closeButtonProps` value must keep the `aria-label`. An error stays in the form and shows no notification. An action that has no form, for example "Assign to me", "Unassign", "Add me", `Remove`, and "Undo", shows a red notification for an error.
+Each successful change shows a green notification for 4 seconds. A change that the user can undo shows the notification for 8 seconds, with an "Undo" button. The notification has no personal data. The kit theme gives each notification the close button name "Close notification" and a description color with enough contrast. The app uses `notifySuccess`, `notifyUndo`, and `notifyError` of the kit. The kit sets the times, the close button, and the color. An error stays in the form and shows no notification. An action that has no form, for example "Assign to me", "Unassign", "Add me", `Remove`, and "Undo", shows a red notification for an error.
 
 | Action | Title | Message |
 | ------ | ----- | ------- |
 | New ticket | "Ticket created" | "The ticket is created." |
-| Change of a ticket | "Ticket saved" | "The ticket is saved." |
+| Change of the subject | "Subject changed" | "The subject is changed." |
+| Change of the description | "Description changed" | "The description is changed." |
+| Change of the status (with "Undo") | "Status changed" | "The status is Pending." For a change from `open` or `pending` to `resolved` or `closed` on a ticket with an SLA: "The status is Closed. Undo changes only the status. The SLA timers stay stopped." |
+| Change of the priority (with "Undo") | "Priority changed" | "The priority is High." |
+| Reply and status (with "Undo") | "Reply sent and status changed" | "The status is Resolved." and the same SLA sentence for `resolved` and `closed`. |
+| Reply sent and the status did not change (red) | "Status not changed" | "The reply is sent. The status did not change." |
 | Reply | "Reply sent" | "The email to the customer is in the send queue." |
 | New customer | "Customer created" | "The customer is created." |
 | Change of a customer | "Customer saved" | "The customer is saved." |
 | Change of an SLA policy | "SLA policy saved" | "The <priority> policy is saved." |
-| Assign a ticket | "Ticket assigned" | "The ticket is assigned." |
-| Unassign a ticket (with "Undo") | "Ticket unassigned" | "The ticket has no assignee now." |
+| Change of the team (with "Undo") | "Team changed" | "The ticket has no assignee now." or "The ticket has no team now." |
+| Change of the assignee, "Assign to me" (with "Undo") | "Assignee changed" | "The ticket has a new assignee." or "The ticket is assigned to you." |
+| Undo of an assignment | "Change undone" | "The old assignment is back." |
 | New team | "Team created" | "The team is created." |
 | Change of a team | "Team saved" | "The changes to the team are saved." |
 | Delete a team | "Team deleted" | "The team is deleted." |
@@ -292,11 +311,11 @@ Each successful change shows a green notification for 4 seconds. A change that t
 | Helper | Use | Example |
 | ------ | --- | ------- |
 | `formatRelative` | Lists and the conversation. The absolute time is in a tooltip. | "5 minutes ago" |
-| `formatDateTime` | Detail pages and the SLA panel | "4 Dec 2026, 14:05" |
+| `formatDateTime` | Detail pages and the details text | "4 Dec 2026, 14:05" |
 | `formatDate` | A date with no time | "4 Dec 2026" |
-| `formatDuration` | SLA times | "45 min", "2 h 15 min", "1 d 3 h" |
+| `formatDuration` | Other durations | "45 min", "2 h 15 min", "1 d 3 h" |
 
-Each time that a page shows is in a `<time>` element with the `dateTime` attribute. This includes the times of the SLA panel: `slaTargetState` gives the time as a separate field, and the panel shows it with the `DateTime` component.
+Each time that a page shows is in a `<time>` element with the `dateTime` attribute. The details text of the ticket page shows the times with the `DateTime` component. The SLA timers show durations in words and no time.
 
 ## Folders
 
@@ -306,8 +325,8 @@ Each time that a page shows is in a `<time>` element with the `dateTime` attribu
 | `web/src/` | The source code of the app. |
 | `web/src/api/` | The API client, the query client, and one file for each resource with its key factory and its query and mutation hooks: `tickets.ts`, `customers.ts`, `messages.ts`, `slaPolicies.ts`, and `teams.ts`. |
 | `web/src/forms/` | `schemas.ts` with one Zod schema for each form, and the reply form. |
-| `web/src/lib/` | The helpers. `zod.ts` (the Zod config), `dayjs.ts` (the dayjs plugins), `format.ts` (the format helpers), `ids.ts` (the checks of IDs and addresses), and `notify.tsx` (the success notification, the notification with "Undo", and the red notification). `scopes.ts` (the scope constants), `status.ts` (`statusColor`), `paging.ts` (the URL state of a list), and `progress.ts` (`useFetchProgress`). |
-| `web/src/components/` | The shared parts of the pages, for example `ListPager.tsx`, `AppSpotlight.tsx`, `navItems.tsx`, `MessageItem.tsx`, `AssignmentSection.tsx`, `TeamDrawer.tsx`, `TeamFormModal.tsx`, `AddMemberModal.tsx`, and `DeleteTeamModal.tsx`. |
+| `web/src/lib/` | The helpers. `zod.ts` (the Zod config), `dayjs.ts` (the dayjs plugins), `format.ts` (the format helpers), `ids.ts` (the checks of IDs and addresses), and `scopes.ts` (the scope constants), `status.ts` (the texts and colors of the status and the priority), `paging.ts` (the URL state of a list), and `progress.ts` (`useFetchProgress`). |
+| `web/src/components/` | The shared parts of the pages, for example `ListPager.tsx`, `AppSpotlight.tsx`, `navItems.tsx`, `MessageItem.tsx`, `AssignmentSection.tsx`, `TextFieldEdit.tsx`, `DescriptionField.tsx`, `Person.tsx`, `sla.ts`, `TeamDrawer.tsx`, `TeamFormModal.tsx`, `AddMemberModal.tsx`, and `DeleteTeamModal.tsx`. |
 | `web/src/api/schema.d.ts` | The API types. `openapi-typescript` generates this file from `api/openapi/Constellation.Helpdesk.openapi.yaml`. It is in git. |
 | `web/embed.go`, `web/embed_none.go` | The embed of `web/dist` with the build tag `webui`, and the empty source without the tag. |
 | `internal/handlers/web/` | The handler that serves the UI. |

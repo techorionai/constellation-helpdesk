@@ -18,7 +18,7 @@ import {
   ticketOf,
 } from './test/render';
 import { SCOPE } from './lib/scopes';
-import { notifyError, notifySuccess } from './lib/notify';
+import { notifyError, notifySuccess } from '@techorionai/constellation-ui-kit';
 
 vi.mock('@techorionai/constellation-ui-kit', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@techorionai/constellation-ui-kit')>();
@@ -73,7 +73,7 @@ describe('page titles', () => {
   });
 
   // 45-U3
-  it('45-U3 the ticket title has the number and not the subject, in each state', async () => {
+  it('45-U3 47-U20 the ticket title has the number and not the subject, in each state', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
     const { api } = fakeApi(async (r) => {
@@ -85,7 +85,7 @@ describe('page titles', () => {
     renderRoutes(`/tickets/${TICKET_ID}`, api);
     await waitFor(() => expect(document.title).toBe('Ticket - Helpdesk'));
     release();
-    await screen.findByRole('heading', { name: 'Ticket 12' });
+    await screen.findByRole('heading', { level: 1, name: '#12 Subject 12' });
     expect(document.title).toBe('Ticket 12 - Helpdesk');
     expect(document.title).not.toContain('Subject');
   });
@@ -132,7 +132,7 @@ describe('page titles', () => {
       return missing ? problemResponse(404, 'ticket_not_found') : jsonResponse(ticketOf(12));
     });
     const view = renderRoutes(`/tickets/${TICKET_ID}`, api);
-    await screen.findByRole('heading', { name: 'Ticket 12' });
+    await screen.findByRole('heading', { level: 1, name: '#12 Subject 12' });
     missing = true;
     await act(async () => {
       await view.queryClient.refetchQueries();

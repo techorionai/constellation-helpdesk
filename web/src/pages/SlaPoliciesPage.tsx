@@ -16,7 +16,7 @@ import { minutes, slaPolicySchema, type SlaPolicyValues } from '../forms/schemas
 import { useRecordValues } from '../forms/useRecordValues';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { formatDuration } from '../lib/format';
-import { notifySuccess } from '../lib/notify';
+import { notifySuccess } from '@techorionai/constellation-ui-kit';
 import { SCOPE } from '../lib/scopes';
 import { usePageTitle } from '../lib/pageTitle';
 

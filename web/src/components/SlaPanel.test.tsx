@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { axeCheck, renderApp } from '../test/render';
+import { SlaBadge } from './SlaBadge';
 import { SlaPanel } from './SlaPanel';
-import { formatDateTime } from '../lib/format';
-import type { SlaTarget } from './sla';
+import type { SlaPolicy, SlaTarget } from './sla';
 
 const NOW = Date.parse('2026-12-03T12:00:00Z');
 const at = (ms: number) => new Date(NOW + ms).toISOString();
@@ -14,108 +14,97 @@ function target(extra: Partial<SlaTarget> = {}): SlaTarget {
   return { dueAt: at(HOUR), breached: false, paused: false, ...extra };
 }
 
-const row = (name: string) => within(screen.getByRole('row', { name: new RegExp(`^${name}`) }));
+const POLICIES: SlaPolicy[] = [
+  {
+    priority: 'high',
+    firstResponseMinutes: 240,
+    resolutionMinutes: 1440,
+    updatedAt: '2026-11-01T10:00:00Z',
+  },
+];
 
-/**
- * The main cell of a target has the text, and the time of the state in a `<time>` element with
- * the ISO 8601 value in `dateTime` (D10, guideline section 12.2).
- */
-function expectStateText(name: string, text: string, time: string) {
-  const cell = row(name).getAllByRole('cell')[0]!;
-  expect(cell.textContent).toBe(text);
-  const element = cell.querySelector('time');
-  expect(element).not.toBeNull();
-  expect(element).toHaveAttribute('dateTime', time);
-  expect(element).toHaveTextContent(formatDateTime(time));
+function panel(
+  sla: Parameters<typeof SlaPanel>[0]['sla'],
+  policies: SlaPolicy[] | undefined = POLICIES,
+) {
+  return renderApp(<SlaPanel now={NOW} sla={sla} priority="high" policies={policies} />);
 }
 
 describe('SlaPanel', () => {
-  // U6
-  it('U6 shows a running, a complete, and a breached and running target', async () => {
-    renderApp(
-      <SlaPanel
-        now={NOW}
-        sla={{
-          firstResponse: target({ dueAt: at(45 * MIN) }),
-          resolution: target({ dueAt: at(-30 * MIN), breached: true }),
-        }}
-      />,
-    );
-    expectStateText('First response', `Due ${formatDateTime(at(45 * MIN))}`, at(45 * MIN));
-    expect(row('First response').getByText('45 min left')).toBeInTheDocument();
-    expect(row('Resolution').getByText('Breached')).toBeInTheDocument();
-    expect(row('Resolution').getByText('30 min over')).toBeInTheDocument();
+  // 47-U13
+  it('47-U13 shows a timer with a progress bar for each target, in the colors of the kit', async () => {
+    panel({
+      firstResponse: target({ dueAt: at(30 * MIN) }),
+      resolution: target({ dueAt: at(-30 * MIN), breached: true }),
+    });
+    expect(screen.getByText('Due in 30 minutes')).toBeInTheDocument();
+    expect(screen.getByText('Breached 30 minutes ago')).toBeInTheDocument();
+    expect(screen.getAllByRole('progressbar')).toHaveLength(2);
     expect(await axeCheck()).toHaveNoViolations();
   });
 
-  it('U6 shows a complete target', () => {
-    renderApp(<SlaPanel now={NOW} sla={{ firstResponse: target({ completedAt: at(-HOUR) }) }} />);
-    expectStateText('First response', `Complete at ${formatDateTime(at(-HOUR))}`, at(-HOUR));
+  // 47-U14
+  it('47-U14 shows no progress bar with no policy target', () => {
+    panel({ firstResponse: target({ dueAt: at(3 * HOUR) }) }, []);
+    expect(screen.getByText('Due in 3 hours')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
-  it('shows an overdue target that did not breach yet', () => {
-    renderApp(<SlaPanel now={NOW} sla={{ firstResponse: target({ dueAt: at(-2 * MIN) }) }} />);
-    expect(row('First response').getByText('Overdue 2 min')).toBeInTheDocument();
+  it('shows "No target" for a missing target and "Met" for a complete target', () => {
+    panel({ firstResponse: target({ completedAt: at(-HOUR) }) });
+    expect(screen.getByText('Met')).toBeInTheDocument();
+    expect(screen.getByText('No target')).toBeInTheDocument();
   });
 
-  // U14
-  it('U14 shows a paused, a stopped, a complete and breached, and a stopped and breached target', async () => {
+  it('shows paused, and stopped and breached targets', () => {
+    panel({
+      firstResponse: target({ stoppedAt: at(-MIN), breached: true }),
+      resolution: target({ paused: true, dueAt: at(2 * HOUR), pausedAt: at(-MIN) }),
+    });
+    expect(screen.getByText('Stopped, breached')).toBeInTheDocument();
+    expect(screen.getByText(/^Paused, 2 hours/)).toBeInTheDocument();
+  });
+
+  // 47-U32
+  it('47-U32 shows the reason of a stopped first response target below its timer', () => {
+    panel({ firstResponse: target({ stoppedAt: at(-HOUR) }), resolution: target() });
+    expect(screen.getByText('Stopped')).toBeInTheDocument();
+    expect(screen.getByText('The ticket was resolved before the first reply.')).toBeInTheDocument();
+  });
+
+  // 47-U13
+  it('47-U13 shows one dimmed "No SLA" text and no timer for a ticket with no sla', () => {
+    panel(undefined);
+    expect(screen.getByText('No SLA')).toBeInTheDocument();
+    expect(screen.queryByText('First response')).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+});
+
+describe('SlaBadge', () => {
+  // 47-U13
+  it('47-U13 shows the same text and color as the page, with the target name in the accessible name', () => {
     renderApp(
-      <SlaPanel
+      <SlaBadge
         now={NOW}
+        priority="high"
+        policies={POLICIES}
         sla={{
-          firstResponse: target({ stoppedAt: at(-HOUR) }),
-          resolution: target({
-            paused: true,
-            dueAt: at(-10 * MIN),
-            pausedAt: at(-70 * MIN),
-          }),
+          firstResponse: target({ dueAt: at(30 * MIN) }),
+          resolution: target({ dueAt: at(5 * HOUR) }),
         }}
       />,
     );
-    const resolution = row('Resolution');
-    expectStateText('Resolution', `Paused since ${formatDateTime(at(-70 * MIN))}`, at(-70 * MIN));
-    expect(resolution.getByText(/^1 h left/)).toBeInTheDocument();
-    expect(screen.queryByText(/over/)).toBeNull();
-    expectStateText(
-      'First response',
-      `Stopped at ${formatDateTime(at(-HOUR))}. A person resolved the ticket before the first reply.`,
-      at(-HOUR),
+    expect(screen.getByText('Due in 30 minutes')).toBeInTheDocument();
+    expect(screen.getByText('First response:')).toBeInTheDocument();
+    expect(document.querySelector('[data-sla-status="due_soon"]')).not.toBeNull();
+    expect(document.querySelector('.mantine-Badge-root')?.textContent).toBe(
+      'First response: Due in 30 minutes',
     );
-    expect(await axeCheck()).toHaveNoViolations();
   });
 
-  it('U14 shows the breached states and "No target"', async () => {
-    renderApp(
-      <SlaPanel
-        now={NOW}
-        sla={{
-          firstResponse: target({ completedAt: at(-MIN), dueAt: at(-11 * MIN), breached: true }),
-        }}
-      />,
-    );
-    expectStateText(
-      'First response',
-      `Complete at ${formatDateTime(at(-MIN))}, breached`,
-      at(-MIN),
-    );
-    expect(row('First response').getByText('10 min over')).toBeInTheDocument();
-    expect(row('Resolution').getByText('No target')).toBeInTheDocument();
-    expect(await axeCheck()).toHaveNoViolations();
-  });
-
-  it('U14 shows a stopped and breached target', () => {
-    renderApp(
-      <SlaPanel
-        now={NOW}
-        sla={{ firstResponse: target({ stoppedAt: at(-MIN), breached: true }) }}
-      />,
-    );
-    expectStateText('First response', `Stopped at ${formatDateTime(at(-MIN))}, breached`, at(-MIN));
-  });
-
-  it('shows no panel for a ticket with no sla', () => {
-    renderApp(<SlaPanel sla={undefined} />);
-    expect(screen.queryByRole('heading', { name: 'SLA' })).toBeNull();
+  it('shows "No SLA" in dimmed text for a ticket with no sla', () => {
+    renderApp(<SlaBadge now={NOW} priority="high" policies={POLICIES} sla={undefined} />);
+    expect(screen.getByText('No SLA')).toBeInTheDocument();
   });
 });

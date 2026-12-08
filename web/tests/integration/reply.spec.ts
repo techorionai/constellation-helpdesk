@@ -14,6 +14,7 @@ import {
   login,
   mailsWithSubject,
   replySubject,
+  ticketHeading,
   userApiCall,
   watch,
 } from './helpers';
@@ -25,7 +26,7 @@ async function sendReply(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Reply' }).fill(text);
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/replies') && r.request().method() === 'POST'),
-    page.getByRole('button', { name: 'Send reply' }).click(),
+    page.getByRole('button', { name: 'Send', exact: true }).click(),
   ]);
   return response;
 }
@@ -54,7 +55,7 @@ test.describe('ticket conversation and reply form', () => {
     const ticket = EXTRA.replyTickets.reply!;
     const token = `token-${Date.now()}`;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: `Ticket ${ticket.number}` })).toBeVisible();
+    await expect(ticketHeading(page, new RegExp(`^#${ticket.number} `))).toBeVisible();
     // #31 I3: the page loads the conversation again with no page load.
     const navigations: string[] = [];
     page.on('framenavigated', (frame) => {
@@ -67,9 +68,10 @@ test.describe('ticket conversation and reply form', () => {
     await expect(item).toBeVisible();
     // 32-I7: the author shows as a user badge with the name of the agent user.
     await expect(item.getByText('Alice Agent', { exact: true })).toBeVisible();
-    await expect(item.locator('.tabler-icon-user')).toBeVisible();
+    await expect(item.locator('.mantine-Avatar-root')).toBeVisible();
+    await expect(item.getByText('Reply', { exact: true })).toBeVisible();
     expect(navigations).toEqual([]);
-    await untilBadge(page, item, 'sent');
+    await untilBadge(page, item, 'Sent');
     const mails = await mailsWithSubject(replySubject(ticket));
     expect(mails).toHaveLength(1);
     expect(mails[0]!.to).toEqual([EXTRA.customer.email]);
@@ -84,7 +86,7 @@ test.describe('ticket conversation and reply form', () => {
     const problems = watch(page);
     const ticket = EXTRA.replyTickets.viewer!;
     await login(page, USERS.viewer!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: `Ticket ${ticket.number}` })).toBeVisible();
+    await expect(ticketHeading(page, new RegExp(`^#${ticket.number} `))).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Conversation' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
     const result = await userApiCall(
@@ -100,18 +102,17 @@ test.describe('ticket conversation and reply form', () => {
   });
 
   // R-I3, R-I5, 32 D8
-  test('R-I3 shows the reply form of a closed ticket with "Send reply" disabled', async ({
+  test('R-I3 shows the closed text in place of the reply form of a closed ticket', async ({
     page,
   }) => {
     const problems = watch(page);
     const ticket = EXTRA.replyTickets.closed!;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: `Ticket ${ticket.number}` })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Reply' })).toBeDisabled();
-    const send = page.getByRole('button', { name: 'Send reply' });
-    await expect(send).toHaveAttribute('aria-disabled', 'true');
-    await send.hover();
-    await expect(page.getByText('You cannot reply to a closed ticket.')).toBeVisible();
+    await expect(ticketHeading(page, new RegExp(`^#${ticket.number} `))).toBeVisible();
+    await expect(
+      page.getByText('This ticket is closed. Change the status to reply.'),
+    ).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
     expect(problems).toEqual([]);
   });
 
@@ -120,14 +121,14 @@ test.describe('ticket conversation and reply form', () => {
     const problems = watch(page);
     const ticket = EXTRA.replyTickets.fail!;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: `Ticket ${ticket.number}` })).toBeVisible();
+    await expect(ticketHeading(page, new RegExp(`^#${ticket.number} `))).toBeVisible();
     await deleteSenderRule();
     try {
       const token = `fail-${Date.now()}`;
       const response = await sendReply(page, `This reply cannot go out ${token}`);
       expect(response.status()).toBe(202);
       const item = page.getByRole('listitem').filter({ hasText: token });
-      await untilBadge(page, item, 'failed');
+      await untilBadge(page, item, 'Failed');
       await expect(
         item.getByText('The email service does not permit the sender address.'),
       ).toBeVisible();
