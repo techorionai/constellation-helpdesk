@@ -10,6 +10,7 @@ import {
   USERS,
   apiCall,
   login,
+  readAuditStream,
   userApiCall,
   watch,
 } from './helpers';
@@ -58,6 +59,20 @@ test.describe('customers, teams, SLA, and web form redesign', () => {
     await expect(aside).toContainText('+49 200');
     const api = await apiCall('GET', `/v1/customers/${id}`);
     expect(api.body).toMatchObject({ name: `Renamed ${stamp}`, phone: '+49 200' });
+    // One audit entry for each of the 3 saves.
+    await expect
+      .poll(
+        () =>
+          readAuditStream().filter(
+            (e) =>
+              e.data.action === 'helpdesk:customer:update' &&
+              e.data.result === 'success' &&
+              e.data.target?.id === id &&
+              e.actor === EXTRA.userIds.agent,
+          ).length,
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThanOrEqual(3);
     expect(problems).toEqual([]);
   });
 

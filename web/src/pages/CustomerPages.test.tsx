@@ -197,15 +197,15 @@ describe('CustomerListPage', () => {
     ).toBeInTheDocument();
   });
 
-  // U16
-  it('U16 has no axe violation as an admin', async () => {
+  // U18
+  it('U18 has no axe violation as an admin', async () => {
     setup();
     await screen.findByRole('link', { name: 'Carla Customer' });
     expect(await axeCheck()).toHaveNoViolations();
   });
 
-  // U16
-  it('U16 has no axe violation as a viewer', async () => {
+  // U18
+  it('U18 has no axe violation as a viewer', async () => {
     setup(undefined, VIEWER_SCOPES);
     await screen.findByRole('link', { name: 'Carla Customer' });
     expect(await axeCheck()).toHaveNoViolations();
@@ -432,8 +432,8 @@ describe('CustomerPage', () => {
     expect(screen.queryByRole('link', { name: 'New ticket' })).toBeNull();
   });
 
-  // U16
-  it('U16 the customer page has no axe violation as a viewer', async () => {
+  // U18
+  it('U18 the customer page has no axe violation as a viewer', async () => {
     setup(undefined, undefined, VIEWER_SCOPES);
     await ticketLink(1);
     expect(await axeCheck()).toHaveNoViolations();

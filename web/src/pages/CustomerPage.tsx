@@ -11,6 +11,7 @@ import {
   Stack,
   Table,
   Text,
+  Title,
 } from '@mantine/core';
 import { IconPencil, IconPlus, IconTicketOff } from '@tabler/icons-react';
 import { Link, useParams } from 'react-router';
@@ -19,7 +20,6 @@ import {
   ICON_STROKE_LG,
   ICON_STROKE_SM,
   ICON_XL,
-  InlineText,
   PageHeader,
   RecordDetailLayout,
   ScopeGate,
@@ -40,8 +40,9 @@ import { isUuid } from '../lib/ids';
 import { usePageTitle } from '../lib/pageTitle';
 import { SCOPE } from '../lib/scopes';
 import { priorityLabel, statusColor, statusLabel } from '../lib/status';
-import '../components/SidePanel.module.css';
+import sideClasses from '../components/SidePanel.module.css';
 import classes from './TicketListPage.module.css';
+import headerClasses from './CustomerPage.module.css';
 import { NotFound } from './NotFound';
 
 /** The customer page shows the first 25 tickets in a `Table` (D15). */
@@ -73,10 +74,13 @@ function CustomerView({ customerId }: { customerId: string }) {
   const update = useUpdateCustomer();
   const canWrite = useAuth().hasScope(SCOPE.customerWrite);
   const [editingName, setEditingName] = useState(false);
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [editingPhone, setEditingPhone] = useState(false);
   const nameButton = useRef<HTMLButtonElement>(null);
   const restoreNameFocus = useRef(false);
-  // An open edit of the name is a change that is not saved.
-  useUnsavedChangesGuard(() => editingName);
+  // An open edit view is a change that is not saved. A router has one blocker, so one guard.
+  const dirty = editingName || editingEmail || editingPhone;
+  useUnsavedChangesGuard(() => dirty);
   useEffect(() => {
     if (!editingName && restoreNameFocus.current) {
       restoreNameFocus.current = false;
@@ -110,34 +114,40 @@ function CustomerView({ customerId }: { customerId: string }) {
 
   const header = (
     <>
-      <PageHeader
-        title={data.name}
-        breadcrumbs={<CustomerBreadcrumbs />}
-        badges={
-          canWrite ? (
-            <ActionIcon
-              ref={nameButton}
-              variant="subtle"
-              color="gray"
-              aria-label="Edit name"
-              onClick={() => setEditingName(true)}
-            >
-              <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
-            </ActionIcon>
-          ) : null
-        }
-        actions={
-          <ScopeGate scope={SCOPE.ticketWrite}>
-            <Button
-              component={Link}
-              to={`/tickets/new?customerId=${data.id}`}
-              leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
-            >
-              New ticket
-            </Button>
-          </ScopeGate>
-        }
-      />
+      <Stack gap={4} mb="lg">
+        <nav aria-label="Breadcrumb">
+          <CustomerBreadcrumbs />
+        </nav>
+        <div className={headerClasses.headerRow}>
+          <div className={headerClasses.titleBlock}>
+            <Title order={1} className={headerClasses.title}>
+              {data.name}
+            </Title>{' '}
+            {canWrite ? (
+              <ActionIcon
+                ref={nameButton}
+                variant="subtle"
+                color="gray"
+                aria-label="Edit name"
+                onClick={() => setEditingName(true)}
+              >
+                <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
+              </ActionIcon>
+            ) : null}
+          </div>
+          <div className={headerClasses.actions}>
+            <ScopeGate scope={SCOPE.ticketWrite}>
+              <Button
+                component={Link}
+                to={`/tickets/new?customerId=${data.id}`}
+                leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+              >
+                New ticket
+              </Button>
+            </ScopeGate>
+          </div>
+        </div>
+      </Stack>
       {editingName ? (
         <TextFieldEdit
           label="Name"
@@ -164,20 +174,24 @@ function CustomerView({ customerId }: { customerId: string }) {
   );
 
   const side = (
-    <Stack gap="lg">
-      <InlineText
+    <Stack gap="lg" className={sideClasses.fields}>
+      <CustomerTextField
         label="Email"
         value={data.email}
         canEdit={canWrite}
         emptyText="No email address"
+        editing={editingEmail}
+        onEditingChange={setEditingEmail}
         onSave={save('email', 'Email changed')}
         validate={(value) => emailRule(value) ?? null}
       />
-      <InlineText
+      <CustomerTextField
         label="Phone"
         value={data.phone ?? ''}
         canEdit={canWrite}
         emptyText="No phone number"
+        editing={editingPhone}
+        onEditingChange={setEditingPhone}
         onSave={save('phone', 'Phone changed')}
         validate={(value) => phoneRule(data.phone !== undefined)(value) ?? null}
       />
@@ -187,6 +201,77 @@ function CustomerView({ customerId }: { customerId: string }) {
 
   return (
     <RecordDetailLayout header={header} main={main} side={side} sideLabel="Customer details" />
+  );
+}
+
+/**
+ * A field of the side panel with a read view and a pencil button. The edit view is the
+ * `TextFieldEdit` of the app (D8 of plan 024). The page owns the open state, so the page guard
+ * can ask before the user leaves the page with an open edit view (U27).
+ */
+function CustomerTextField({
+  label,
+  value,
+  emptyText,
+  canEdit,
+  editing,
+  onEditingChange,
+  onSave,
+  validate,
+}: {
+  label: string;
+  value: string;
+  emptyText: string;
+  canEdit: boolean;
+  editing: boolean;
+  onEditingChange: (editing: boolean) => void;
+  onSave: (value: string) => Promise<void>;
+  validate: (value: string) => string | null;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!editing && restoreFocus.current) {
+      restoreFocus.current = false;
+      button.current?.focus();
+    }
+  });
+  if (editing) {
+    return (
+      <TextFieldEdit
+        label={label}
+        value={value}
+        onSave={onSave}
+        validate={validate}
+        onClose={() => {
+          restoreFocus.current = true;
+          onEditingChange(false);
+        }}
+      />
+    );
+  }
+  return (
+    <div>
+      <Text size="sm" c="dimmed">
+        {label}
+      </Text>
+      <Group gap="xs" wrap="nowrap">
+        <Text c={value ? undefined : 'dimmed'} className={classes.cardText}>
+          {value || emptyText}
+        </Text>
+        {canEdit ? (
+          <ActionIcon
+            ref={button}
+            variant="subtle"
+            color="gray"
+            aria-label={`Edit ${label.toLowerCase()}`}
+            onClick={() => onEditingChange(true)}
+          >
+            <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
+          </ActionIcon>
+        ) : null}
+      </Group>
+    </div>
   );
 }
 

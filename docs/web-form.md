@@ -8,7 +8,7 @@ The web form is off by default. See `configuration.md` for the variables.
 
 The web UI serves the public page `<HELPDESK_PUBLIC_BASE_URL>/support`. It needs no login and calls the 2 operations on the same origin. See the section "The public request form" in `web-ui.md`. The page shows the organization name, the next step, and the form. After a send, it shows a confirmation with the email address that the visitor gave. The page shows "The request form is not available." if the web form is off.
 
-The organization name comes from `HELPDESK_WEBFORM__ORG_NAME`. When it is empty, the page uses `HELPDESK_EMAIL__FROM_NAME` (default `Support`). The operator must set `HELPDESK_WEBFORM__ORG_NAME`, so the visitor sees the real name of the organization. In the Compose install, the `constellation-deploy` variable `HELPDESK_WEBFORM_ORG_NAME` gives the value.
+The organization name comes from `HELPDESK_WEBFORM__ORG_NAME`. When it is empty, the page uses `HELPDESK_EMAIL__FROM_NAME` (default `Support`). The operator must set `HELPDESK_WEBFORM__ORG_NAME`, so the visitor sees the real name of the organization.
 
 ## The operations
 

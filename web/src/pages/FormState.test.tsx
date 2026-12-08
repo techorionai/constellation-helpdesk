@@ -179,6 +179,51 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
     await userEvent.click((await confirmModal()).getByRole('button', { name: 'Leave page' }));
     await screen.findByText('Other page');
   });
+
+  it('U27 asks before the user leaves the customer page with an open email or phone edit', async () => {
+    const { api } = fakeApi((r) =>
+      r.url.pathname === '/v1/tickets' ? jsonResponse({ items: [] }) : jsonResponse(customerOf()),
+    );
+    const { router } = renderRoute(
+      <CustomerPage />,
+      '/customers/:customerId',
+      `/customers/${CUSTOMER_ID}`,
+      api,
+    );
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    for (const [button, box] of [
+      ['Edit email', 'Email'],
+      ['Edit phone', 'Phone'],
+    ] as const) {
+      await userEvent.click(screen.getByRole('button', { name: button }));
+      await userEvent.type(screen.getByRole('textbox', { name: box }), '1');
+      await act(() => router.navigate('/customers'));
+      await userEvent.click((await confirmModal()).getByRole('button', { name: 'Stay on page' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(router.state.location.pathname).toBe(`/customers/${CUSTOMER_ID}`);
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    }
+    // With no open edit, the user leaves with no question.
+    await act(() => router.navigate('/customers'));
+    expect(router.state.location.pathname).toBe('/customers');
+    expect(screen.queryByRole('dialog', { name: UNSAVED_TITLE })).toBeNull();
+  });
+
+  it('U27 asks on the SLA policies page for a range error only, as plan D21 says', async () => {
+    const { api } = fakeApi(() =>
+      jsonResponse({
+        items: [{ priority: 'urgent', firstResponseMinutes: 15, updatedAt: LATER }],
+      }),
+    );
+    const { router } = renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
+    const first = await screen.findByRole('textbox', { name: 'First response, amount' });
+    await userEvent.clear(first);
+    await userEvent.type(first, '9999999');
+    await screen.findByText('Enter a value from 1 minute to 365 days.');
+    await act(() => router.navigate('/tickets'));
+    await userEvent.click((await confirmModal()).getByRole('button', { name: 'Stay on page' }));
+    expect(router.state.location.pathname).toBe('/settings/sla');
+  });
 });
 
 describe('The customer page after new data of the customer (R9)', () => {

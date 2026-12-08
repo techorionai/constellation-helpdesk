@@ -1,0 +1,8 @@
+/*
+ * The page body has the color dark.7 in the dark scheme, and the default surface of a `Paper` is
+ * the same. A section would be only a border, so the dark scheme gives it the surface of the
+ * cards of the lists (dark.6, guideline checklist 17.9).
+ */
+:global([data-mantine-color-scheme='dark']) .section {
+  background-color: var(--mantine-color-dark-6);
+}

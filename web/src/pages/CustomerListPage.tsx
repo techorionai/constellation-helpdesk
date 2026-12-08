@@ -73,7 +73,7 @@ function CustomerCard({ customer }: { customer: Customer }) {
         <Anchor component={Link} to={`/customers/${customer.id}`} className={classes.cardLink}>
           {customer.name}
         </Anchor>
-        <Text size="sm" className={classes.cardLink}>
+        <Text size="sm" className={classes.cardText}>
           {customer.email}
         </Text>
         <Text size="sm" c={customer.phone ? undefined : 'dimmed'}>

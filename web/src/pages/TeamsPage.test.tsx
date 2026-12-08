@@ -469,4 +469,48 @@ describe('TeamsPage members and cards (plan 025)', () => {
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New team' })).toBeNull();
   });
+
+  it('U30 shows the problem alert with "Try again" in the drawer for a members list that fails to load', async () => {
+    let fail = true;
+    setup({
+      handler: (r) =>
+        r.method === 'GET' && /\/members$/.test(r.url.pathname) && fail
+          ? problemResponse(503, 'service_unavailable')
+          : undefined,
+    });
+    await userEvent.click(await openDrawerButton());
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    fail = false;
+    await userEvent.click(retry);
+    expect(await screen.findByRole('table', { name: 'Members of Support' })).toBeInTheDocument();
+  });
+
+  it('U30 closes the drawer and shows "Team not found" when the members list gives team_not_found', async () => {
+    setup({
+      handler: (r) =>
+        r.method === 'GET' && /\/members$/.test(r.url.pathname)
+          ? problemResponse(404, 'team_not_found')
+          : undefined,
+    });
+    await userEvent.click(await openDrawerButton());
+    expect(await screen.findByText('Team not found')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Team Support' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('U30 keeps the member and shows the red notification for a "Remove" that fails with 500', async () => {
+    setup({
+      handler: (r) => (r.method === 'DELETE' ? problemResponse(500, 'internal_error') : undefined),
+    });
+    await userEvent.click(await openDrawerButton());
+    await userEvent.click(
+      await screen.findByRole('button', { name: `Remove Agent ${OTHER_ID.slice(0, 8)}` }),
+    );
+    expect(await screen.findByText('The action failed')).toBeInTheDocument();
+    expect(screen.queryByText('Member removed')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: `Remove Agent ${OTHER_ID.slice(0, 8)}` }),
+    ).toBeInTheDocument();
+  });
 });

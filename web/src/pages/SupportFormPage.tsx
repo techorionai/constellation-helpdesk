@@ -35,7 +35,6 @@ import type { SolverInput } from '../workers/solve';
 import classes from './SupportFormPage.module.css';
 import { usePageTitle } from '../lib/pageTitle';
 
-/** Finds the `number` of a challenge. The default runs in a Web Worker. */
 /** The name of the meta element that the server puts in `index.html` of this page (D8). */
 const ORG_META = 'helpdesk-org-name';
 
@@ -49,6 +48,7 @@ export const NEXT_STEP_TEXT =
   'Send us your request. We reply by email to the address that you give.';
 export const CLOSED_TEXT = 'The request form is not available.';
 
+/** Finds the `number` of a challenge. The default runs in a Web Worker. */
 export type Solver = (input: SolverInput, signal?: AbortSignal) => Promise<number>;
 
 interface Prepared {

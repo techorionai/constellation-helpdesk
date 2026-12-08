@@ -12,9 +12,13 @@
  * color, so the panel is only a border. The panel gets the surface of the message cards
  * (guideline checklist 17.9). The kit needs a fix, and then this rule can go.
  */
-:global([data-mantine-color-scheme='dark']) aside[aria-label='Ticket details'],
-:global([data-mantine-color-scheme='dark']) aside[aria-label='Customer details'] {
+:global([data-mantine-color-scheme='dark']) aside[aria-label='Ticket details'] {
   background-color: var(--mantine-color-dark-7);
+}
+
+/* The page body of the customer page has the color dark.7, so the panel uses the card surface. */
+:global([data-mantine-color-scheme='dark']) aside[aria-label='Customer details'] {
+  background-color: var(--mantine-color-dark-6);
 }
 
 /* The labels of the editable fields look like the read labels of the panel (small and dim). */

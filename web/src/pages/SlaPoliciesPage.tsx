@@ -22,6 +22,7 @@ import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { usePageTitle } from '../lib/pageTitle';
 import { SCOPE } from '../lib/scopes';
 import { priorityBadgeLabel } from '../lib/status';
+import classes from './SlaPoliciesPage.module.css';
 
 const FIELDS = ['firstResponseMinutes', 'resolutionMinutes'];
 
@@ -88,7 +89,7 @@ function SectionShell({ policy, children }: { policy: SlaPolicy; children: React
   const title = priorityBadgeLabel(policy.priority);
   const id = `sla-${policy.priority}`;
   return (
-    <Paper withBorder p="sm" component="section" aria-labelledby={id}>
+    <Paper withBorder p="sm" component="section" aria-labelledby={id} className={classes.section}>
       <Stack gap="xs">
         <Title order={2} size="h4" id={id}>
           {title}

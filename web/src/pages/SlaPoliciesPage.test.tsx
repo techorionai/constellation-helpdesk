@@ -156,6 +156,40 @@ describe('SlaPoliciesPage', () => {
   });
 
   // U25
+  it('U25 shows the field error below the field for a 400 and keeps the values', async () => {
+    const requests = setup(() =>
+      problemResponse(400, 'validation_failed', {
+        errors: [{ field: '/resolutionMinutes', message: 'Resolution is bad.' }],
+      }),
+    );
+    const urgent = await sectionOf('Urgent priority');
+    const resolution = urgent.getByRole('textbox', { name: 'Resolution, amount' });
+    await userEvent.clear(resolution);
+    await userEvent.type(resolution, '5');
+    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
+    expect(await urgent.findByText('Resolution is bad.')).toBeInTheDocument();
+    expect(puts(requests)).toHaveLength(1);
+    expect(urgent.getByRole('textbox', { name: 'Resolution, amount' })).toHaveValue('5');
+    expect(urgent.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByText('SLA policy saved')).toBeNull();
+  });
+
+  // U25
+  it('U25 shows a general error above "Save" for a 500 and keeps the values and the buttons', async () => {
+    setup(() => problemResponse(500, 'internal_error'));
+    const urgent = await sectionOf('Urgent priority');
+    const first = urgent.getByRole('textbox', { name: 'First response, amount' });
+    await userEvent.clear(first);
+    await userEvent.type(first, '30');
+    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
+    expect(await urgent.findByRole('alert')).toBeInTheDocument();
+    expect(urgent.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('30');
+    expect(urgent.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(urgent.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByText('SLA policy saved')).toBeNull();
+  });
+
+  // U25
   it('U25 clears a range error with Cancel', async () => {
     const requests = setup();
     const urgent = await sectionOf('Urgent priority');

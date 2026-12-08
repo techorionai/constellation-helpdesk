@@ -98,7 +98,7 @@ export function TeamsPage() {
           </Text>
         ),
     },
-    { accessor: 'memberCount', title: 'Members', noWrap: true },
+    { accessor: 'memberCount', title: 'Members', noWrap: true, textAlign: 'right' },
     {
       accessor: 'updatedAt',
       title: 'Changed',
@@ -259,7 +259,7 @@ function TeamCard({
           {canWrite ? <TeamMenu team={team} onModal={onModal} /> : null}
         </Group>
         <Text size="sm">{memberCountText(team.memberCount)}</Text>
-        <Text size="sm" c={team.description ? undefined : 'dimmed'} className={classes.cardLink}>
+        <Text size="sm" c={team.description ? undefined : 'dimmed'} className={classes.cardText}>
           {team.description ?? NO_DESCRIPTION_TEXT}
         </Text>
       </Stack>

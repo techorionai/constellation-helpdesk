@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Drawer, Group, Skeleton, Stack, Table, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { ScopeGate, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
@@ -48,6 +48,16 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
       void client.invalidateQueries({ queryKey: teamKeys.members(listed.id) });
     }
   }
+
+  // A team that is gone gives `team_not_found` for the members too. The drawer closes (D19).
+  const membersError = members.isError ? members.error : null;
+  const closedForError = useRef(false);
+  useEffect(() => {
+    if (membersError?.code === 'team_not_found' && !closedForError.current) {
+      closedForError.current = true;
+      fail(membersError);
+    }
+  });
 
   function addMember(principalId: string, type: PrincipalType, done: () => void) {
     // `mutateAsync` settles after the drawer closes, so an "Undo" after the close still reports.
