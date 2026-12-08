@@ -319,9 +319,8 @@ describe('TicketPage assignment fields', () => {
     await panel();
     const team = await screen.findByRole('combobox', { name: 'Team' });
     await waitFor(() => expect(team).not.toHaveAttribute('readonly'));
-    // A searchable `Select` has an input that the user can type in. A `Select` that is not
-    // searchable has a read only input.
-    expect(team.getAttribute('data-searchable') ?? team.className).not.toBeNull();
+    // A searchable `Select` has an input that the user can type in.
+    expect(team).not.toHaveAttribute('readonly');
     await choose('Team', 'Team 1');
     await waitFor(() => expect(team).toHaveAttribute('readonly'));
     expect(team).not.toBeDisabled();
@@ -329,6 +328,37 @@ describe('TicketPage assignment fields', () => {
     expect(document.querySelector('.mantine-Select-section .mantine-Loader-root')).not.toBeNull();
     release();
     await waitFor(() => expect(team).not.toHaveAttribute('readonly'));
+  });
+
+  // 47-U35 (10 teams)
+  it('47-U35 makes the team select not searchable with 10 teams', async () => {
+    const ten = Array.from({ length: 10 }, (_, i) =>
+      i === 0
+        ? teamOf()
+        : teamOf({
+            id: `0190f0e0-0000-7000-8000-0000000001${String(i).padStart(2, '0')}`,
+            name: `Team ${i}`,
+          }),
+    );
+    setup({ ticket: ticketOf(1, { assignment: assignmentOf() }), teams: ten });
+    await panel();
+    const team = await screen.findByRole('combobox', { name: 'Team' });
+    await waitFor(() => expect(team).toHaveValue('Support'));
+    expect(team).toHaveAttribute('readonly');
+  });
+
+  // R10
+  it('47-R10 says that the ticket has a new team when it had no assignee', async () => {
+    const requests = setup({ ticket: ticketOf(1, { assignment: unassigned() }) });
+    await panel();
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Team' })).toHaveValue('Support'),
+    );
+    await choose('Team', 'Billing');
+    await waitFor(() => expect(puts(requests)).toHaveLength(1));
+    expect(await screen.findByText('Team changed')).toBeInTheDocument();
+    expect(screen.getByText('The ticket has a new team.')).toBeInTheDocument();
+    expect(screen.queryByText('The ticket has no assignee now.')).not.toBeInTheDocument();
   });
 
   // 47-U36

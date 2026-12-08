@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { Button, Group, Loader, Select, Text } from '@mantine/core';
 import { ProblemAlert, formatListRange, type Problem } from '@techorionai/constellation-ui-kit';
 import { PAGE_SIZES, type ListParams } from '../lib/paging';
@@ -36,6 +36,7 @@ export function ListPager({
   count?: number;
 }) {
   const { paging } = list;
+  const sizeId = useId();
   const firstButton = useRef<HTMLButtonElement>(null);
   const movedNext = useRef(false);
   const token = loading ? undefined : nextPageToken;
@@ -55,7 +56,13 @@ export function ListPager({
       ? formatListRange((paging.page - 1) * paging.pageSize + 1, count)
       : '';
   return (
-    <Group mt="md" justify="space-between" component="nav" aria-label={`Pages of ${label}`}>
+    <Group
+      mt="md"
+      justify="space-between"
+      align="center"
+      component="nav"
+      aria-label={`Pages of ${label}`}
+    >
       <Group gap="xs">
         {range ? <Text>{range}</Text> : null}
         {first ? (
@@ -80,13 +87,19 @@ export function ListPager({
           </Button>
         ) : null}
       </Group>
-      <Select
-        label="Rows per page"
-        data={SIZE_OPTIONS}
-        value={String(paging.pageSize)}
-        allowDeselect={false}
-        onChange={(value) => value && list.setPageSize(Number(value))}
-      />
+      <Group gap="xs" wrap="nowrap" component="div">
+        <Text component="label" htmlFor={sizeId}>
+          Rows per page
+        </Text>
+        <Select
+          id={sizeId}
+          w={80}
+          data={SIZE_OPTIONS}
+          value={String(paging.pageSize)}
+          allowDeselect={false}
+          onChange={(value) => value && list.setPageSize(Number(value))}
+        />
+      </Group>
     </Group>
   );
 }

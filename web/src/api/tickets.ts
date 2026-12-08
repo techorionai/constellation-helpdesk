@@ -73,6 +73,9 @@ export function useUpdateTicket() {
 
 export type TicketAssignmentUpdate = components['schemas']['TicketAssignmentUpdate'];
 
+/** The key of the assign mutation. Two components check it to run one assignment at a time. */
+export const ASSIGN_MUTATION_KEY = ['tickets', 'assign'] as const;
+
 /**
  * Assign a ticket. The body replaces the full assignment. The response holds the full ticket, so
  * it goes into the cache. The lists load again (D7). There is no optimistic update.
@@ -81,6 +84,7 @@ export function useAssignTicket() {
   const api = useHelpdeskApi();
   const client = useQueryClient();
   return useMutation({
+    mutationKey: ASSIGN_MUTATION_KEY,
     mutationFn: ({ id, body }: { id: string; body: TicketAssignmentUpdate }) =>
       unwrap(
         api.PUT('/v1/tickets/{ticketId}/assignment', { params: { path: { ticketId: id } }, body }),

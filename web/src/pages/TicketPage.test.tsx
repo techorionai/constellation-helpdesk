@@ -125,6 +125,22 @@ describe('TicketPage', () => {
     expect(await screen.findByRole('button', { name: /^Status: Open/ })).toBeInTheDocument();
   });
 
+  // 47-R6
+  it('47-R6 shows a notification when the Undo of a status change fails', async () => {
+    let calls = 0;
+    const { requests } = setup({
+      patch: () => {
+        calls += 1;
+        return calls === 1 ? undefined : problemResponse(500, 'internal');
+      },
+    });
+    await loaded();
+    await pick('Status: Open. Change status', 'Pending');
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(patches(requests)).toHaveLength(2));
+    expect(await screen.findByText('The action failed')).toBeInTheDocument();
+  });
+
   // 47-U5
   it('47-U5 changes the status to closed with no confirmation dialog', async () => {
     const { requests } = setup();

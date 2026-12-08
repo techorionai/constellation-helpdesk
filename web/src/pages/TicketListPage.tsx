@@ -264,7 +264,7 @@ export function TicketListPage() {
         }
       />
       {/* One set of filter inputs is in the DOM: in the Group, or in the open Drawer. */}
-      <Group mb="md" align="flex-end" visibleFrom="sm">
+      <Group mb="md" align="flex-end" visibleFrom="sm" className={classes.filters}>
         {drawer ? null : inputs}
       </Group>
       <Group mb="md" hiddenFrom="sm">

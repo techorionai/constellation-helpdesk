@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Anchor, Button, Loader, Select, Stack, Text } from '@mantine/core';
-import { useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import {
   InlineSelect,
@@ -14,6 +14,7 @@ import {
 import { problemNotice, problemToForm } from '../api/problemToForm';
 import { teamKeys, useTeam, useTeamMembers, useTeams } from '../api/teams';
 import {
+  ASSIGN_MUTATION_KEY,
   ticketKeys,
   useAssignTicket,
   type Ticket,
@@ -47,6 +48,9 @@ function bodyOf(ticket: Ticket): TicketAssignmentUpdate {
 function useAssign(ticket: Ticket) {
   const client = useQueryClient();
   const assign = useAssignTicket();
+  // The header and the side panel each use this hook. They share one in-flight check, so two
+  // assignment requests never run at the same time.
+  const running = useIsMutating({ mutationKey: ASSIGN_MUTATION_KEY });
 
   /** The side effects of a failed request. */
   function afterFailure(problem: Problem) {
@@ -75,10 +79,12 @@ function useAssign(ticket: Ticket) {
     message: string,
     onFailure?: (text: string) => void,
   ): Promise<void> {
+    if (client.isMutating({ mutationKey: ASSIGN_MUTATION_KEY }) > 0) return Promise.resolve();
     const previous = bodyOf(ticket);
     return assign.mutateAsync({ id: ticket.id, body }).then(
       () => {
         notifyUndo(title, message, () => {
+          if (client.isMutating({ mutationKey: ASSIGN_MUTATION_KEY }) > 0) return;
           assign.mutateAsync({ id: ticket.id, body: previous }).then(
             () => notifySuccess('Change undone', 'The old assignment is back.'),
             (problem: Problem) => {
@@ -100,7 +106,7 @@ function useAssign(ticket: Ticket) {
     );
   }
 
-  return { change, pending: assign.isPending };
+  return { change, pending: running > 0 };
 }
 
 /**
@@ -170,7 +176,7 @@ export function AssignmentFields({ ticket }: { ticket: Ticket }) {
   const assignment = ticket.assignment;
   const teamId = assignment?.teamId ?? '';
   const assigneeId = assignment?.assigneeId ?? '';
-  const { change } = useAssign(ticket);
+  const { change, pending: busy } = useAssign(ticket);
   const [pending, setPending] = useState<'team' | 'assignee' | null>(null);
   const [errors, setErrors] = useState<{ team?: string; assignee?: string }>({});
 
@@ -267,8 +273,9 @@ export function AssignmentFields({ ticket }: { ticket: Ticket }) {
   }
 
   const teamPending = pending === 'team';
+  const teamBusy = teamPending || busy;
   return (
-    <Stack gap="md">
+    <Stack gap="md" className={classes.fields}>
       <Select
         label="Team"
         placeholder="No team"
@@ -278,16 +285,21 @@ export function AssignmentFields({ ticket }: { ticket: Ticket }) {
         clearable
         clearButtonProps={{ 'aria-label': 'Clear team' }}
         searchable={teamOptions.size > SEARCHABLE_FROM}
-        readOnly={teamPending}
+        readOnly={teamBusy}
         aria-busy={teamPending || undefined}
         rightSection={teamPending ? <Loader size={16} /> : undefined}
         error={errors.team}
         onChange={(next) => {
-          if (teamPending) return;
+          if (teamBusy) return;
           if (next === null) {
             if (teamId !== '') save('team', {}, 'Team changed', 'The ticket has no team now.');
           } else if (next !== teamId) {
-            save('team', { teamId: next }, 'Team changed', 'The ticket has no assignee now.');
+            save(
+              'team',
+              { teamId: next },
+              'Team changed',
+              assigneeId === '' ? 'The ticket has a new team.' : 'The ticket has no assignee now.',
+            );
           }
         }}
       />

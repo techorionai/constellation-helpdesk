@@ -8,13 +8,14 @@ import {
   InlineSelect,
   PageHeader,
   RecordDetailLayout,
+  notifyError,
   notifySuccess,
   notifyUndo,
   useAuth,
   type Problem,
 } from '@techorionai/constellation-ui-kit';
 import { useCustomer } from '../api/customers';
-import { isNotFound, problemToForm } from '../api/problemToForm';
+import { isNotFound, problemNotice, problemToForm } from '../api/problemToForm';
 import { useSlaPolicyList } from '../api/slaPolicies';
 import { useTicket, useUpdateTicket, type Ticket } from '../api/tickets';
 import { AssignmentFields, AssignToMeButton } from '../components/AssignmentSection';
@@ -232,6 +233,7 @@ function TicketView({ ticketId }: { ticketId: string }) {
             <Anchor
               component={Link}
               to={`/customers/${data.customerId}`}
+              underline="always"
               className={sideClasses.link}
             >
               {customer.data.name}
@@ -286,8 +288,8 @@ function TicketBadges({ ticket, canWrite }: { ticket: Ticket; canWrite: boolean 
         () => {
           notifyUndo(title, message, () => {
             update.mutateAsync({ id: ticket.id, body: undoBody }).catch((problem: Problem) => {
-              void problem;
-              setErrors({ [field]: SAVE_FAILED_TEXT });
+              const notice = problemNotice(problem, { fields: [field] });
+              notifyError(notice.title, notice.message);
             });
           });
         },
