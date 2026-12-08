@@ -40,7 +40,7 @@ import { useRecordValues } from '../forms/useRecordValues';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { usePageTitle } from '../lib/pageTitle';
-import { notifySuccess } from '../lib/notify';
+import { notifySuccess } from '@techorionai/constellation-ui-kit';
 import { SCOPE } from '../lib/scopes';
 import { statusColor } from '../lib/status';
 import { NotFound } from './NotFound';

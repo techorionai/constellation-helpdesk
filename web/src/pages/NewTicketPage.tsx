@@ -9,7 +9,7 @@ import { CustomerField } from '../components/CustomerField';
 import { FormMessage } from '../components/messages';
 import { newTicketSchema, type NewTicketValues } from '../forms/schemas';
 import { isUuid } from '../lib/ids';
-import { notifySuccess } from '../lib/notify';
+import { notifySuccess } from '@techorionai/constellation-ui-kit';
 import { PRIORITIES } from './TicketListPage';
 import { usePageTitle } from '../lib/pageTitle';
 
