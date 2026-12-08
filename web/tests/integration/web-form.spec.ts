@@ -67,12 +67,16 @@ test.describe('web form', () => {
   test('E2 an agent sees the web channel and the warning', async ({ page }) => {
     const problems = watch(page);
     await login(page, USERS.agent!, `/tickets/${ticketId}`);
-    await expect(page.getByText('Web form', { exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Ticket details' })).toContainText(
+      'from the web form',
+    );
     const message = page
       .getByRole('listitem')
       .filter({ hasText: 'The printer on the second floor' });
     await expect(message.getByText('Customer', { exact: true })).toBeVisible();
-    await expect(message.getByText('Sender not verified', { exact: true })).toBeVisible();
+    await expect(message.getByText('Vera Visitor')).toBeVisible();
+    // 47-U33: one warning text, and no badge.
+    await expect(message.getByText('Sender not verified', { exact: true })).toHaveCount(0);
     await expect(message.getByText('The sender address is not verified.')).toBeVisible();
     await expect(
       page.getByText('The email checks found no proof of the sender address.'),

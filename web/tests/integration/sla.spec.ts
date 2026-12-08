@@ -2,7 +2,16 @@
 // (run.mjs) starts the containers and makes the users. The tests run in serial mode, and the
 // first test makes the breached ticket. The poll interval of the SLA worker is 2 seconds.
 import { expect, test, type Page } from '@playwright/test';
-import { USERS, apiCall, login, userApiCall, watch } from './helpers';
+import {
+  ORIGIN,
+  USERS,
+  apiCall,
+  chooseBadge,
+  login,
+  ticketPanel,
+  userApiCall,
+  watch,
+} from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(180_000);
@@ -88,7 +97,7 @@ test.describe('SLA', () => {
     await page.getByRole('option', { name: 'Breached', exact: true }).click();
     await expect(page).toHaveURL(/slaBreached=true/);
     await expect(row(breachedSubject)).toBeVisible();
-    await expect(row(breachedSubject).getByText('Breached', { exact: true })).toBeVisible();
+    await expect(row(breachedSubject).getByText(/^Breached/)).toBeVisible();
     await expect(row(freshSubject)).toHaveCount(0);
 
     await page.getByRole('combobox', { name: 'SLA breached', exact: true }).click();
@@ -96,6 +105,22 @@ test.describe('SLA', () => {
     await expect(page).toHaveURL(/slaBreached=false/);
     await expect(row(freshSubject)).toBeVisible();
     await expect(row(breachedSubject)).toHaveCount(0);
+    // 47-E5: the list and the detail page show the same "Breached" text, in the same color.
+    await page.getByRole('combobox', { name: 'SLA breached', exact: true }).click();
+    await page.getByRole('option', { name: 'Breached', exact: true }).click();
+    await expect(row(breachedSubject)).toBeVisible();
+    const listText = await row(breachedSubject)
+      .getByText(/^Breached/)
+      .innerText();
+    await expect(row(breachedSubject).locator('[data-sla-status="breached"]')).toBeVisible();
+    await page.goto(`${ORIGIN}/tickets/${breachedId}`);
+    const detail = ticketPanel(page).getByText(/^Breached/);
+    await expect(detail).toBeVisible();
+    const text =
+      /^Breached (less than 1 minute|\d+ (minutes?|hours?|days?)( \d+ (minutes?|hours?))?) ago$/;
+    expect(await detail.innerText()).toMatch(text);
+    // The badge shows its text in capitals with CSS, and `innerText` gives the capitals.
+    expect(listText.toLowerCase()).toMatch(new RegExp(text.source.toLowerCase()));
     expect(problems).toEqual([]);
   });
 
@@ -103,10 +128,11 @@ test.describe('SLA', () => {
   test('E2 shows the 2 due times in the SLA panel of a new urgent ticket', async ({ page }) => {
     const ticket = await makeTicket(`SLA urgent ${stamp}`, 'urgent');
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: 'SLA', exact: true })).toBeVisible();
-    await expect(page.getByRole('row', { name: /^First response/ })).toContainText('Due ');
-    await expect(page.getByRole('row', { name: /^Resolution/ })).toContainText('Due ');
-    await expect(page.getByRole('row', { name: /^First response/ })).toContainText('left');
+    const panel = ticketPanel(page);
+    await expect(panel.getByText('First response')).toBeVisible();
+    await expect(panel.getByText('Resolution')).toBeVisible();
+    await expect(panel.getByText(/^Due in /)).toHaveCount(2);
+    await expect(panel.getByRole('progressbar')).toHaveCount(2);
   });
 
   // E3
@@ -149,15 +175,15 @@ test.describe('SLA', () => {
   }) => {
     const ticket = await makeTicket(`SLA priority ${stamp}`, 'low');
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: 'SLA', exact: true })).toBeVisible();
-    const lowDue = await page.getByRole('row', { name: /^First response/ }).innerText();
-    await page.getByRole('combobox', { name: 'Priority', exact: true }).click();
-    await page.getByRole('option', { name: 'urgent', exact: true }).click();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Priority: urgent')).toBeVisible();
-    await expect(page.getByRole('row', { name: /^First response/ })).not.toHaveText(lowDue);
+    const panel = ticketPanel(page);
+    const first = panel.getByText(/^Due in /).first();
+    await expect(first).toBeVisible();
+    const lowDue = await first.innerText();
+    await chooseBadge(page, 'Priority', 'Urgent priority');
+    await expect(page.getByRole('button', { name: /^Priority: Urgent priority/ })).toBeVisible();
+    await expect(first).not.toHaveText(lowDue);
     // The urgent first response target is 60 minutes, so the time left is less than 1 hour.
-    await expect(page.getByRole('row', { name: /^First response/ })).toContainText(/\d+ min left/);
+    await expect(first).toHaveText(/^Due in \d+ minutes?$/);
     const api = await apiCall('GET', `/v1/tickets/${ticket.id}`);
     expect(api.body.priority).toBe('urgent');
   });

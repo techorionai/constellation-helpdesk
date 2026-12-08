@@ -2,7 +2,18 @@
 // The runner (run.mjs) starts the containers and makes the users and the data.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { EXTRA, ORIGIN, TICKETS, USERS, fillLogin, giveRole, login, watch } from './helpers';
+import {
+  EXTRA,
+  ORIGIN,
+  TICKETS,
+  USERS,
+  fillLogin,
+  giveRole,
+  login,
+  ticketHeading,
+  ticketTable,
+  watch,
+} from './helpers';
 
 test.setTimeout(90_000);
 
@@ -23,7 +34,7 @@ test.describe('helpdesk web UI', () => {
     await login(page, USERS.agent!);
     await expect(page).toHaveURL(`${ORIGIN}/tickets`);
     for (const ticket of TICKETS) {
-      await expect(page.getByText(ticket.subject)).toBeVisible();
+      await expect(ticketTable(page).getByText(ticket.subject)).toBeVisible();
     }
     await page.getByRole('button', { name: 'User menu' }).click();
     await expect(page.getByText(USERS.agent!)).toBeVisible();
@@ -38,7 +49,7 @@ test.describe('helpdesk web UI', () => {
     await login(page, USERS.viewer!);
     await expect(page).toHaveURL(`${ORIGIN}/tickets`);
     for (const ticket of TICKETS) {
-      await expect(page.getByText(ticket.subject)).toBeVisible();
+      await expect(ticketTable(page).getByText(ticket.subject)).toBeVisible();
     }
     // I11
     expect(problems).toEqual([]);
@@ -113,7 +124,7 @@ test.describe('helpdesk web UI', () => {
     });
     await page.getByRole('button', { name: 'Try again' }).click();
     for (const ticket of TICKETS) {
-      await expect(page.getByText(ticket.subject)).toBeVisible();
+      await expect(ticketTable(page).getByText(ticket.subject)).toBeVisible();
     }
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
     expect(apiAuth.filter(Boolean).length).toBeGreaterThan(0);
@@ -128,18 +139,18 @@ test.describe('helpdesk web UI', () => {
   // I9
   test('I9 keeps the session after a reload with no login form', async ({ page }) => {
     await login(page, USERS.agent!);
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     const visited: string[] = [];
     page.on('framenavigated', (frame) => visited.push(new URL(frame.url()).pathname));
     await page.reload();
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     expect(visited).not.toContain('/login');
   });
 
   // I10
   test('I10 logs out and shows the login page for a new open', async ({ page }) => {
     await login(page, USERS.agent!);
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     await page.getByRole('button', { name: 'User menu' }).click();
     await page.getByRole('menuitem', { name: 'Log out' }).click();
     // The app sends "/" to "/tickets". The login page shows for the user with no session.
@@ -157,14 +168,14 @@ test.describe('helpdesk web UI', () => {
     await fillLogin(page, USERS.agent!);
     await expect(page).toHaveURL(`${ORIGIN}/tickets/${TICKETS[0]!.id}`);
     // The ticket page of #12 replaces the not found page of #11.
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
+    await expect(ticketHeading(page)).toBeVisible();
     await expect(page.getByText(TICKETS[0]!.subject).first()).toBeVisible();
   });
 
   // I13
   test('I13 has no axe violation on the ticket list', async ({ page }) => {
     await login(page, USERS.agent!);
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
   });

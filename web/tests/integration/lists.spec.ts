@@ -3,7 +3,17 @@
 // so the ticket list has more than 2 pages of 25 rows.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { EXTRA, ORIGIN, TICKETS, USERS, login, watch } from './helpers';
+import {
+  EXTRA,
+  ORIGIN,
+  TICKETS,
+  USERS,
+  login,
+  ticketHeading,
+  ticketPanel,
+  ticketTable,
+  watch,
+} from './helpers';
 
 test.setTimeout(120_000);
 
@@ -32,7 +42,7 @@ test.describe('lists, scopes, and Spotlight', () => {
   }) => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/tickets');
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     await expect(rows(page)).toHaveCount(25);
     await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
     const page1 = await firstRow(page);
@@ -46,7 +56,7 @@ test.describe('lists, scopes, and Spotlight', () => {
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page).toHaveURL(/page=3/);
     await expect(page.getByText('Page 3', { exact: true })).toBeVisible();
-    await expect(page.getByText('Bulk ticket 01')).toBeVisible();
+    await expect(ticketTable(page).getByText('Bulk ticket 01')).toBeVisible();
 
     await page.goBack();
     await expect(page).toHaveURL(/page=2/);
@@ -67,7 +77,7 @@ test.describe('lists, scopes, and Spotlight', () => {
   }) => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/tickets');
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     await choose(page, 'Status', 'pending');
     await expect(page).toHaveURL(/status=pending/);
     await choose(page, 'SLA breached', 'Not breached');
@@ -75,10 +85,10 @@ test.describe('lists, scopes, and Spotlight', () => {
     await expect(page).toHaveURL(/slaBreached=false/);
     const link = table(page).getByRole('link', { name: /Invoice question/ });
     await expect(link).toBeVisible();
-    await expect(page.getByText(TICKETS[0]!.subject)).toHaveCount(0);
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toHaveCount(0);
     await link.click();
     await expect(page).toHaveURL(`${ORIGIN}/tickets/${TICKETS[2]!.id}`);
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
+    await expect(ticketHeading(page)).toBeVisible();
     expect(problems).toEqual([]);
   });
 
@@ -88,7 +98,7 @@ test.describe('lists, scopes, and Spotlight', () => {
     const problems = watch(page, { allowResourceErrors: true });
     const ticket = TICKETS[0]!;
     await login(page, USERS.agent!, '/tickets');
-    await expect(page.getByText(ticket.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(ticket.subject)).toBeVisible();
 
     await page.keyboard.press('ControlOrMeta+k');
     const search = page.getByRole('textbox', { name: 'Search' });
@@ -98,9 +108,9 @@ test.describe('lists, scopes, and Spotlight', () => {
     await expect(result).toBeVisible();
     await result.click();
     await expect(page).toHaveURL(`${ORIGIN}/tickets/${ticket.id}`);
-    await expect(page.getByRole('heading', { name: /^Ticket \d+$/ })).toBeVisible();
+    await expect(ticketHeading(page)).toBeVisible();
 
-    await page.getByRole('heading', { name: /^Ticket \d+$/ }).click();
+    await ticketHeading(page).click();
     await page.keyboard.press('ControlOrMeta+k');
     await expect(search).toBeVisible();
     await search.fill(EXTRA.customer.email);
@@ -118,11 +128,11 @@ test.describe('lists, scopes, and Spotlight', () => {
     page,
   }) => {
     await login(page, USERS.viewer!, '/tickets');
-    await expect(page.getByText(TICKETS[0]!.subject)).toBeVisible();
+    await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     const pages = [
-      ['/tickets', page.getByText(TICKETS[0]!.subject)],
+      ['/tickets', ticketTable(page).getByText(TICKETS[0]!.subject)],
       ['/customers', page.getByRole('link', { name: EXTRA.customer.name }).first()],
-      [`/tickets/${TICKETS[0]!.id}`, page.getByLabel('Ticket values')],
+      [`/tickets/${TICKETS[0]!.id}`, ticketPanel(page)],
     ] as const;
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
@@ -136,6 +146,8 @@ test.describe('lists, scopes, and Spotlight', () => {
       await page.keyboard.press('ControlOrMeta+k');
       await page.getByRole('textbox', { name: 'Search' }).fill(TICKETS[0]!.id);
       await expect(page.getByRole('dialog').getByText(/^Ticket #\d+$/)).toBeVisible();
+      // Axe measures the contrast, so wait for the end of the fade-in of the Spotlight.
+      await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
       const results = await axe(page);
       expect(results.violations, `${scheme} Spotlight`).toEqual([]);
       await page.keyboard.press('Escape');

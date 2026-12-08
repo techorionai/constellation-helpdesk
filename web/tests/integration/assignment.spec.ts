@@ -10,6 +10,7 @@ import {
   apiCall,
   login,
   readAuditStream,
+  ticketPanel,
   userApiCall,
   watch,
 } from './helpers';
@@ -102,12 +103,15 @@ test.describe('assignment and teams', () => {
   test('E2 the agent selects the team and "Assign to me"', async ({ page }) => {
     const problems = watch(page);
     await login(page, USERS.agent!, `/tickets/${freeTicket.id}`);
-    await expect(page.getByRole('heading', { name: 'Assignment' })).toBeVisible();
+    const panel = ticketPanel(page);
+    await expect(panel.getByRole('combobox', { name: 'Team' })).toBeVisible();
     await choose(page, 'Team', teamName);
+    await expect(page.getByText('Team changed')).toBeVisible();
     await page.getByRole('button', { name: 'Assign to me' }).click();
-    await expect(page.getByText('The ticket is assigned.')).toBeVisible();
-    const section = page.getByRole('region', { name: 'Assignment' });
-    await expect(section.getByText('Alice Agent')).toBeVisible();
+    await expect(page.getByText('The ticket is assigned to you.')).toBeVisible();
+    await expect(panel.getByRole('combobox', { name: 'Assignee' })).toHaveValue(
+      'Alice Agent (you)',
+    );
     await expect
       .poll(
         () =>
@@ -127,12 +131,11 @@ test.describe('assignment and teams', () => {
   // E3
   test('E3 the viewer sees the assignee as text with no controls', async ({ page }) => {
     await login(page, USERS.viewer!, `/tickets/${freeTicket.id}`);
-    const section = page.getByRole('region', { name: 'Assignment' });
+    const section = ticketPanel(page);
     await expect(section).toBeVisible();
-    await expect(section.getByText(`Team: ${teamName}`)).toBeVisible();
+    await expect(section.getByText(teamName)).toBeVisible();
     await expect(section.getByText(/^User [0-9a-f]{8}$/)).toBeVisible();
     await expect(section.getByRole('combobox')).toHaveCount(0);
-    await expect(section.getByRole('button')).toHaveCount(0);
   });
 
   // E4
@@ -238,9 +241,7 @@ test.describe('assignment and teams', () => {
       await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
       expect((await new AxeBuilder({ page }).analyze()).violations, `${scheme} teams`).toEqual([]);
       await page.goto(`${ORIGIN}/tickets/${assignedTicket.id}`);
-      await expect(
-        page.getByRole('region', { name: 'Assignment' }).getByRole('combobox', { name: 'Team' }),
-      ).toHaveValue(teamName);
+      await expect(ticketPanel(page).getByRole('combobox', { name: 'Team' })).toHaveValue(teamName);
       expect((await new AxeBuilder({ page }).analyze()).violations, `${scheme} ticket`).toEqual([]);
     }
   });
@@ -263,8 +264,7 @@ test.describe('assignment and teams', () => {
     await expect(page.getByRole('table', { name: 'Teams' })).toBeVisible();
     await noScroll('teams');
     await page.goto(`${ORIGIN}/tickets/${assignedTicket.id}`);
-    await expect(page.getByRole('heading', { name: 'Assignment' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Unassign' })).toBeVisible();
+    await expect(ticketPanel(page).getByRole('combobox', { name: 'Team' })).toBeVisible();
     await noScroll('ticket');
   });
 });
