@@ -106,6 +106,7 @@ export function CustomerListPage() {
           nextPageToken={query.data.nextPageToken}
           loading={query.isPlaceholderData}
           label="customers"
+          count={query.data.items.length}
         />
       </>
     );

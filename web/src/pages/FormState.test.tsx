@@ -45,54 +45,61 @@ function renderTicket() {
   return { ...result, requests, state };
 }
 
-const subject = () => screen.getByRole('textbox', { name: 'Subject' });
-
 async function confirmModal() {
   return within(await screen.findByRole('dialog', { name: UNSAVED_TITLE }));
 }
 
-describe('The ticket form after new data of the ticket (R8)', () => {
-  it('keeps a change that is not saved when a refetch gives a new updatedAt', async () => {
+const loaded = () => screen.findByRole('heading', { level: 1, name: '#1 Subject 1' });
+const editSubject = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit subject' }));
+  return screen.getByRole('textbox', { name: 'Subject' });
+};
+
+describe('The ticket page after new data of the ticket (R8)', () => {
+  it('keeps the text of an open subject edit when a refetch gives new data', async () => {
     const { queryClient, state } = renderTicket();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.type(subject(), ' more');
+    await loaded();
+    const input = await editSubject();
+    await userEvent.type(input, ' more');
     state.current = { ...state.current, priority: 'low', updatedAt: LATER };
     await act(() => queryClient.invalidateQueries({ queryKey: ticketKeys.detail(TICKET_ID) }));
-    await screen.findByText('Priority: low');
-    expect(subject()).toHaveValue('Subject 1 more');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await screen.findByRole('button', { name: /^Priority: Low priority/ });
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('Subject 1 more');
   });
 
-  it('shows the new values in a form with no change', async () => {
+  it('shows the new values of the ticket after a refetch', async () => {
     const { queryClient, state } = renderTicket();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
+    await loaded();
     state.current = { ...state.current, subject: 'New subject', updatedAt: LATER };
     await act(() => queryClient.invalidateQueries({ queryKey: ticketKeys.detail(TICKET_ID) }));
-    await waitFor(() => expect(subject()).toHaveValue('New subject'));
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '#1 New subject' }),
+    ).toBeInTheDocument();
   });
 
   it('sends only the change of the user, not an old value of another field', async () => {
     const { queryClient, requests, state } = renderTicket();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.type(subject(), ' more');
+    await loaded();
+    const input = await editSubject();
+    await userEvent.type(input, ' more');
     state.current = { ...state.current, priority: 'low', updatedAt: LATER };
     await act(() => queryClient.invalidateQueries({ queryKey: ticketKeys.detail(TICKET_ID) }));
-    await screen.findByText('Priority: low');
+    await screen.findByRole('button', { name: /^Priority: Low priority/ });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('The ticket is saved.');
+    await screen.findByText('Subject changed');
     const patch = requests.filter((r: Recorded) => r.method === 'PATCH');
     expect(patch).toHaveLength(1);
     expect(patch[0]?.body).toEqual({ subject: 'Subject 1 more' });
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });
 
 describe('The unsaved changes guard (R11, guideline 7.4)', () => {
-  it('asks before the user leaves the ticket page with a changed form', async () => {
+  // 47-U18
+  it('47-U18 asks before the user leaves the ticket page with text in the composer', async () => {
     const { router } = renderTicket();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.type(subject(), ' more');
+    await loaded();
+    await userEvent.click(await screen.findByRole('textbox', { name: 'Reply' }));
+    await userEvent.paste('Draft');
 
     await act(() => router.navigate('/tickets'));
     const modal = await confirmModal();
@@ -100,7 +107,7 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
     await userEvent.click(modal.getByRole('button', { name: 'Stay on page' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(router.state.location.pathname).toBe(`/tickets/${TICKET_ID}`);
-    expect(subject()).toHaveValue('Subject 1 more');
+    expect(screen.getByRole('textbox', { name: 'Reply' })).toHaveValue('Draft');
 
     await act(() => router.navigate('/tickets'));
     await userEvent.click((await confirmModal()).getByRole('button', { name: 'Leave page' }));
@@ -108,12 +115,25 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
     expect(router.state.location.pathname).toBe('/tickets');
   });
 
-  it('does not ask for a form with no change, or after a save', async () => {
+  // 47-U18
+  it('47-U18 asks before the user leaves the ticket page with an open subject edit', async () => {
     const { router } = renderTicket();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.type(subject(), ' more');
+    await loaded();
+    await editSubject();
+    await act(() => router.navigate('/tickets'));
+    await userEvent.click((await confirmModal()).getByRole('button', { name: 'Stay on page' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(router.state.location.pathname).toBe(`/tickets/${TICKET_ID}`);
+  });
+
+  // 47-U18
+  it('47-U18 does not ask with no text and no open edit, or after a save', async () => {
+    const { router } = renderTicket();
+    await loaded();
+    await editSubject();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), ' more');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('The ticket is saved.');
+    await screen.findByText('Subject changed');
     await act(() => router.navigate('/tickets'));
     await screen.findByText('Other page');
     expect(screen.queryByRole('dialog', { name: UNSAVED_TITLE })).toBeNull();

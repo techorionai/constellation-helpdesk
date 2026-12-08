@@ -1,10 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Anchor, Button, Group, Paper, Select, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { useForm } from '@mantine/form';
+import { useState } from 'react';
+import { Anchor, Button, Loader, Select, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { useAuth, type Problem } from '@techorionai/constellation-ui-kit';
-import { applyProblem, problemNotice, type FormErrors } from '../api/problemToForm';
+import {
+  InlineSelect,
+  PersonAvatar,
+  notifyError,
+  notifySuccess,
+  notifyUndo,
+  useAuth,
+  type Problem,
+} from '@techorionai/constellation-ui-kit';
+import { problemNotice, problemToForm } from '../api/problemToForm';
 import { teamKeys, useTeam, useTeamMembers, useTeams } from '../api/teams';
 import {
   ticketKeys,
@@ -12,153 +19,36 @@ import {
   type Ticket,
   type TicketAssignmentUpdate,
 } from '../api/tickets';
-import type { AssignmentValues } from '../forms/schemas';
-import { useRecordValues } from '../forms/useRecordValues';
 import { isUuid } from '../lib/ids';
-import { notifyError, notifySuccess, notifyUndo } from '../lib/notify';
 import { SCOPE } from '../lib/scopes';
-import { FormMessage, LoadError } from './messages';
-import { PrincipalBadge, principalType } from './PrincipalBadge';
-import { TableSkeleton } from './TableSkeleton';
-import { RelativeTime } from './Time';
+import { LoadError } from './messages';
+import { Person, principalName, principalType } from './Person';
+import classes from './SidePanel.module.css';
+import { SAVE_FAILED_TEXT } from './TextFieldEdit';
 
-export const CLOSED_ASSIGN_TEXT = 'A closed ticket cannot be assigned';
-const FIELDS = ['teamId', 'assigneeId'];
-const ASSIGN_OPTIONS = { fields: FIELDS, assign: true };
+export const CLOSED_ASSIGN_TEXT =
+  'A closed ticket cannot be assigned. Change the status to assign it.';
+export const SELECT_TEAM_FIRST_TEXT = 'Select a team first.';
+const ASSIGN_OPTIONS = { fields: ['teamId', 'assigneeId'], assign: true };
 const TEAM_PAGE = { pageSize: 200 };
 /** A `Select` is searchable when it has more options than this number (guideline 7). */
 const SEARCHABLE_FROM = 10;
 
-/** Gives the dirty check of the form to the page. It returns the function that removes it. */
-export type RegisterGuard = (name: string, isDirty: () => boolean) => () => void;
-
-const shortId = (id: string) => id.slice(0, 8);
-
-function valuesOf(ticket: Ticket): AssignmentValues {
+/** The assignment of a ticket as the body of a request: the full assignment (D29). */
+function bodyOf(ticket: Ticket): TicketAssignmentUpdate {
+  const assignment = ticket.assignment;
   return {
-    teamId: ticket.assignment?.teamId ?? '',
-    assigneeId: ticket.assignment?.assigneeId ?? '',
+    ...(assignment?.teamId ? { teamId: assignment.teamId } : {}),
+    ...(assignment?.assigneeId ? { assigneeId: assignment.assigneeId } : {}),
   };
 }
 
-/** The first line of the section: the assignee and the time of the assignment (D3). */
-function Summary({ ticket }: { ticket: Ticket }) {
-  const assignment = ticket.assignment;
-  return (
-    <Group gap="xs" aria-label="Current assignment" role="group">
-      {assignment?.assigneeId ? (
-        <PrincipalBadge id={assignment.assigneeId} type={assignment.assigneeType} />
-      ) : (
-        <Text size="sm" c="dimmed">
-          Unassigned
-        </Text>
-      )}
-      {assignment ? (
-        <Text size="sm">
-          Assigned <RelativeTime value={assignment.assignedAt} />
-        </Text>
-      ) : null}
-    </Group>
-  );
-}
-
-/** The assignment section of the ticket page (D3, D4). It is separate from the ticket form. */
-export function AssignmentSection({
-  ticket,
-  register,
-}: {
-  ticket: Ticket;
-  register: RegisterGuard;
-}) {
-  const canWrite = useAuth().hasScope(SCOPE.ticketWrite);
-  return (
-    <Paper withBorder p="md" mt="lg" component="section" aria-labelledby="assignment-title">
-      <Stack gap="sm">
-        <Title order={2} size="h4" id="assignment-title">
-          Assignment
-        </Title>
-        <Summary ticket={ticket} />
-        {canWrite ? (
-          <AssignmentEditor ticket={ticket} register={register} />
-        ) : (
-          <ReadOnlyTeam ticket={ticket} />
-        )}
-      </Stack>
-    </Paper>
-  );
-}
-
-/** The team for a user without the write scope: text with no controls (D4). */
-function ReadOnlyTeam({ ticket }: { ticket: Ticket }) {
-  const teamId = ticket.assignment?.teamId ?? '';
-  const team = useTeam(teamId, { enabled: teamId !== '' });
-  if (teamId === '') return <Text size="sm">Team: No team</Text>;
-  return <Text size="sm">Team: {team.data ? team.data.name : `Team ${shortId(teamId)}`}</Text>;
-}
-
-function AssignmentEditor({ ticket, register }: { ticket: Ticket; register: RegisterGuard }) {
-  const { user } = useAuth();
+/** The assign action of the ticket page. The header and the side panel use it. */
+function useAssign(ticket: Ticket) {
   const client = useQueryClient();
   const assign = useAssignTicket();
-  const [general, setGeneral] = useState<FormErrors | null>(null);
-  const closed = ticket.status === 'closed';
-  const assignment = ticket.assignment;
-  const currentTeamId = assignment?.teamId ?? '';
 
-  const teams = useTeams(TEAM_PAGE);
-  const teamItems = teams.data?.items ?? [];
-  // A current team outside the first page is loaded alone (D3a).
-  const outside =
-    currentTeamId !== '' && teams.isFetched && !teamItems.some((t) => t.id === currentTeamId);
-  const currentTeam = useTeam(currentTeamId, { enabled: outside });
-
-  // The form values follow the assignment, not the other fields of the ticket.
-  const recordTeam = assignment?.teamId ?? '';
-  const recordAssignee = assignment?.assigneeId ?? '';
-  const record = useMemo<AssignmentValues>(
-    () => ({ teamId: recordTeam, assigneeId: recordAssignee }),
-    [recordTeam, recordAssignee],
-  );
-  const form = useForm<AssignmentValues>({ initialValues: record });
-  useRecordValues(form, record);
-  const { teamId, assigneeId } = form.values;
-  const dirty = teamId !== record.teamId || assigneeId !== record.assigneeId;
-  const isDirtyNow = () => {
-    const values = form.getValues();
-    const initial = form.getInitialValues();
-    return values.teamId !== initial.teamId || values.assigneeId !== initial.assigneeId;
-  };
-  // The guard function reads the form at the time of the call, so it is registered once per `register`.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => register('assignment', isDirtyNow), [register]);
-
-  const members = useTeamMembers(teamId, { enabled: teamId !== '' });
-  const memberItems = members.data?.items ?? [];
-
-  const teamOptions = new Map<string, string>();
-  for (const team of teamItems) teamOptions.set(team.id, team.name);
-  if (outside && currentTeam.data) teamOptions.set(currentTeam.data.id, currentTeam.data.name);
-
-  const label = (id: string, type: string | undefined) =>
-    user && user.sub === id
-      ? `${user.name ?? 'You'} (you)`
-      : `${principalType(type)} ${shortId(id)}`;
-  const assigneeOptions = new Map<string, string>();
-  for (const member of memberItems) {
-    assigneeOptions.set(member.principalId, label(member.principalId, member.principalType));
-  }
-  if (assigneeId !== '' && members.isSuccess && !assigneeOptions.has(assigneeId)) {
-    const type = assignment?.assigneeId === assigneeId ? assignment.assigneeType : undefined;
-    assigneeOptions.set(assigneeId, `${label(assigneeId, type)} (not a member)`);
-  }
-
-  const canAssignToMe =
-    teamId !== '' &&
-    user !== null &&
-    isUuid(user.sub) &&
-    memberItems.some((member) => member.principalId === user.sub);
-
-  /** The side effects of a failed request. They are the same for a form and for a notification. */
+  /** The side effects of a failed request. */
   function afterFailure(problem: Problem) {
     if (problem.code === 'ticket_closed') {
       void client.invalidateQueries({ queryKey: ticketKeys.detail(ticket.id) });
@@ -167,20 +57,41 @@ function AssignmentEditor({ ticket, register }: { ticket: Ticket; register: Regi
     }
   }
 
-  const saved = () => notifySuccess('Ticket assigned', 'The ticket is assigned.');
+  /** The text of a field error for a Problem. */
+  function errorText(problem: Problem): string {
+    const errors = problemToForm(problem, ASSIGN_OPTIONS);
+    return (
+      Object.values(errors.fields)[0] ?? errors.text ?? errors.problem?.title ?? SAVE_FAILED_TEXT
+    );
+  }
 
-  function send(body: TicketAssignmentUpdate, done: () => void, inForm = false) {
-    setGeneral(null);
-    // `mutateAsync` settles after the section unmounts, so an "Undo" after the close still reports.
-    assign.mutateAsync({ id: ticket.id, body }).then(
-      (updated) => {
-        form.setValues(valuesOf(updated));
-        done();
+  /**
+   * Send the new assignment. On success it shows `notifyUndo` with the old assignment as the
+   * undo (D6). A failure of the undo shows a red notification.
+   */
+  function change(
+    body: TicketAssignmentUpdate,
+    title: string,
+    message: string,
+    onFailure?: (text: string) => void,
+  ): Promise<void> {
+    const previous = bodyOf(ticket);
+    return assign.mutateAsync({ id: ticket.id, body }).then(
+      () => {
+        notifyUndo(title, message, () => {
+          assign.mutateAsync({ id: ticket.id, body: previous }).then(
+            () => notifySuccess('Change undone', 'The old assignment is back.'),
+            (problem: Problem) => {
+              afterFailure(problem);
+              const notice = problemNotice(problem, ASSIGN_OPTIONS);
+              notifyError(notice.title, notice.message);
+            },
+          );
+        });
       },
       (problem: Problem) => {
         afterFailure(problem);
-        // A field of the form shows its own error. An action with no form uses a notification.
-        if (inForm) setGeneral(applyProblem(form, problem, ASSIGN_OPTIONS));
+        if (onFailure) onFailure(errorText(problem));
         else {
           const notice = problemNotice(problem, ASSIGN_OPTIONS);
           notifyError(notice.title, notice.message);
@@ -189,111 +100,260 @@ function AssignmentEditor({ ticket, register }: { ticket: Ticket; register: Regi
     );
   }
 
-  function save() {
-    if (!dirty) return;
-    send(
-      { ...(teamId !== '' ? { teamId } : {}), ...(assigneeId !== '' ? { assigneeId } : {}) },
-      saved,
-      true,
-    );
-  }
+  return { change, pending: assign.isPending };
+}
 
-  function assignToMe() {
-    send({ teamId, assigneeId: 'me' }, saved);
+/**
+ * The action "Assign to me" of the header (D33). It shows only when the user has the write scope,
+ * the ticket is open and has a team, the user is a member of the team, and the user is not the
+ * assignee. In all other cases it is not in the DOM.
+ */
+export function AssignToMeButton({ ticket }: { ticket: Ticket }) {
+  const { user, hasScope } = useAuth();
+  const teamId = ticket.assignment?.teamId ?? '';
+  const eligible = hasScope(SCOPE.ticketWrite) && ticket.status !== 'closed' && teamId !== '';
+  const members = useTeamMembers(teamId, { enabled: eligible });
+  const { change, pending } = useAssign(ticket);
+  if (
+    !eligible ||
+    user === null ||
+    !isUuid(user.sub) ||
+    ticket.assignment?.assigneeId === user.sub ||
+    !(members.data?.items ?? []).some((member) => member.principalId === user.sub)
+  ) {
+    return null;
   }
+  return (
+    <Button
+      variant="default"
+      loading={pending}
+      onClick={() => {
+        if (pending) return;
+        void change(
+          { teamId, assigneeId: 'me' },
+          'Assignee changed',
+          'The ticket is assigned to you.',
+        );
+      }}
+    >
+      Assign to me
+    </Button>
+  );
+}
 
-  function unassign() {
-    const previous: TicketAssignmentUpdate = {
-      ...(currentTeamId !== '' ? { teamId: currentTeamId } : {}),
-      ...(assignment?.assigneeId ? { assigneeId: assignment.assigneeId } : {}),
-    };
-    const kept: TicketAssignmentUpdate = currentTeamId !== '' ? { teamId: currentTeamId } : {};
-    send(kept, () =>
-      notifyUndo('Ticket unassigned', 'The ticket has no assignee now.', () =>
-        send(previous, saved),
-      ),
-    );
-  }
+/** The team of a ticket as text: the read view of the team field (D32). */
+function TeamRead({ ticket }: { ticket: Ticket }) {
+  const teamId = ticket.assignment?.teamId ?? '';
+  const team = useTeam(teamId, { enabled: teamId !== '' });
+  return (
+    <div>
+      <Text size="sm" c="dimmed">
+        Team
+      </Text>
+      <Text>
+        {teamId === '' ? 'No team' : team.data ? team.data.name : `Team ${teamId.slice(0, 8)}`}
+      </Text>
+    </div>
+  );
+}
 
-  if (teams.isPending) return <TableSkeleton label="Loading the assignment" rows={2} />;
-  if (teams.isError)
-    return <LoadError problem={teams.error} onRetry={() => void teams.refetch()} />;
-  if (teamItems.length === 0 && currentTeamId === '') {
+/**
+ * The team and the assignee of a ticket, for the side panel (D6, D29, D32). Each change saves at
+ * once and shows `notifyUndo`. A user with no write scope, or a closed ticket, sees the read
+ * views.
+ */
+export function AssignmentFields({ ticket }: { ticket: Ticket }) {
+  const { user, hasScope } = useAuth();
+  const canWrite = hasScope(SCOPE.ticketWrite);
+  const closed = ticket.status === 'closed';
+  const editable = canWrite && !closed;
+  const assignment = ticket.assignment;
+  const teamId = assignment?.teamId ?? '';
+  const assigneeId = assignment?.assigneeId ?? '';
+  const { change } = useAssign(ticket);
+  const [pending, setPending] = useState<'team' | 'assignee' | null>(null);
+  const [errors, setErrors] = useState<{ team?: string; assignee?: string }>({});
+
+  const teams = useTeams(TEAM_PAGE, { enabled: editable });
+  const teamItems = teams.data?.items ?? [];
+  // A current team outside the first page is loaded alone (D29).
+  const outside = teamId !== '' && teams.isFetched && !teamItems.some((team) => team.id === teamId);
+  const currentTeam = useTeam(teamId, { enabled: editable && outside });
+  const members = useTeamMembers(teamId, { enabled: editable && teamId !== '' });
+  const memberItems = members.data?.items ?? [];
+
+  if (!editable) {
     return (
-      <Text size="sm">
-        No teams. An admin creates teams on the{' '}
-        <Anchor component={Link} to="/teams" underline="always">
-          Teams page
-        </Anchor>
-        .
+      <Stack gap="md">
+        <TeamRead ticket={ticket} />
+        <div>
+          <Text size="sm" c="dimmed">
+            Assignee
+          </Text>
+          {assigneeId ? (
+            <Person id={assigneeId} type={assignment?.assigneeType} />
+          ) : (
+            <Text c="dimmed">Unassigned</Text>
+          )}
+        </div>
+        {canWrite && closed ? (
+          <Text size="xs" c="dimmed">
+            {CLOSED_ASSIGN_TEXT}
+          </Text>
+        ) : null}
+      </Stack>
+    );
+  }
+
+  if (teams.isPending) {
+    return (
+      <Text size="sm" c="dimmed" role="status">
+        Loading the team
       </Text>
     );
   }
+  if (teams.isError) {
+    return <LoadError problem={teams.error} onRetry={() => void teams.refetch()} />;
+  }
+  if (teamItems.length === 0 && teamId === '') {
+    return (
+      <Stack gap="md">
+        <Text size="sm">
+          No teams. An admin creates teams on the{' '}
+          <Anchor component={Link} to="/teams" underline="always" className={classes.link}>
+            Teams page
+          </Anchor>
+          .
+        </Text>
+        <div>
+          <Text size="sm" c="dimmed">
+            Assignee
+          </Text>
+          <Text c="dimmed">Unassigned</Text>
+        </div>
+      </Stack>
+    );
+  }
 
+  const teamOptions = new Map<string, string>();
+  for (const team of teamItems) teamOptions.set(team.id, team.name);
+  if (outside && currentTeam.data) teamOptions.set(currentTeam.data.id, currentTeam.data.name);
+
+  const notMember =
+    assigneeId !== '' &&
+    members.isSuccess &&
+    !memberItems.some((m) => m.principalId === assigneeId);
+  const assigneeTypes = new Map<string, string | undefined>();
+  for (const member of memberItems) assigneeTypes.set(member.principalId, member.principalType);
+  if (assigneeId !== '') {
+    if (!assigneeTypes.has(assigneeId)) assigneeTypes.set(assigneeId, assignment?.assigneeType);
+  }
+  const assigneeOptions = [...assigneeTypes].map(([id, type]) => ({
+    value: id,
+    label: `${principalName(id, type, user)}${notMember && id === assigneeId ? ' (not a member)' : ''}`,
+  }));
+
+  function save(
+    field: 'team' | 'assignee',
+    body: TicketAssignmentUpdate,
+    title: string,
+    message: string,
+  ) {
+    setErrors({});
+    setPending(field);
+    void change(body, title, message, (text) => setErrors({ [field]: text })).finally(() =>
+      setPending(null),
+    );
+  }
+
+  const teamPending = pending === 'team';
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-      noValidate
-      aria-label="Assign the ticket"
-    >
-      <Tooltip label={CLOSED_ASSIGN_TEXT} disabled={!closed}>
-        <Stack>
-          <Group align="flex-start">
-            <Select
-              label="Team"
-              placeholder="No team"
-              data={[...teamOptions].map(([value, name]) => ({ value, label: name }))}
-              value={teamId === '' ? null : teamId}
-              onChange={(next) => {
-                const value = next ?? '';
-                if (value === teamId) return;
-                form.setFieldValue('teamId', value);
-                form.setFieldValue('assigneeId', '');
-              }}
-              error={form.errors['teamId']}
-              disabled={closed}
-              searchable={teamOptions.size > SEARCHABLE_FROM}
-              clearable
+    <Stack gap="md">
+      <Select
+        label="Team"
+        placeholder="No team"
+        data={[...teamOptions].map(([value, name]) => ({ value, label: name }))}
+        value={teamId === '' ? null : teamId}
+        allowDeselect={false}
+        clearable
+        clearButtonProps={{ 'aria-label': 'Clear team' }}
+        searchable={teamOptions.size > SEARCHABLE_FROM}
+        readOnly={teamPending}
+        aria-busy={teamPending || undefined}
+        rightSection={teamPending ? <Loader size={16} /> : undefined}
+        error={errors.team}
+        onChange={(next) => {
+          if (teamPending) return;
+          if (next === null) {
+            if (teamId !== '') save('team', {}, 'Team changed', 'The ticket has no team now.');
+          } else if (next !== teamId) {
+            save('team', { teamId: next }, 'Team changed', 'The ticket has no assignee now.');
+          }
+        }}
+      />
+      {members.isError ? (
+        <LoadError problem={members.error} onRetry={() => void members.refetch()} />
+      ) : null}
+      {currentTeam.isError ? (
+        <LoadError problem={currentTeam.error} onRetry={() => void currentTeam.refetch()} />
+      ) : null}
+      {teamId === '' ? (
+        <div>
+          <Text size="sm" c="dimmed">
+            Assignee
+          </Text>
+          <Text c="dimmed">Unassigned</Text>
+          <Text size="xs" c="dimmed">
+            {SELECT_TEAM_FIRST_TEXT}
+          </Text>
+        </div>
+      ) : (
+        <InlineSelect
+          label="Assignee"
+          canEdit
+          clearable
+          emptyText="Unassigned"
+          data={assigneeOptions}
+          value={assigneeId === '' ? null : assigneeId}
+          pending={pending === 'assignee'}
+          {...(errors.assignee ? { error: errors.assignee } : {})}
+          renderValue={(id) => (
+            <Person
+              id={id}
+              type={assigneeTypes.get(id)}
+              {...(user && user.sub === id
+                ? { suffix: '(you)' }
+                : notMember && id === assigneeId
+                  ? { suffix: '(not a member)' }
+                  : {})}
             />
-            <Select
-              label="Assignee"
-              placeholder="No assignee"
-              description={teamId === '' ? 'Select a team first' : undefined}
-              data={[...assigneeOptions].map(([value, name]) => ({ value, label: name }))}
-              value={assigneeId === '' ? null : assigneeId}
-              onChange={(next) => form.setFieldValue('assigneeId', next ?? '')}
-              error={form.errors['assigneeId']}
-              disabled={closed || teamId === ''}
-              clearable
+          )}
+          renderLeft={(id) => (
+            <PersonAvatar
+              type={principalType(assigneeTypes.get(id))}
+              size="sm"
+              {...(user && user.sub === id && user.name ? { name: user.name } : {})}
             />
-          </Group>
-          {members.isError ? (
-            <LoadError problem={members.error} onRetry={() => void members.refetch()} />
-          ) : null}
-          {currentTeam.isError ? (
-            <LoadError problem={currentTeam.error} onRetry={() => void currentTeam.refetch()} />
-          ) : null}
-          <FormMessage errors={general} />
-          <Group>
-            <Button type="submit" disabled={closed || !dirty || assign.isPending}>
-              Save assignment
-            </Button>
-            {canAssignToMe ? (
-              <Button variant="default" onClick={assignToMe} disabled={closed || assign.isPending}>
-                Assign to me
-              </Button>
-            ) : null}
-            {assignment?.assigneeId ? (
-              <Button variant="default" onClick={unassign} disabled={closed || assign.isPending}>
-                Unassign
-              </Button>
-            ) : null}
-          </Group>
-        </Stack>
-      </Tooltip>
-    </form>
+          )}
+          onChange={(next) => {
+            if (next === null) {
+              save(
+                'assignee',
+                teamId !== '' ? { teamId } : {},
+                'Assignee changed',
+                'The ticket has no assignee now.',
+              );
+            } else {
+              save(
+                'assignee',
+                { teamId, assigneeId: next },
+                'Assignee changed',
+                'The ticket has a new assignee.',
+              );
+            }
+          }}
+        />
+      )}
+    </Stack>
   );
 }

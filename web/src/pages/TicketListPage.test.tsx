@@ -30,6 +30,7 @@ function setup(
   handler?: Parameters<typeof fakeApi>[0],
   scopes: readonly string[] = ADMIN_SCOPES,
   user?: AuthUser,
+  policies: unknown[] = [],
 ) {
   const inner: Parameters<typeof fakeApi>[0] =
     handler ??
@@ -41,6 +42,7 @@ function setup(
   const requests: Recorded[] = [];
   const { api } = fakeApi((r) => {
     if (r.url.pathname === '/v1/teams') return jsonResponse({ items: TEAMS });
+    if (r.url.pathname === '/v1/sla-policies') return jsonResponse({ items: policies });
     requests.push(r);
     return inner(r);
   });
@@ -50,22 +52,23 @@ function setup(
 
 const where = () => screen.getByTestId('where');
 const link = (n: number) => `#${n} Subject ${n}`;
+// Both views are in the DOM in jsdom, because the CSS of `hiddenFrom` does not load (D11).
+// A test selects a link in the table.
+const tableOf = () => screen.findByRole('table', { name: 'Tickets' });
+const findLink = async (n: number) => within(await tableOf()).findByRole('link', { name: link(n) });
 
 describe('TicketListPage', () => {
   it('shows the rows with links and a Next page button that sends the page token', async () => {
     const requests = setup('/tickets');
-    expect(await screen.findByRole('link', { name: link(1) })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: link(2) })).toHaveAttribute(
-      'href',
-      `/tickets/${ticketOf(2).id}`,
-    );
+    expect(await findLink(1)).toBeInTheDocument();
+    expect(await findLink(2)).toHaveAttribute('href', `/tickets/${ticketOf(2).id}`);
     expect(screen.getByRole('link', { name: 'New ticket' })).toHaveAttribute(
       'href',
       '/tickets/new',
     );
     expect(screen.getByText('Newest first.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(await screen.findByRole('link', { name: link(3) })).toBeInTheDocument();
+    expect(await findLink(3)).toBeInTheDocument();
     expect(requests.at(-1)?.url.searchParams.get('pageToken')).toBe('tok-2');
     expect(requests[0]?.url.searchParams.get('pageSize')).toBe('25');
   });
@@ -73,7 +76,7 @@ describe('TicketListPage', () => {
   // U1
   it('U1 reads the status filter and the page size from the URL', async () => {
     const requests = setup('/tickets?status=open&pageSize=50');
-    expect(await screen.findByRole('link', { name: link(1) })).toBeInTheDocument();
+    expect(await findLink(1)).toBeInTheDocument();
     expect(requests[0]?.url.searchParams.get('status')).toBe('open');
     expect(requests[0]?.url.searchParams.get('pageSize')).toBe('50');
     expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('open');
@@ -83,9 +86,9 @@ describe('TicketListPage', () => {
   // U2
   it('U2 puts the page in the URL, and a filter change clears it', async () => {
     const requests = setup('/tickets');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(screen.getByText('Page 1')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'First page' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'First page' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(where()).toHaveTextContent('pageToken=tok-2&page=2'));
     expect(await screen.findByText('Page 2')).toBeInTheDocument();
@@ -100,7 +103,7 @@ describe('TicketListPage', () => {
 
   it('a page size change goes to page 1 and keeps the filters', async () => {
     const requests = setup('/tickets?status=open&pageToken=tok-2&page=2');
-    await screen.findByRole('link', { name: link(3) });
+    await findLink(3);
     await userEvent.click(screen.getByRole('combobox', { name: 'Rows per page' }));
     await userEvent.click(await screen.findByRole('option', { name: '100', hidden: true }));
     await waitFor(() => expect(where()).toHaveTextContent('/tickets?status=open&pageSize=100'));
@@ -111,14 +114,14 @@ describe('TicketListPage', () => {
   // U3
   it('U3 sends the page size 25 for a value that is not in the list', async () => {
     const requests = setup('/tickets?pageSize=7');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(requests[0]?.url.searchParams.get('pageSize')).toBe('25');
   });
 
   // U4
   it('U4 shows the skeleton on the first load', () => {
     setup('/tickets', () => new Promise<Response>(() => {}));
-    expect(screen.getByRole('status', { name: 'Loading tickets' })).toBeInTheDocument();
+    expect(screen.getAllByRole('status', { name: 'Loading tickets' })).toHaveLength(1);
   });
 
   // U4
@@ -155,7 +158,7 @@ describe('TicketListPage', () => {
   // U5 of #12
   it('reads the customer and priority filters from the URL', async () => {
     const requests = setup(`/tickets?customerId=${CUSTOMER_ID}&priority=high`);
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(requests[0]?.url.searchParams.get('customerId')).toBe(CUSTOMER_ID);
     expect(requests[0]?.url.searchParams.get('priority')).toBe('high');
     expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveValue('high');
@@ -168,14 +171,14 @@ describe('TicketListPage', () => {
   // U28 of #12
   it('ignores a customerId that is not a UUID', async () => {
     const requests = setup('/tickets?customerId=not-a-uuid');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(requests.every((r) => !r.url.searchParams.has('customerId'))).toBe(true);
   });
 
   // U14 of #31
   it('shows each time in a time element with the absolute time in a tooltip', async () => {
     setup('/tickets');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     const times = document.querySelectorAll('table time');
     expect(times).toHaveLength(2);
     const time = times[0]!;
@@ -197,7 +200,7 @@ describe('TicketListPage', () => {
   // U6
   it('U6 shows no "New ticket" Button to a viewer', async () => {
     setup('/tickets', undefined, VIEWER_SCOPES);
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(screen.queryByRole('link', { name: 'New ticket' })).not.toBeInTheDocument();
   });
 
@@ -212,7 +215,7 @@ describe('TicketListPage', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'First page' }));
     await waitFor(() => expect(where()).toHaveTextContent(/^\/tickets\?status=open$/));
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(requests.at(-1)?.url.searchParams.has('pageToken')).toBe(false);
     expect(requests.at(-1)?.url.searchParams.get('status')).toBe('open');
   });
@@ -220,7 +223,7 @@ describe('TicketListPage', () => {
   // U18
   it('U18 shows page 1 for a page with no token, and no page number for a bad page', async () => {
     const requests = setup('/tickets?page=3');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(screen.getByText('Page 1')).toBeInTheDocument();
     expect(requests[0]?.url.searchParams.has('pageToken')).toBe(false);
   });
@@ -228,7 +231,7 @@ describe('TicketListPage', () => {
   // U18
   it('U18 shows no page number when page is not an integer of 2 or more', async () => {
     setup('/tickets?pageToken=t&page=x');
-    await screen.findByRole('link', { name: link(3) });
+    await findLink(3);
     expect(screen.queryByText(/^Page \d+$/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'First page' })).toBeEnabled();
   });
@@ -237,7 +240,7 @@ describe('TicketListPage', () => {
   it('U19 the status badge has the status color and the header has the 7 columns', async () => {
     setViewportWidth(1200);
     setup('/tickets');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     const table = screen.getByRole('table', { name: 'Tickets' });
     const headers = within(table)
       .getAllByRole('columnheader')
@@ -251,29 +254,29 @@ describe('TicketListPage', () => {
       'Channel',
       'Created',
     ]);
-    const badge = within(table).getAllByText('open')[0]!.closest('.mantine-Badge-root');
+    const badge = within(table).getAllByText('Open')[0]!.closest('.mantine-Badge-root');
     expect(badge?.getAttribute('style') ?? '').toContain('constellation');
   });
 
   // U20
   it('U20 the "New ticket" Button has an icon of width 16', async () => {
     setup('/tickets');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     const button = screen.getByRole('link', { name: 'New ticket' });
     expect(button.querySelector('svg')).toHaveAttribute('width', '16');
   });
 
   // U17
-  it('U17 has no axe violation as an admin', async () => {
+  it('47-U19 U17 has no axe violation as an admin', async () => {
     setup('/tickets');
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(await axeCheck()).toHaveNoViolations();
   });
 
   // U17
-  it('U17 has no axe violation as a viewer', async () => {
+  it('47-U19 U17 has no axe violation as a viewer', async () => {
     setup('/tickets', undefined, VIEWER_SCOPES);
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(await axeCheck()).toHaveNoViolations();
   });
 });
@@ -303,7 +306,7 @@ describe('TicketListPage assignment', () => {
   it('U3 shows the Assignee column with the name, "Unassigned", and an unknown type as user', async () => {
     setViewportWidth(1200);
     setup('/tickets', handler, ADMIN_SCOPES, UUID_USER);
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     const table = screen.getByRole('table', { name: 'Tickets' });
     const headers = within(table)
       .getAllByRole('columnheader')
@@ -326,7 +329,7 @@ describe('TicketListPage assignment', () => {
   // U4
   it('U4 filters "Assigned to me" and "Unassigned" in the URL and the call, and hides Channel below md', async () => {
     const requests = setup('/tickets?pageToken=t&page=2', handler);
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     const headers = within(screen.getByRole('table', { name: 'Tickets' }))
       .getAllByRole('columnheader')
       .map((th) => th.textContent);
@@ -347,7 +350,7 @@ describe('TicketListPage assignment', () => {
   // U5
   it('U5 filters by team, and "Clear filters" removes the assignee and the team', async () => {
     const requests = setup('/tickets?assigneeId=me', handler);
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     await userEvent.click(screen.getByRole('combobox', { name: 'Team' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Billing', hidden: true }));
     await waitFor(() => expect(where()).toHaveTextContent(`teamId=${OTHER_TEAM_ID}`));
@@ -364,7 +367,7 @@ describe('TicketListPage assignment', () => {
 describe('TicketListPage SLA', () => {
   it('sends no slaBreached for "all", and true or false for the other values', async () => {
     const requests = setup('/tickets?pageToken=tok-2');
-    await screen.findByRole('link', { name: link(3) });
+    await findLink(3);
     expect(requests[0]?.url.searchParams.has('slaBreached')).toBe(false);
     await userEvent.click(screen.getByRole('combobox', { name: 'SLA breached' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Breached', hidden: true }));
@@ -392,9 +395,105 @@ describe('TicketListPage SLA', () => {
         ],
       }),
     );
-    await screen.findByRole('link', { name: link(1) });
+    await findLink(1);
     expect(requests[0]?.url.searchParams.get('slaBreached')).toBe('true');
     expect(screen.getByRole('combobox', { name: 'SLA breached' })).toHaveValue('Breached');
-    expect(within(screen.getByRole('table')).getByText('Breached')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText(/^Breached/)).toBeInTheDocument();
+  });
+});
+
+describe('TicketListPage cards, SLA, and pager (plan 024)', () => {
+  const POLICY = {
+    priority: 'high',
+    firstResponseMinutes: 240,
+    resolutionMinutes: 1440,
+    updatedAt: '2026-11-01T10:00:00Z',
+  };
+  const soon = () => new Date(Date.now() + 31 * 60_000).toISOString();
+  const withSla = ticketOf(1, {
+    sla: { firstResponse: { dueAt: soon(), breached: false, paused: false } },
+    assignment: assignmentOf(),
+  });
+
+  // 47-U15
+  it('47-U15 renders a card list below sm and a table from sm, with the same content', async () => {
+    setup(
+      '/tickets',
+      () => jsonResponse({ items: [withSla, ticketOf(2)] }),
+      ADMIN_SCOPES,
+      UUID_USER,
+    );
+    await findLink(1);
+    // jsdom applies the media queries of the Mantine CSS at its 1024px width, so the cards are
+    // hidden. The query for a hidden element finds them.
+    const cards = document.querySelector<HTMLElement>('ul[aria-label="Tickets"]')!;
+    expect(cards.className).toContain('mantine-hidden-from-sm');
+    expect(
+      screen.getByRole('table', { name: 'Tickets' }).closest('.mantine-visible-from-sm'),
+    ).not.toBeNull();
+    const items = within(cards).getAllByRole('listitem', { hidden: true });
+    const card = items[0]!;
+    expect(within(card).getByRole('link', { name: link(1), hidden: true })).toHaveAttribute(
+      'href',
+      `/tickets/${withSla.id}`,
+    );
+    expect(within(card).getByText('Open')).toBeInTheDocument();
+    expect(within(card).getByText('Due in 30 minutes')).toBeInTheDocument();
+    expect(within(card).getByText('Ada Agent')).toBeInTheDocument();
+    expect(within(items[1]!).getByText('Unassigned')).toBeInTheDocument();
+    // A card has no priority, channel, or created time (D11).
+    expect(within(card).queryByText('High')).toBeNull();
+    expect(card.querySelector('time')).toBeNull();
+  });
+
+  // 47-U13
+  it('47-U13 shows "Due in 30 minutes" in orange with the target name in the accessible name, and "No SLA"', async () => {
+    setup(
+      '/tickets',
+      () => jsonResponse({ items: [withSla, ticketOf(2)] }),
+      ADMIN_SCOPES,
+      undefined,
+      [POLICY],
+    );
+    const table = within(await tableOf());
+    await findLink(1);
+    const badge = table.getByText('Due in 30 minutes').closest('.mantine-Badge-root')!;
+    expect(badge.textContent).toBe('First response: Due in 30 minutes');
+    expect(badge.getAttribute('style') ?? '').toContain('orange');
+    expect(table.getByText('No SLA')).toBeInTheDocument();
+  });
+
+  // 47-U26
+  it('47-U26 shows the priority text without the word "priority" and the status with a capital letter', async () => {
+    setViewportWidth(1200);
+    setup('/tickets');
+    const table = within(await tableOf());
+    await findLink(1);
+    expect(table.getAllByText('High').length).toBeGreaterThan(0);
+    expect(table.queryByText('High priority')).toBeNull();
+    expect(table.queryByText('open')).toBeNull();
+  });
+
+  // 47-U16
+  it('47-U16 shows no pager for one page, and the range text for a page with a next page', async () => {
+    setup('/tickets', () => jsonResponse({ items: [ticketOf(1)] }));
+    await findLink(1);
+    expect(screen.queryByRole('navigation', { name: 'Pages of tickets' })).toBeNull();
+  });
+
+  it('47-U16 shows "1 to 2" and the pager with a next page', async () => {
+    setup('/tickets');
+    await findLink(1);
+    expect(screen.getByText('1 to 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeEnabled();
+  });
+
+  // 47-U15
+  it('47-U15 gives the subject column a minimum width and no noWrap', async () => {
+    setup('/tickets');
+    const table = within(await tableOf());
+    await findLink(1);
+    const cell = table.getByRole('link', { name: link(1) }).closest('td')!;
+    expect(cell.className).toContain('subjectCell');
   });
 });

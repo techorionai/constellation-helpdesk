@@ -18,7 +18,7 @@ function textField(rule: (value: string) => string | undefined) {
   });
 }
 
-function subject(value: string): string | undefined {
+export function subject(value: string): string | undefined {
   if (value.trim() === '') return 'Enter a subject.';
   if (codePoints(value) > 200) return 'The subject has a maximum of 200 characters.';
   if (CONTROL.test(value)) return 'The subject has a character that is not allowed.';
@@ -26,7 +26,7 @@ function subject(value: string): string | undefined {
 }
 
 /** `required` is true if the field cannot be empty. */
-function description(required: boolean) {
+export function description(required: boolean) {
   return (value: string): string | undefined => {
     if (value === '') return required ? 'The description cannot be removed.' : undefined;
     if (codePoints(value) > 10000) return 'The description has a maximum of 10000 characters.';
@@ -90,7 +90,6 @@ export function minutes(value: string): string | undefined {
 }
 
 const PRIORITY = z.enum(['low', 'normal', 'high', 'urgent']);
-const STATUS = z.enum(['open', 'pending', 'resolved', 'closed']);
 
 export const newTicketSchema = z.object({
   subject: textField(subject),
@@ -99,17 +98,6 @@ export const newTicketSchema = z.object({
   customerId: textField((value) => (value === '' ? 'Choose a customer.' : undefined)),
 });
 export type NewTicketValues = z.infer<typeof newTicketSchema>;
-
-/** `hasDescription` is true if the ticket has a description. The user cannot remove it. */
-export function ticketUpdateSchema(hasDescription: boolean) {
-  return z.object({
-    subject: textField(subject),
-    description: textField(description(hasDescription)),
-    status: STATUS,
-    priority: PRIORITY,
-  });
-}
-export type TicketUpdateValues = z.infer<ReturnType<typeof ticketUpdateSchema>>;
 
 export const newCustomerSchema = z.object({
   name: textField(name),

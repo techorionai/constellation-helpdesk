@@ -15,7 +15,14 @@ import { MessageItem } from './MessageItem';
  * The conversation of a ticket. It loads the first page, then "Load more" loads the next pages. The
  * order is the API order (oldest first). The old messages stay on screen while a refresh runs (D9).
  */
-export function Conversation({ ticketId }: { ticketId: string }) {
+export function Conversation({
+  ticketId,
+  customer,
+}: {
+  ticketId: string;
+  /** The customer of the ticket, for the author of a customer message (D21). */
+  customer?: { id: string; name: string } | undefined;
+}) {
   const query = useMessages(ticketId);
   const refreshing = query.isFetching && !query.isFetchingNextPage;
 
@@ -56,7 +63,7 @@ export function Conversation({ ticketId }: { ticketId: string }) {
         ) : (
           <Stack component="ol" gap="sm" m={0} p={0}>
             {items.map((message) => (
-              <MessageItem key={message.id} message={message} />
+              <MessageItem key={message.id} message={message} customer={customer} />
             ))}
           </Stack>
         )}

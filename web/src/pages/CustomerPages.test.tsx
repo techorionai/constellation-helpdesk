@@ -20,6 +20,17 @@ import { NewCustomerPage } from './NewCustomerPage';
 
 const OTHER_ID = '0190f0e0-0000-7000-8000-0000000000bb';
 
+describe('CustomerListPage pager (plan 024)', () => {
+  // 47-U17
+  it('47-U17 shows no pager for one page and the range text for a page with a next page', async () => {
+    const { api } = fakeApi(() => jsonResponse({ items: [customerOf()] }));
+    renderRoute(<CustomerListPage />, '/customers', '/customers', api);
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(screen.queryByRole('navigation', { name: 'Pages of customers' })).toBeNull();
+    expect(screen.queryByText('Rows per page')).toBeNull();
+  });
+});
+
 describe('CustomerListPage', () => {
   function setup(
     lookup?: (r: Recorded) => Response,

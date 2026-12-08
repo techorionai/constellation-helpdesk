@@ -6,3 +6,28 @@
 .badgeCell :global(.mantine-Badge-root) {
   min-width: max-content;
 }
+
+/* The subject column keeps a width of about 20 characters (D11). */
+.subjectCell {
+  min-width: 20ch;
+}
+
+.cards {
+  list-style: none;
+}
+
+.card {
+  list-style: none;
+}
+
+.cardLink {
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The card has the color dark.6 in the dark scheme. The default link color has a contrast of
+ * 4.08:1 on it, so the dark scheme uses a lighter shade (WCAG 1.4.3).
+ */
+:global([data-mantine-color-scheme='dark']) .cardLink {
+  color: var(--mantine-color-constellation-3);
+}

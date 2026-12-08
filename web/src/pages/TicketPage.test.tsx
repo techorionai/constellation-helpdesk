@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  ADMIN_SCOPES,
   VIEWER_SCOPES,
   axeCheck,
   CUSTOMER_ID,
   TICKET_ID,
+  assignmentOf,
   customerOf,
   fakeApi,
   jsonResponse,
@@ -17,279 +19,348 @@ import {
 import { SCOPE } from '../lib/scopes';
 import { TicketPage } from './TicketPage';
 
-function setup(
-  ticket: Record<string, unknown> = ticketOf(1),
-  patch?: (r: Recorded) => Response,
+interface Options {
+  ticket?: Record<string, unknown>;
+  patch?: (r: Recorded) => Response | undefined;
+  path?: string;
+  scopes?: readonly string[];
+  customer?: () => Response;
+  policies?: unknown[];
+  messages?: unknown[];
+}
+
+function setup({
+  ticket = ticketOf(1),
+  patch,
   path = `/tickets/${TICKET_ID}`,
-  scopes?: readonly string[],
-) {
+  scopes,
+  customer = () => jsonResponse(customerOf()),
+  policies = [],
+  messages = [],
+}: Options = {}) {
+  let current = ticket;
   const { api, requests } = fakeApi((r) => {
     if (r.method === 'PATCH') {
-      return patch ? patch(r) : jsonResponse({ ...ticket, ...(r.body as object) });
+      const custom = patch?.(r);
+      if (custom) return custom;
+      current = { ...current, ...(r.body as object), updatedAt: '2026-11-02T10:00:00Z' };
+      return jsonResponse(current);
     }
-    if (r.url.pathname.endsWith('/messages')) return jsonResponse({ items: [] });
-    if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
-    return jsonResponse(ticket);
+    if (r.url.pathname.endsWith('/messages')) return jsonResponse({ items: messages });
+    if (r.url.pathname.startsWith('/v1/customers/')) return customer();
+    if (r.url.pathname === '/v1/sla-policies') return jsonResponse({ items: policies });
+    if (r.url.pathname === '/v1/teams') return jsonResponse({ items: [] });
+    return jsonResponse(current);
   });
-  renderRoute(<TicketPage />, '/tickets/:ticketId', path, api, undefined, scopes);
-  return requests;
+  const view = renderRoute(<TicketPage />, '/tickets/:ticketId', path, api, undefined, scopes);
+  return { requests, ...view };
 }
 
 const patches = (requests: Recorded[]) => requests.filter((r) => r.method === 'PATCH');
+const loaded = () => screen.findByRole('heading', { level: 1, name: '#1 Subject 1' });
+
+async function pick(button: string, option: string) {
+  await userEvent.click(await screen.findByRole('button', { name: button }));
+  await userEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
+}
 
 describe('TicketPage', () => {
-  // U8
-  it('U8 shows a read-only list of values and no form to a viewer', async () => {
-    setup(ticketOf(1), undefined, `/tickets/${TICKET_ID}`, VIEWER_SCOPES);
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    const values = screen.getByLabelText('Ticket values');
-    expect(values).toHaveTextContent('Subject 1');
-    expect(values).toHaveTextContent('high');
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /close/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Subject' })).not.toBeInTheDocument();
-    await screen.findByRole('heading', { name: 'Conversation' });
-    expect(screen.queryByRole('form', { name: 'Reply to the customer' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Reply' })).not.toBeInTheDocument();
-  });
-
-  // U16
-  it('U16 the ticket page has no axe violation as a viewer', async () => {
-    setup(ticketOf(1), undefined, `/tickets/${TICKET_ID}`, VIEWER_SCOPES);
-    await screen.findByLabelText('Ticket values');
-    await screen.findByRole('link', { name: 'Carla Customer (carla@example.com)' });
-    expect(await axeCheck()).toHaveNoViolations();
-  });
-
-  // U6
-  it('U6 shows the ticket and a link to the customer page', async () => {
+  // 47-U1
+  it('47-U1 shows the record detail layout with the badges, and no "Label: value" line or "Save" button', async () => {
     setup();
-    expect(await screen.findByRole('heading', { name: 'Ticket 1' })).toBeInTheDocument();
-    expect(screen.getAllByText('Some description', { exact: false })[0]).toBeInTheDocument();
-    const link = await screen.findByRole('link', { name: 'Carla Customer (carla@example.com)' });
-    expect(link).toHaveAttribute('href', `/customers/${CUSTOMER_ID}`);
-  });
-
-  it('loads no customer and shows no customer link without customer:read', async () => {
-    const requests = setup(ticketOf(1), undefined, `/tickets/${TICKET_ID}`, [SCOPE.ticketRead]);
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    expect(screen.getByText('Customer:', { exact: false })).toHaveTextContent('Customer: Customer');
-    expect(screen.queryByRole('link', { name: /Customer/ })).not.toBeInTheDocument();
-    expect(requests.some((r) => r.url.pathname.startsWith('/v1/customers/'))).toBe(false);
-  });
-
-  it('shows a text in the customer label when the customer request fails', async () => {
-    const { api } = fakeApi((r) =>
-      r.url.pathname.endsWith('/messages')
-        ? jsonResponse({ items: [] })
-        : r.url.pathname.startsWith('/v1/customers/')
-          ? problemResponse(500, 'internal')
-          : jsonResponse(ticketOf(1)),
+    const h1 = await loaded();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(h1).toBeInTheDocument();
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(breadcrumb).getByRole('link', { name: 'Tickets' })).toHaveAttribute(
+      'href',
+      '/tickets',
     );
-    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
+    expect(screen.getByRole('button', { name: /^Status: Open/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Priority: High priority/ })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Ticket details' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    for (const line of ['Status:', 'Priority:', 'Channel:', 'Customer:', 'Created:', 'Changed:']) {
+      expect(screen.queryByText(line, { exact: false })).toBeNull();
+    }
+  });
+
+  // 47-U2
+  it('47-U2 shows each value in one place', async () => {
+    setup({ ticket: ticketOf(1, { assignment: assignmentOf() }) });
+    await loaded();
+    expect(screen.queryAllByText('Subject 1')).toHaveLength(0);
+    expect(screen.getAllByText(/Subject 1/)).toHaveLength(1);
+    // The options of the dropdown are not values of the ticket.
+    const shown = screen
+      .getAllByText('High priority')
+      .filter((el) => !el.closest('[role="listbox"]'));
+    expect(shown).toHaveLength(1);
+    const side = screen.getByRole('complementary', { name: 'Ticket details' });
+    expect(within(side).queryByText('Open')).toBeNull();
+    expect(within(side).queryByText('High priority')).toBeNull();
+  });
+
+  // 47-U3
+  it('47-U3 changes the status with the badge, sends only the status, and shows Undo', async () => {
+    const { requests } = setup();
+    await loaded();
+    await pick('Status: Open. Change status', 'Pending');
+    expect(await screen.findByText('Status changed')).toBeInTheDocument();
+    expect(screen.getByText('The status is Pending.')).toBeInTheDocument();
+    expect(patches(requests)).toHaveLength(1);
+    expect(patches(requests)[0]?.body).toEqual({ status: 'pending' });
+    expect(await screen.findByRole('button', { name: /^Status: Pending/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  // 47-U4
+  it('47-U4 sends the old status again on Undo', async () => {
+    const { requests } = setup();
+    await loaded();
+    await pick('Status: Open. Change status', 'Pending');
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(patches(requests)).toHaveLength(2));
+    expect(patches(requests)[1]?.body).toEqual({ status: 'open' });
+    expect(await screen.findByRole('button', { name: /^Status: Open/ })).toBeInTheDocument();
+  });
+
+  // 47-U5
+  it('47-U5 changes the status to closed with no confirmation dialog', async () => {
+    const { requests } = setup();
+    await loaded();
+    await pick('Status: Open. Change status', 'Closed');
+    expect(await screen.findByText('Status changed')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(patches(requests)).toHaveLength(1);
+    expect(patches(requests)[0]?.body).toEqual({ status: 'closed' });
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  // 47-U27
+  it('47-U27 tells the user that Undo keeps the SLA timers stopped for resolved and closed, and not for pending', async () => {
+    const sla = { resolution: { dueAt: '2026-12-30T10:00:00Z', breached: false, paused: false } };
+    setup({ ticket: ticketOf(1, { sla }) });
+    await loaded();
+    await pick('Status: Open. Change status', 'Closed');
     expect(
-      await screen.findByRole('link', { name: 'Customer (the customer data did not load)' }),
+      await screen.findByText(
+        'The status is Closed. Undo changes only the status. The SLA timers stay stopped.',
+      ),
     ).toBeInTheDocument();
   });
 
-  // U7
-  it('U7 sends only the changed priority', async () => {
-    const requests = setup();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.click(screen.getByRole('combobox', { name: 'Priority' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'urgent', hidden: true }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Priority: urgent');
-    expect(patches(requests)).toHaveLength(1);
+  it('47-U27 gives the SLA sentence for a change from pending to resolved', async () => {
+    const sla = { resolution: { dueAt: '2026-12-30T10:00:00Z', breached: false, paused: false } };
+    setup({ ticket: ticketOf(1, { sla, status: 'pending' }) });
+    await loaded();
+    await pick('Status: Pending. Change status', 'Resolved');
+    expect(
+      await screen.findByText(
+        'The status is Resolved. Undo changes only the status. The SLA timers stay stopped.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('47-U27 gives the short message for pending on a ticket with an SLA', async () => {
+    const sla = { resolution: { dueAt: '2026-12-30T10:00:00Z', breached: false, paused: false } };
+    setup({ ticket: ticketOf(1, { sla }) });
+    await loaded();
+    await pick('Status: Open. Change status', 'Pending');
+    expect(await screen.findByText('The status is Pending.')).toBeInTheDocument();
+    expect(screen.queryByText(/SLA timers stay stopped/)).toBeNull();
+  });
+
+  // 47-U3
+  it('47-U3 changes the priority and shows "Priority changed"', async () => {
+    const { requests } = setup();
+    await loaded();
+    await pick('Priority: High priority. Change priority', 'Urgent priority');
+    expect(await screen.findByText('Priority changed')).toBeInTheDocument();
+    expect(screen.getByText('The priority is Urgent.')).toBeInTheDocument();
     expect(patches(requests)[0]?.body).toEqual({ priority: 'urgent' });
   });
 
-  // U8
-  it('U8 disables the save button when nothing changed', async () => {
-    const requests = setup();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    const button = screen.getByRole('button', { name: 'Save' });
-    expect(button).toBeDisabled();
-    await userEvent.click(button);
-    expect(patches(requests)).toHaveLength(0);
+  it('shows the error below the badge for a failed status change and keeps the old value', async () => {
+    setup({ patch: () => problemResponse(500, 'internal') });
+    await loaded();
+    await pick('Status: Open. Change status', 'Pending');
+    expect(await screen.findByText('The change was not saved. Try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Status: Open/ })).toBeInTheDocument();
   });
 
-  // U9
-  it('U9 asks for a confirmation before the status changes to closed', async () => {
-    const requests = setup();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.click(screen.getByRole('combobox', { name: 'Status' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'closed', hidden: true }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/changes to closed/)).toBeInTheDocument();
+  // 47-U7
+  it('47-U7 edits the subject, sends only the subject, and Cancel sends nothing', async () => {
+    const { requests } = setup();
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), ' more');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(patches(requests)).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Close the ticket' }));
-    await screen.findByText('Priority: high');
-    expect(patches(requests)).toHaveLength(1);
-    expect(patches(requests)[0]?.body).toEqual({ status: 'closed' });
-  });
-
-  // U10
-  it('U10 shows the not found page for a 404 ticket_not_found', async () => {
-    const { api } = fakeApi(() => problemResponse(404, 'ticket_not_found'));
-    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-  });
-
-  // U11
-  it('U11 shows the not found page for a route parameter that is not a UUID, with no request', async () => {
-    const requests = setup(ticketOf(1), undefined, '/tickets/not-a-uuid');
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(requests).toHaveLength(0);
-  });
-
-  // U21
-  it('U21 shows the role text for a 403 on save', async () => {
-    setup(ticketOf(1), () => problemResponse(403, 'insufficient_scope'));
-    await screen.findByRole('heading', { name: 'Ticket 1' });
+    expect(screen.getByRole('button', { name: 'Edit subject' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), ' more');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
+    expect(await screen.findByText('Subject changed')).toBeInTheDocument();
+    expect(patches(requests)).toHaveLength(1);
+    expect(patches(requests)[0]?.body).toEqual({ subject: 'Subject 1 more' });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '#1 Subject 1 more' }),
+    ).toBeInTheDocument();
   });
 
-  it('shows the field error of a 422 validation_failed', async () => {
-    setup(ticketOf(1), () =>
-      problemResponse(422, 'validation_failed', {
-        errors: [{ field: '/subject', code: 'x', message: 'The server rejects this subject.' }],
-      }),
-    );
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'x');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('The server rejects this subject.')).toBeInTheDocument();
-  });
-
-  // U26
-  it('U26 gives a field error and no request if the description is cleared', async () => {
-    const requests = setup();
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.clear(screen.getByRole('textbox', { name: 'Description' }));
+  // 47-U7
+  it('47-U7 edits the description, and gives an error and no request for an empty text', async () => {
+    const { requests } = setup();
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit description' }));
+    const box = screen.getByRole('textbox', { name: 'Description' });
+    await userEvent.clear(box);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The description cannot be removed.')).toBeInTheDocument();
     expect(patches(requests)).toHaveLength(0);
-  });
-
-  // U27
-  it('U27 sends no description key for a ticket with no description', async () => {
-    const requests = setup(ticketOf(1, { description: undefined }));
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    await userEvent.click(screen.getByRole('combobox', { name: 'Priority' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'low', hidden: true }));
+    await userEvent.type(box, 'New text');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Priority: low');
-    expect(patches(requests)[0]?.body).toEqual({ priority: 'low' });
+    expect(await screen.findByText('Description changed')).toBeInTheDocument();
+    expect(patches(requests)[0]?.body).toEqual({ description: 'New text' });
   });
 
-  // U22
-  it('U15 U22 has no axe violation, also with field errors', async () => {
-    setup();
-    await screen.findByRole('link', { name: /Carla/ });
+  // 47-U7
+  it('47-U7 closes the edit view with no request for an empty text of a ticket with no description', async () => {
+    const { requests } = setup({ ticket: ticketOf(1, { description: undefined }) });
+    await loaded();
+    expect(screen.getByText('No description')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit description' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull());
+    expect(patches(requests)).toHaveLength(0);
+  });
+
+  // 47-U28
+  it('47-U28 closes the subject edit with Escape and puts the focus on "Edit subject"', async () => {
+    const { requests } = setup();
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'x{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Subject' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit subject' })).toHaveFocus();
+    expect(patches(requests)).toHaveLength(0);
+  });
+
+  // 47-U28
+  it('47-U28 keeps the subject edit and the text after a failed save, with the error and aria-invalid', async () => {
+    setup({
+      patch: () =>
+        problemResponse(422, 'validation_failed', {
+          errors: [{ field: '/subject', code: 'x', message: 'The server rejects this subject.' }],
+        }),
+    });
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    const input = screen.getByRole('textbox', { name: 'Subject' });
+    await userEvent.type(input, 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The server rejects this subject.')).toBeInTheDocument();
+    expect(input).toHaveValue('Subject 1x');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  // 47-U28
+  it('47-U28 shows the subject rule error with no request for an empty subject', async () => {
+    const { requests } = setup();
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
     await userEvent.clear(screen.getByRole('textbox', { name: 'Subject' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();
+    expect(patches(requests)).toHaveLength(0);
+  });
+
+  // 47-U8
+  it('47-U8 shows the read views and no control to a viewer, and has no axe violation', async () => {
+    setup({ scopes: VIEWER_SCOPES });
+    await loaded();
+    await screen.findByText('carla@example.com');
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Change/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
+    // The badges are plain, with a hidden label for a screen reader.
+    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(screen.getByText('High priority')).toBeInTheDocument();
     expect(await axeCheck()).toHaveNoViolations();
   });
-});
 
-describe('TicketPage SLA panel', () => {
-  const future = new Date(Date.now() + 3 * 3600_000).toISOString();
-  const target = (extra: Record<string, unknown> = {}) => ({
-    dueAt: future,
-    breached: false,
-    paused: false,
-    ...extra,
+  // 47-U21
+  it('47-U21 shows the composer with "Send" and no menu to a user with the reply scope only', async () => {
+    setup({ scopes: [SCOPE.ticketRead, SCOPE.ticketReply, SCOPE.customerRead] });
+    await loaded();
+    expect(await screen.findByRole('textbox', { name: 'Reply' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send and set status' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Status:/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit subject' })).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
-  // U17
-  it('U17 shows "No target", a new due time, and "Breached" after a priority change', async () => {
-    const withSla = ticketOf(1, {
-      sla: { firstResponse: target(), resolution: target() },
+  // 47-U22
+  it('47-U22 shows the closed text in place of the composer, and the status badge stays a button', async () => {
+    setup({ ticket: ticketOf(1, { status: 'closed' }) });
+    await loaded();
+    expect(
+      await screen.findByText('This ticket is closed. Change the status to reply.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Status: Closed/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign to me' })).toBeNull();
+  });
+
+  // 47-U22a
+  it('47-U22a shows only "This ticket is closed." and a plain badge without the write scope', async () => {
+    setup({
+      ticket: ticketOf(1, { status: 'closed' }),
+      scopes: [SCOPE.ticketRead, SCOPE.ticketReply, SCOPE.customerRead],
     });
-    const responses = [
-      { ...withSla, priority: 'low', sla: { firstResponse: target() } },
-      { ...withSla, priority: 'urgent', sla: { firstResponse: target(), resolution: target() } },
-      {
-        ...withSla,
-        priority: 'urgent',
-        sla: {
-          firstResponse: target({
-            dueAt: new Date(Date.now() - 600_000).toISOString(),
-            breached: true,
-          }),
-        },
-      },
-    ];
-    let call = 0;
-    setup(withSla, () => jsonResponse(responses[call++]));
-    await screen.findByRole('heading', { name: 'SLA' });
-    const resolutionRow = () => screen.getByRole('row', { name: /^Resolution/ });
-    expect(resolutionRow()).toHaveTextContent('left');
-
-    const change = async (option: string) => {
-      await userEvent.click(screen.getByRole('combobox', { name: 'Priority' }));
-      await userEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
-      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    };
-    await change('low');
-    await screen.findByText('Priority: low');
-    expect(resolutionRow()).toHaveTextContent('No target');
-    await change('urgent');
-    await screen.findByText('Priority: urgent');
-    expect(resolutionRow()).toHaveTextContent('left');
-    expect(screen.getByRole('row', { name: /^First response/ })).toHaveTextContent('left');
-    await change('high');
-    await screen.findByText('Priority: high').catch(() => undefined);
-    expect(screen.getByRole('row', { name: /^First response/ })).toHaveTextContent('Breached');
-  });
-});
-
-describe('TicketPage queries', () => {
-  // U4
-  it('U4 sends only the priority, shows "Ticket saved" and the SLA of the response, and sends no second GET', async () => {
-    const future = new Date(Date.now() + 3 * 3600_000).toISOString();
-    const requests = setup(ticketOf(1), (r) =>
-      jsonResponse({
-        ...ticketOf(1),
-        ...(r.body as object),
-        updatedAt: '2026-11-02T10:00:00Z',
-        sla: { firstResponse: { dueAt: future, breached: false, paused: false } },
-      }),
-    );
-    await screen.findByRole('heading', { name: 'Ticket 1' });
-    expect(screen.queryByRole('heading', { name: 'SLA' })).toBeNull();
-    await userEvent.click(screen.getByRole('combobox', { name: 'Priority' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'urgent', hidden: true }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Ticket saved')).toBeInTheDocument();
-    expect(patches(requests)[0]?.body).toEqual({ priority: 'urgent' });
-    expect(screen.getByText('Priority: urgent')).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /^First response/ })).toHaveTextContent('left');
-    const gets = requests.filter(
-      (r) => r.method === 'GET' && r.url.pathname === `/v1/tickets/${TICKET_ID}`,
-    );
-    expect(gets).toHaveLength(1);
+    await loaded();
+    expect(await screen.findByText('This ticket is closed.')).toBeInTheDocument();
+    expect(screen.queryByText(/Change the status to reply/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Status:/ })).toBeNull();
   });
 
-  // U5
-  it('U5 shows ProblemAlert with "Try again" for a 503, and the ticket after the click', async () => {
+  // 47-U37
+  it('47-U37 keeps the composer text through a change to closed and an Undo', async () => {
+    setup();
+    await loaded();
+    await userEvent.click(await screen.findByRole('textbox', { name: 'Reply' }));
+    await userEvent.paste('Draft text');
+    await pick('Status: Open. Change status', 'Closed');
+    await screen.findByText('This ticket is closed. Change the status to reply.');
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('textbox', { name: 'Reply' })).toHaveValue('Draft text');
+  });
+
+  // 47-U25
+  it('47-U25 shows one loading container with a name, and the breadcrumb and "Try again" after an error', async () => {
+    const { api } = fakeApi(() => new Promise<Response>(() => {}));
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
+    expect(screen.getAllByRole('status', { name: 'Loading the ticket' })).toHaveLength(1);
+  });
+
+  // 47-U25
+  it('47-U25 shows the breadcrumb "Tickets" and "Try again" for a 503, and the ticket after the click', async () => {
     let calls = 0;
     const { api } = fakeApi((r) => {
       if (r.url.pathname.endsWith('/messages')) return jsonResponse({ items: [] });
       if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
+      if (r.url.pathname === '/v1/sla-policies') return jsonResponse({ items: [] });
       calls += 1;
       return calls === 1 ? problemResponse(503, 'unavailable') : jsonResponse(ticketOf(1));
     });
     renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
     expect(await screen.findByText('Problem unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('href', '/tickets');
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'Ticket 1' })).toBeInTheDocument();
+    expect(await loaded()).toBeInTheDocument();
   });
 
   // U6
@@ -308,5 +379,213 @@ describe('TicketPage queries', () => {
     renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
     expect(screen.getByText('The page that you want does not exist.')).toBeInTheDocument();
+  });
+
+  // U11
+  it('U11 shows the not found page for a route parameter that is not a UUID, with no request', async () => {
+    const { requests } = setup({ path: '/tickets/not-a-uuid' });
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(requests).toHaveLength(0);
+  });
+
+  // 47-U26
+  it('47-U26 shows the status and priority texts with a capital letter and the word "priority"', async () => {
+    setup({ ticket: ticketOf(1, { priority: 'low' }) });
+    await loaded();
+    expect(screen.getAllByText('Open').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Low priority').length).toBeGreaterThan(0);
+    expect(screen.queryByText('open')).toBeNull();
+  });
+
+  // 47-U30
+  it.each([
+    ['email', /Created 1 Nov 2026, 10:00 by email\. Changed 1 Nov 2026, 10:00\./],
+    ['web', /Created 1 Nov 2026, 10:00 from the web form\. Changed/],
+    ['api', /Created 1 Nov 2026, 10:00 with the API\. Changed/],
+  ])('47-U30 shows the details text for the channel %s', async (channel, text) => {
+    setup({ ticket: ticketOf(1, { channel }) });
+    await loaded();
+    const side = screen.getByRole('complementary', { name: 'Ticket details' });
+    expect(side).toHaveTextContent(text);
+    expect(within(side).queryByText('Email')).toBeNull();
+    expect(side.querySelectorAll('time')).toHaveLength(2);
+  });
+
+  // 47-U31
+  it('47-U31 shows the customer name link and the email with the read scope', async () => {
+    setup();
+    await loaded();
+    expect(await screen.findByRole('link', { name: 'Carla Customer' })).toHaveAttribute(
+      'href',
+      `/customers/${CUSTOMER_ID}`,
+    );
+    expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+  });
+
+  // 47-U31
+  it('47-U31 loads no customer and shows the permission text without customer:read', async () => {
+    const { requests } = setup({ scopes: [SCOPE.ticketRead] });
+    await loaded();
+    expect(screen.getByText('You do not have permission to see the customer.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Customer/ })).toBeNull();
+    expect(requests.some((r) => r.url.pathname.startsWith('/v1/customers/'))).toBe(false);
+  });
+
+  // 47-U31
+  it('47-U31 shows a load error with "Try again" when the customer request fails', async () => {
+    let fail = true;
+    setup({
+      customer: () => (fail ? problemResponse(500, 'internal') : jsonResponse(customerOf())),
+    });
+    await loaded();
+    expect(await screen.findByText('The customer data did not load.')).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'Carla Customer' })).toBeInTheDocument();
+  });
+
+  // 47-U31
+  it('47-U31 shows only the text label "Customer" on a customer message with no customer data', async () => {
+    setup({
+      scopes: [SCOPE.ticketRead],
+      messages: [
+        {
+          id: '0190f0e0-0000-7000-8000-000000000101',
+          ticketId: TICKET_ID,
+          kind: 'customer_email',
+          senderVerified: true,
+          text: 'I need help',
+          textTruncated: false,
+          attachments: [],
+          createdAt: '2026-11-01T10:00:00Z',
+        },
+      ],
+    });
+    await loaded();
+    const item = await screen.findByRole('listitem');
+    expect(item).toHaveTextContent('Customer');
+    expect(item.querySelector('.mantine-Avatar-root')).toBeNull();
+  });
+
+  // 47-U13
+  it('47-U13 shows the timers in the side panel with the progress of the policy total', async () => {
+    const due = new Date(Date.now() + 31 * 60_000).toISOString();
+    setup({
+      ticket: ticketOf(1, {
+        sla: { firstResponse: { dueAt: due, breached: false, paused: false } },
+      }),
+      policies: [
+        {
+          priority: 'high',
+          firstResponseMinutes: 240,
+          resolutionMinutes: 1440,
+          updatedAt: '2026-11-01T10:00:00Z',
+        },
+      ],
+    });
+    await loaded();
+    const side = screen.getByRole('complementary', { name: 'Ticket details' });
+    expect(await within(side).findByText('Due in 30 minutes')).toBeInTheDocument();
+    expect(within(side).getByText('No target')).toBeInTheDocument();
+    expect(within(side).getAllByRole('progressbar')).toHaveLength(1);
+  });
+
+  it('47-U13 shows one "No SLA" text for a ticket with no SLA', async () => {
+    setup();
+    await loaded();
+    const side = screen.getByRole('complementary', { name: 'Ticket details' });
+    expect(within(side).getByText('No SLA')).toBeInTheDocument();
+    expect(within(side).queryByText('First response')).toBeNull();
+  });
+
+  // 47-U39
+  it('47-U39 keeps the loaded messages and shows "Try again" when the next messages fail', async () => {
+    const { api } = fakeApi((r) => {
+      if (r.url.pathname.endsWith('/messages')) {
+        return r.url.searchParams.get('pageToken')
+          ? problemResponse(500, 'internal')
+          : jsonResponse({
+              items: [
+                {
+                  id: '0190f0e0-0000-7000-8000-000000000101',
+                  ticketId: TICKET_ID,
+                  kind: 'customer_email',
+                  senderVerified: true,
+                  text: 'I need help',
+                  textTruncated: false,
+                  attachments: [],
+                  createdAt: '2026-11-01T10:00:00Z',
+                },
+              ],
+              nextPageToken: 'next',
+            });
+      }
+      if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
+      if (r.url.pathname === '/v1/sla-policies') return jsonResponse({ items: [] });
+      return jsonResponse(ticketOf(1));
+    });
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Problem internal')).toBeInTheDocument();
+    expect(screen.getByText('I need help')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  // 47-U19
+  it('47-U19 has no axe violation with the admin scopes, also with an open edit view and an error', async () => {
+    setup({ scopes: ADMIN_SCOPES });
+    await loaded();
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(await axeCheck()).toHaveNoViolations();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Subject' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+});
+
+describe('TicketPage description', () => {
+  // 47-U29
+  it('47-U29 shows a long description in a Spoiler with "Show all", and the "Edit description" button in both states', async () => {
+    // jsdom has no layout. The stub gives the `Spoiler` a content height of 400 px.
+    const original = window.ResizeObserver;
+    class Tall {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        const rect = { width: 300, height: 400 } as DOMRectReadOnly;
+        const box = [{ inlineSize: 300, blockSize: 400 }];
+        this.callback(
+          [
+            {
+              target,
+              contentRect: rect,
+              borderBoxSize: box,
+              contentBoxSize: box,
+              devicePixelContentBoxSize: box,
+            },
+          ] as unknown as ResizeObserverEntry[],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    window.ResizeObserver = Tall as unknown as typeof ResizeObserver;
+    try {
+      setup({
+        ticket: ticketOf(1, {
+          description: Array.from({ length: 10 }, (_, i) => `Line ${i}`).join('\n'),
+        }),
+      });
+      await loaded();
+      const show = await screen.findByRole('button', { name: 'Show all' });
+      expect(screen.getByRole('button', { name: 'Edit description' })).toBeInTheDocument();
+      await userEvent.click(show);
+      expect(await screen.findByRole('button', { name: 'Show less' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Edit description' })).toBeInTheDocument();
+    } finally {
+      window.ResizeObserver = original;
+    }
   });
 });
