@@ -12,7 +12,8 @@
  * color, so the panel is only a border. The panel gets the surface of the message cards
  * (guideline checklist 17.9). The kit needs a fix, and then this rule can go.
  */
-:global([data-mantine-color-scheme='dark']) aside[aria-label='Ticket details'] {
+:global([data-mantine-color-scheme='dark']) aside[aria-label='Ticket details'],
+:global([data-mantine-color-scheme='dark']) aside[aria-label='Customer details'] {
   background-color: var(--mantine-color-dark-7);
 }
 

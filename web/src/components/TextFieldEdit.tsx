@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button, Group, Textarea, TextInput } from '@mantine/core';
+import type { Problem } from '@techorionai/constellation-ui-kit';
+import { problemToForm } from '../api/problemToForm';
 
 /** The text of the error when a save rejects with no message. */
 export const SAVE_FAILED_TEXT = 'The change was not saved. Try again.';
+
+/** The error text of a Problem for one field of an in-place edit. */
+export function problemText(problem: Problem, field: string): string {
+  const errors = problemToForm(problem, { fields: [field] });
+  return errors.fields[field] ?? errors.text ?? errors.problem?.title ?? SAVE_FAILED_TEXT;
+}
 
 /**
  * The edit view of a text field (D8 of plan 024). It follows the `InlineText` rules of the kit

@@ -550,7 +550,7 @@ func Start(ctx context.Context, cfg config.Config, opts ...Option) (_ *App, err 
 		webFiles = web.FS()
 	}
 	logNoWebUI(o.log, webFiles)
-	ui, err := webui.New(webFiles, cfg.Auth.Issuer, cfg.UI.ClientID)
+	ui, err := webui.New(webFiles, cfg.Auth.Issuer, cfg.UI.ClientID, cfg.WebFormOrgName())
 	if err != nil {
 		return nil, fmt.Errorf("make the web UI handler: %w", err)
 	}

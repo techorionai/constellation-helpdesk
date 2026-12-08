@@ -5,7 +5,6 @@ import type { components } from './schema';
 
 export type WebFormChallenge = components['schemas']['WebFormChallenge'];
 
-export const SUCCESS_TEXT = 'We received your request. We will reply by email.';
 export const NOT_AVAILABLE_TEXT = 'The request form is not available.';
 export const NOT_AVAILABLE_LATER_TEXT = 'The request form is not available. Try again later.';
 export const RATE_LIMITED_TEXT = 'Too many requests. Try again later.';

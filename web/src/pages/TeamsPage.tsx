@@ -1,5 +1,18 @@
 import { useState } from 'react';
-import { ActionIcon, Anchor, Button, EmptyState, Menu, Text, VisuallyHidden } from '@mantine/core';
+import {
+  ActionIcon,
+  Anchor,
+  Box,
+  Button,
+  Card,
+  EmptyState,
+  Group,
+  Menu,
+  Skeleton,
+  Stack,
+  Text,
+  VisuallyHidden,
+} from '@mantine/core';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useSearchParams } from 'react-router';
 import { IconDots, IconPlus, IconUsersGroup } from '@tabler/icons-react';
@@ -17,17 +30,25 @@ import { useTeams, type Team } from '../api/teams';
 import { DeleteTeamModal } from '../components/DeleteTeamModal';
 import { InvalidPageAlert, ListPager, isInvalidPageToken } from '../components/ListPager';
 import { LoadError } from '../components/messages';
-import { TableSkeleton } from '../components/TableSkeleton';
 import { TeamDrawer } from '../components/TeamDrawer';
 import { TeamFormModal } from '../components/TeamFormModal';
 import { RelativeTime } from '../components/Time';
 import { useListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
 import { usePageTitle } from '../lib/pageTitle';
+import classes from './TicketListPage.module.css';
 
 const SORT_TEXT = 'Teams in alphabetical order.';
 /** The Spotlight action "New team" opens the page with this query value. */
 export const NEW_TEAM_PARAM = 'new';
+
+const NO_DESCRIPTION_TEXT = 'No description';
+
+/** The text of the member count: "No members", "1 member", or "3 members" (D17). */
+export function memberCountText(count: number): string {
+  if (count === 0) return 'No members';
+  return count === 1 ? '1 member' : `${count} members`;
+}
 
 type Modal = { kind: 'new' } | { kind: 'rename'; team: Team } | { kind: 'delete'; team: Team };
 
@@ -60,6 +81,7 @@ export function TeamsPage() {
     {
       accessor: 'name',
       title: 'Name',
+      cellsClassName: classes.subjectCell,
       render: (team) => (
         <Anchor component="button" type="button" onClick={() => setSelected(team)}>
           {team.name}
@@ -69,12 +91,17 @@ export function TeamsPage() {
     {
       accessor: 'description',
       title: 'Description',
-      render: (team) => team.description ?? '',
+      render: (team) =>
+        team.description ?? (
+          <Text size="sm" c="dimmed">
+            {NO_DESCRIPTION_TEXT}
+          </Text>
+        ),
     },
     { accessor: 'memberCount', title: 'Members', noWrap: true },
     {
       accessor: 'updatedAt',
-      title: 'Updated',
+      title: 'Changed',
       noWrap: true,
       render: (team) => <RelativeTime value={team.updatedAt} />,
     },
@@ -84,21 +111,7 @@ export function TeamsPage() {
             accessor: 'actions',
             title: <VisuallyHidden>Actions</VisuallyHidden>,
             textAlign: 'right' as const,
-            render: (team: Team) => (
-              <Menu position="bottom-end" withinPortal>
-                <Menu.Target>
-                  <ActionIcon variant="subtle" aria-label={`Actions for team ${team.name}`}>
-                    <IconDots size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item onClick={() => setModal({ kind: 'rename', team })}>Rename</Menu.Item>
-                  <Menu.Item color="red" onClick={() => setModal({ kind: 'delete', team })}>
-                    Delete team
-                  </Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
-            ),
+            render: (team: Team) => <TeamMenu team={team} onModal={setModal} />,
           },
         ]
       : []),
@@ -106,7 +119,7 @@ export function TeamsPage() {
 
   let body;
   if (query.isPending) {
-    body = <TableSkeleton label="Loading teams" />;
+    body = <TeamsSkeleton />;
   } else if (query.isError && isInvalidPageToken(query.error)) {
     body = <InvalidPageAlert problem={query.error} list={list} />;
   } else if (query.isError) {
@@ -128,13 +141,34 @@ export function TeamsPage() {
   } else {
     body = (
       <>
-        <DataTable
-          {...dataTableDefaults}
+        <Box visibleFrom="sm">
+          <DataTable
+            {...dataTableDefaults}
+            aria-label="Teams"
+            columns={columns}
+            records={query.data.items}
+            fetching={query.isPlaceholderData}
+          />
+        </Box>
+        <Stack
+          component="ul"
+          gap="sm"
+          m={0}
+          p={0}
+          hiddenFrom="sm"
           aria-label="Teams"
-          columns={columns}
-          records={query.data.items}
-          fetching={query.isPlaceholderData}
-        />
+          className={classes.cards}
+        >
+          {query.data.items.map((team) => (
+            <TeamCard
+              key={team.id}
+              team={team}
+              canWrite={canWrite}
+              onSelect={setSelected}
+              onModal={setModal}
+            />
+          ))}
+        </Stack>
         <ListPager
           list={list}
           nextPageToken={query.data.nextPageToken}
@@ -175,5 +209,78 @@ function NewTeamButton({ onClick }: { onClick: () => void }) {
     >
       New team
     </Button>
+  );
+}
+
+/** The actions menu of a team: "Rename" and "Delete team". */
+function TeamMenu({ team, onModal }: { team: Team; onModal: (modal: Modal) => void }) {
+  return (
+    <Menu position="bottom-end" withinPortal>
+      <Menu.Target>
+        <ActionIcon variant="subtle" aria-label={`Actions for team ${team.name}`}>
+          <IconDots size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item onClick={() => onModal({ kind: 'rename', team })}>Rename</Menu.Item>
+        <Menu.Item color="red" onClick={() => onModal({ kind: 'delete', team })}>
+          Delete team
+        </Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
+/** A team below `sm`: the name, the member count, the description, and the menu (D17). */
+function TeamCard({
+  team,
+  canWrite,
+  onSelect,
+  onModal,
+}: {
+  team: Team;
+  canWrite: boolean;
+  onSelect: (team: Team) => void;
+  onModal: (modal: Modal) => void;
+}) {
+  return (
+    <Card withBorder padding="sm" component="li" className={classes.card}>
+      <Stack gap="xs">
+        <Group justify="space-between" wrap="nowrap" align="flex-start">
+          <Anchor
+            component="button"
+            type="button"
+            ta="left"
+            className={classes.cardLink}
+            onClick={() => onSelect(team)}
+          >
+            {team.name}
+          </Anchor>
+          {canWrite ? <TeamMenu team={team} onModal={onModal} /> : null}
+        </Group>
+        <Text size="sm">{memberCountText(team.memberCount)}</Text>
+        <Text size="sm" c={team.description ? undefined : 'dimmed'} className={classes.cardLink}>
+          {team.description ?? NO_DESCRIPTION_TEXT}
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
+
+/** The first load of the list: bars for the table, or cards below `sm` (guideline 8.3). */
+function TeamsSkeleton() {
+  return (
+    <div role="status" aria-label="Loading teams">
+      <Stack gap="xs" visibleFrom="sm">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Skeleton key={index} h="xl" />
+        ))}
+      </Stack>
+      <Stack gap="sm" hiddenFrom="sm">
+        {Array.from({ length: 4 }, (_, index) => (
+          <Skeleton key={index} h="6rem" />
+        ))}
+      </Stack>
+    </div>
   );
 }

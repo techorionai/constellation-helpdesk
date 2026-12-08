@@ -1,53 +1,54 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  ActionIcon,
   Anchor,
   Badge,
+  Breadcrumbs,
   Button,
-  DataList,
   EmptyState,
   Group,
+  Skeleton,
   Stack,
   Table,
   Text,
-  TextInput,
 } from '@mantine/core';
-import { schemaResolver, useForm } from '@mantine/form';
+import { IconPencil, IconPlus, IconTicketOff } from '@tabler/icons-react';
 import { Link, useParams } from 'react-router';
-import { IconPlus, IconTicketOff } from '@tabler/icons-react';
 import {
   ICON_SM,
   ICON_STROKE_LG,
   ICON_STROKE_SM,
   ICON_XL,
-  LoadingState,
+  InlineText,
   PageHeader,
+  RecordDetailLayout,
   ScopeGate,
+  notifySuccess,
+  useAuth,
   type Problem,
 } from '@techorionai/constellation-ui-kit';
-import {
-  useCustomer,
-  useUpdateCustomer,
-  type Customer,
-  type CustomerUpdate,
-} from '../api/customers';
-import { applyProblem, isNotFound, type FormErrors } from '../api/problemToForm';
+import { useCustomer, useUpdateCustomer, type Customer } from '../api/customers';
+import { isNotFound } from '../api/problemToForm';
 import { useTickets } from '../api/tickets';
-import { FormMessage, LoadError } from '../components/messages';
+import { LoadError } from '../components/messages';
 import { TableSkeleton } from '../components/TableSkeleton';
+import { TextFieldEdit, problemText } from '../components/TextFieldEdit';
 import { DateTime } from '../components/Time';
-import { customerUpdateSchema, type CustomerUpdateValues } from '../forms/schemas';
-import { useRecordValues } from '../forms/useRecordValues';
+import { email as emailRule, name as nameRule, phone as phoneRule } from '../forms/schemas';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { usePageTitle } from '../lib/pageTitle';
-import { notifySuccess } from '@techorionai/constellation-ui-kit';
 import { SCOPE } from '../lib/scopes';
-import { statusColor } from '../lib/status';
+import { priorityLabel, statusColor, statusLabel } from '../lib/status';
+import '../components/SidePanel.module.css';
+import classes from './TicketListPage.module.css';
 import { NotFound } from './NotFound';
 
-const FIELDS = ['name', 'email', 'phone'];
-/** The customer page shows the first 25 tickets in a `Table` (D5). */
+/** The customer page shows the first 25 tickets in a `Table` (D15). */
 const TICKET_PAGE_SIZE = 25;
+
+export const NO_TICKET_PERMISSION_TEXT = 'You do not have permission to see the tickets.';
+export const TICKETS_LIMIT_TEXT = 'The list shows the first 25 tickets.';
 
 /** The customer page at /customers/:customerId. */
 export function CustomerPage() {
@@ -56,25 +57,75 @@ export function CustomerPage() {
   return <CustomerView key={customerId} customerId={customerId} />;
 }
 
+/** The breadcrumb of the page: "Customers" only (D12). */
+function CustomerBreadcrumbs() {
+  return (
+    <Breadcrumbs>
+      <Anchor component={Link} to="/customers">
+        Customers
+      </Anchor>
+    </Breadcrumbs>
+  );
+}
+
 function CustomerView({ customerId }: { customerId: string }) {
   const customer = useCustomer(customerId);
-  // The title has no customer name (D3). `NotFound` sets its own title (D15).
+  const update = useUpdateCustomer();
+  const canWrite = useAuth().hasScope(SCOPE.customerWrite);
+  const [editingName, setEditingName] = useState(false);
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const restoreNameFocus = useRef(false);
+  // An open edit of the name is a change that is not saved.
+  useUnsavedChangesGuard(() => editingName);
+  useEffect(() => {
+    if (!editingName && restoreNameFocus.current) {
+      restoreNameFocus.current = false;
+      nameButton.current?.focus();
+    }
+  });
+  // The title has no customer name (D3 of the first plan). `NotFound` sets its own title.
   usePageTitle(customer.isError && isNotFound(customer.error) ? null : 'Customer');
 
-  if (customer.isPending) return <LoadingState text="Loading the customer" />;
+  if (customer.isPending) return <CustomerSkeleton />;
   if (customer.isError) {
     return isNotFound(customer.error) ? (
       <NotFound />
     ) : (
-      <LoadError problem={customer.error} onRetry={() => void customer.refetch()} />
+      <>
+        <PageHeader title="Customer" breadcrumbs={<CustomerBreadcrumbs />} />
+        <LoadError problem={customer.error} onRetry={() => void customer.refetch()} />
+      </>
     );
   }
   const data = customer.data;
 
-  return (
+  /** Save one field with one `PATCH`. A rejection shows the error text in the edit view. */
+  function save(field: 'name' | 'email' | 'phone', title: string) {
+    return (value: string): Promise<void> =>
+      update.mutateAsync({ id: data.id, body: { [field]: value } }).then(
+        () => void notifySuccess(title, `The ${field} is changed.`),
+        (problem: Problem) => Promise.reject(new Error(problemText(problem, field))),
+      );
+  }
+
+  const header = (
     <>
       <PageHeader
         title={data.name}
+        breadcrumbs={<CustomerBreadcrumbs />}
+        badges={
+          canWrite ? (
+            <ActionIcon
+              ref={nameButton}
+              variant="subtle"
+              color="gray"
+              aria-label="Edit name"
+              onClick={() => setEditingName(true)}
+            >
+              <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
+            </ActionIcon>
+          ) : null
+        }
         actions={
           <ScopeGate scope={SCOPE.ticketWrite}>
             <Button
@@ -87,189 +138,163 @@ function CustomerView({ customerId }: { customerId: string }) {
           </ScopeGate>
         }
       />
-      <Stack gap="xs" mb="lg">
-        <Text>Email: {data.email}</Text>
-        <Text>Phone: {data.phone ?? 'No phone number.'}</Text>
-        <Text>
-          Created: <DateTime value={data.createdAt} />
-        </Text>
-        <Text>
-          Changed: <DateTime value={data.updatedAt} />
-        </Text>
-      </Stack>
-      {/* The form stays for one customer. New data of the customer does not remove a change. */}
-      <ScopeGate scope={SCOPE.customerWrite} fallback={<CustomerValues customer={data} />}>
-        <CustomerForm key={data.id} customer={data} />
-      </ScopeGate>
-      {/* The tickets and the link to the ticket list need the ticket read scope (guideline 13.2). */}
-      <ScopeGate scope={SCOPE.ticketRead}>
-        <CustomerTickets customerId={data.id} />
-      </ScopeGate>
+      {editingName ? (
+        <TextFieldEdit
+          label="Name"
+          value={data.name}
+          onSave={save('name', 'Name changed')}
+          validate={(value) => nameRule(value) ?? null}
+          onClose={() => {
+            restoreNameFocus.current = true;
+            setEditingName(false);
+          }}
+        />
+      ) : null}
     </>
+  );
+
+  const main = (
+    // The tickets and the link to the ticket list need the ticket read scope (guideline 13.2).
+    <ScopeGate
+      scope={SCOPE.ticketRead}
+      fallback={<Text c="dimmed">{NO_TICKET_PERMISSION_TEXT}</Text>}
+    >
+      <CustomerTickets customerId={data.id} />
+    </ScopeGate>
+  );
+
+  const side = (
+    <Stack gap="lg">
+      <InlineText
+        label="Email"
+        value={data.email}
+        canEdit={canWrite}
+        emptyText="No email address"
+        onSave={save('email', 'Email changed')}
+        validate={(value) => emailRule(value) ?? null}
+      />
+      <InlineText
+        label="Phone"
+        value={data.phone ?? ''}
+        canEdit={canWrite}
+        emptyText="No phone number"
+        onSave={save('phone', 'Phone changed')}
+        validate={(value) => phoneRule(data.phone !== undefined)(value) ?? null}
+      />
+      <CustomerTimes customer={data} />
+    </Stack>
+  );
+
+  return (
+    <RecordDetailLayout header={header} main={main} side={side} sideLabel="Customer details" />
   );
 }
 
-/** The first tickets of a customer and the link to all tickets (D5). */
+/** The created and changed times in one small dimmed text (D16). */
+function CustomerTimes({ customer }: { customer: Customer }) {
+  return (
+    <Text size="xs" c="dimmed">
+      Created <DateTime value={customer.createdAt} />. Changed{' '}
+      <DateTime value={customer.updatedAt} />.
+    </Text>
+  );
+}
+
+/** The first tickets of a customer and the link to all tickets (D15). */
 function CustomerTickets({ customerId }: { customerId: string }) {
   const tickets = useTickets({ customerId, pageSize: TICKET_PAGE_SIZE });
 
-  let ticketBody;
+  let body;
   if (tickets.isPending) {
-    ticketBody = <TableSkeleton label="Loading the tickets" rows={3} />;
+    body = <TableSkeleton label="Loading the tickets" rows={3} />;
   } else if (tickets.isError) {
-    ticketBody = <LoadError problem={tickets.error} onRetry={() => void tickets.refetch()} />;
+    body = <LoadError problem={tickets.error} onRetry={() => void tickets.refetch()} />;
   } else if (tickets.data.items.length === 0) {
-    ticketBody = (
+    body = (
       <EmptyState icon={<IconTicketOff size={ICON_XL} stroke={ICON_STROKE_LG} />}>
         <EmptyState.Title order={3}>No tickets</EmptyState.Title>
         <EmptyState.Description>This customer has no ticket.</EmptyState.Description>
       </EmptyState>
     );
   } else {
-    ticketBody = (
-      <Table.ScrollContainer minWidth={500}>
-        <Table>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Number</Table.Th>
-              <Table.Th>Subject</Table.Th>
-              <Table.Th>Status</Table.Th>
-              <Table.Th>Priority</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {tickets.data.items.map((ticket) => (
-              <Table.Tr key={ticket.id}>
-                <Table.Td>{ticket.number}</Table.Td>
-                <Table.Td>
-                  <Anchor component={Link} to={`/tickets/${ticket.id}`}>
-                    {ticket.subject}
-                  </Anchor>
-                </Table.Td>
-                <Table.Td>
-                  <Badge color={statusColor(ticket.status)}>{ticket.status}</Badge>
-                </Table.Td>
-                <Table.Td>{ticket.priority}</Table.Td>
+    body = (
+      <>
+        <Table.ScrollContainer minWidth={0}>
+          <Table aria-label="Tickets of the customer">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Ticket</Table.Th>
+                <Table.Th>Status</Table.Th>
+                <Table.Th>Priority</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-    );
-    if (tickets.data.nextPageToken) {
-      ticketBody = (
-        <>
-          {ticketBody}
-          <Text role="status" mt="xs">
-            This list shows the first 25 tickets. Use the link "View all tickets" to see all
-            tickets.
+            </Table.Thead>
+            <Table.Tbody>
+              {tickets.data.items.map((ticket) => (
+                <Table.Tr key={ticket.id}>
+                  <Table.Td className={classes.subjectCell}>
+                    <Anchor component={Link} to={`/tickets/${ticket.id}`}>
+                      {`#${ticket.number} ${ticket.subject}`}
+                    </Anchor>
+                  </Table.Td>
+                  <Table.Td className={classes.badgeCell}>
+                    <Badge color={statusColor(ticket.status)}>{statusLabel(ticket.status)}</Badge>
+                  </Table.Td>
+                  <Table.Td>{priorityLabel(ticket.priority)}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+        {tickets.data.nextPageToken ? (
+          <Text size="sm" c="dimmed" mt="xs">
+            {TICKETS_LIMIT_TEXT}
           </Text>
-        </>
-      );
-    }
+        ) : null}
+      </>
+    );
   }
 
   return (
-    <>
-      <Group justify="space-between" mt="xl" mb="sm">
-        <Text fw={600} component="h2">
-          Tickets of the customer
+    <section aria-labelledby="customer-tickets">
+      <Group justify="space-between" mb="sm">
+        <Text fw={600} component="h2" id="customer-tickets">
+          Tickets
         </Text>
         <Anchor component={Link} to={`/tickets?customerId=${customerId}`}>
           View all tickets
         </Anchor>
       </Group>
-      {ticketBody}
-    </>
+      {body}
+    </section>
   );
 }
 
-/** The values of a customer for a user without the write scope (D7). */
-function CustomerValues({ customer }: { customer: Customer }) {
+/** The first load of the page: skeletons in the shape of the page (D16). */
+function CustomerSkeleton() {
   return (
-    <DataList aria-label="Customer values">
-      <DataList.Item>
-        <DataList.ItemLabel>Name</DataList.ItemLabel>
-        <DataList.ItemValue>{customer.name}</DataList.ItemValue>
-      </DataList.Item>
-      <DataList.Item>
-        <DataList.ItemLabel>Email</DataList.ItemLabel>
-        <DataList.ItemValue>{customer.email}</DataList.ItemValue>
-      </DataList.Item>
-      <DataList.Item>
-        <DataList.ItemLabel>Phone</DataList.ItemLabel>
-        <DataList.ItemValue>{customer.phone ?? 'No phone number.'}</DataList.ItemValue>
-      </DataList.Item>
-    </DataList>
-  );
-}
-
-/** The form values of a customer. A customer with no phone number has an empty text. */
-function valuesOf(customer: Customer): CustomerUpdateValues {
-  return { name: customer.name, email: customer.email, phone: customer.phone ?? '' };
-}
-
-/**
- * The request body has only the fields that are not equal to the initial values. The initial
- * values are the values of the customer. An empty phone number is never sent.
- */
-function changes(values: CustomerUpdateValues, initial: CustomerUpdateValues): CustomerUpdate {
-  const body: CustomerUpdate = {};
-  if (values.name !== initial.name) body.name = values.name;
-  if (values.email !== initial.email) body.email = values.email;
-  if (values.phone !== initial.phone && values.phone !== '') body.phone = values.phone;
-  return body;
-}
-
-function CustomerForm({ customer }: { customer: Customer }) {
-  const update = useUpdateCustomer();
-  const [general, setGeneral] = useState<FormErrors | null>(null);
-  const [changed, setChanged] = useState(false);
-  const record = useMemo(() => valuesOf(customer), [customer]);
-  // The changed state compares the values with the initial values of the form. They are the values
-  // of the customer, also after new data of the customer comes (`useRecordValues`).
-  const isChanged = (values: CustomerUpdateValues) => {
-    const initial = form.getInitialValues();
-    return Object.keys(changes(values, initial)).length > 0 || values.phone !== initial.phone;
-  };
-  const form = useForm<CustomerUpdateValues>({
-    mode: 'uncontrolled',
-    initialValues: record,
-    validate: schemaResolver(customerUpdateSchema(customer.phone !== undefined), { sync: true }),
-    validateInputOnBlur: true,
-    onValuesChange: (values) => setChanged(isChanged(values)),
-  });
-  useRecordValues(form, record, () => setChanged(isChanged(form.getValues())));
-  useUnsavedChangesGuard(() => form.isDirty());
-
-  function submit(values: CustomerUpdateValues) {
-    if (!changed) return;
-    setGeneral(null);
-    void update
-      .mutateAsync({ id: customer.id, body: changes(values, form.getInitialValues()) })
-      .then(
-        () => {
-          // The values are saved. The new data of the customer becomes the initial values.
-          form.resetDirty();
-          notifySuccess('Customer saved', 'The customer is saved.');
-        },
-        (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
-      );
-  }
-
-  return (
-    <form onSubmit={form.onSubmit(submit)} noValidate aria-label="Change the customer">
-      <Stack>
-        <TextInput label="Name" key={form.key('name')} {...form.getInputProps('name')} />
-        <TextInput label="Email" key={form.key('email')} {...form.getInputProps('email')} />
-        <TextInput label="Phone" key={form.key('phone')} {...form.getInputProps('phone')} />
-        <FormMessage errors={general} />
-        <Group>
-          <Button type="submit" disabled={!changed || update.isPending} loading={update.isPending}>
-            Save
-          </Button>
-        </Group>
-      </Stack>
-    </form>
+    <div role="status" aria-label="Loading the customer">
+      <RecordDetailLayout
+        header={
+          <Stack gap="xs" mb="lg">
+            <Skeleton h="sm" w="20%" />
+            <Skeleton h="xl" w="60%" />
+          </Stack>
+        }
+        main={
+          <Stack gap="md">
+            <Skeleton h="3rem" />
+            <Skeleton h="6rem" />
+          </Stack>
+        }
+        side={
+          <Stack gap="md">
+            <Skeleton h="3rem" />
+            <Skeleton h="3rem" />
+            <Skeleton h="2rem" />
+          </Stack>
+        }
+        sideLabel="Customer details"
+      />
+    </div>
   );
 }

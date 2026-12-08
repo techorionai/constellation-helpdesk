@@ -50,10 +50,10 @@ The SLA timers show the first response and the resolution, for example "Due in 2
 
 ## Customers
 
-The page "Customers" shows the customers. Find a customer by exact email with the lookup. The customer page shows the fields and the tickets of the customer.
+The page "Customers" shows the customers. Find a customer by exact email with the lookup. The customer page shows the tickets of the customer in the main column. The side panel shows the email, the phone, and the times.
 
 - **Create a customer.** Select "New customer", write the name and the email, and save. This needs `helpdesk:customer:write`.
-- **Change a customer.** Change the fields on the customer page and save. This needs `helpdesk:customer:write`.
+- **Change a customer.** Select the pencil next to the name, the email, or the phone, change the text, and select "Save". Each field saves on its own. You cannot remove a phone number. This needs `helpdesk:customer:write`.
 
 ## Search
 
@@ -67,13 +67,13 @@ The page "Teams" shows the teams. Select the name of a team to see its members. 
 - **Rename a team.** Open the menu of the row and select "Rename". You can change the description, but you cannot remove it.
 - **Delete a team.** Open the menu of the row and select "Delete team". A team that open tickets use cannot be deleted. Assign the tickets to another team first.
 - **Add a member.** Select the name of the team and then "Add member". Choose "User" or "Agent" and write the ID of the user or of the agent. The admin finds the ID of a user in identity. To add yourself, select "Add me".
-- **Remove a member.** Select `Remove` in the row of the member. The notification has an "Undo" button. The open tickets of the removed member keep the member as the assignee until someone changes them.
+- **Remove a member.** Select "Remove" in the row of the member. The row shows the name of a user that you know, or the type and a short ID. The notification has an "Undo" button. The open tickets of the removed member keep the member as the assignee until someone changes them.
 
 A person has one type in all teams. If an ID is a member of another team with a different type, the UI shows an error.
 
 ## SLA policies
 
-The page "SLA policies" shows the targets for each priority, in minutes. An admin can change a target and save. An empty target means no timer. A change applies to new tickets and to later priority changes. Other roles see the table and cannot change it.
+The page "SLA policies" shows the targets for each priority, in days, hours, or minutes. An admin can change a number or a unit. Then "Save" and "Cancel" show in that priority section. An empty target means no timer. A target can be from 1 minute to 365 days. A change applies to new tickets and to later priority changes. Other roles see the targets and cannot change them.
 
 ## Agents and MCP tools
 

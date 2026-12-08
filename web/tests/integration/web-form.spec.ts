@@ -8,7 +8,6 @@ test.setTimeout(180_000);
 
 const stamp = Date.now();
 const subject = `Web form request ${stamp}`;
-const SUCCESS = 'We received your request. We will reply by email.';
 let ticketId = '';
 
 test.describe('web form', () => {
@@ -20,7 +19,10 @@ test.describe('web form', () => {
       requests.push({ url: request.url(), headers: request.headers() });
     });
     await page.goto(`${ORIGIN}/support`);
-    await expect(page.getByRole('heading', { name: 'Contact support' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Contact support', level: 1 })).toBeVisible();
+    // 48-E7: the organization name shows above the title, and the next step shows below it.
+    await expect(page.getByText('Acme Support', { exact: true })).toBeVisible();
+    await expect(page.getByText('We reply by email to the address that you give.')).toBeVisible();
     // #31 I4: the hidden field has no inline style. A class puts it outside the visible area.
     const hidden = page.locator('[aria-hidden="true"]').filter({
       has: page.locator('input[name="website"]'),
@@ -39,10 +41,19 @@ test.describe('web form', () => {
         (r) =>
           r.url().endsWith('/v1/public/web-form/submissions') && r.request().method() === 'POST',
       ),
-      page.getByRole('button', { name: 'Send' }).click(),
+      page.getByRole('button', { name: 'Send request' }).click(),
     ]);
     expect(response.status()).toBe(202);
-    await expect(page.getByText(SUCCESS)).toBeVisible();
+    // 48-E7: the confirmation state replaces the form.
+    await expect(page.getByRole('heading', { name: 'Request sent' })).toBeFocused();
+    await expect(
+      page.getByText(
+        `We received your request. We reply by email to visitor-${stamp}@example.com.`,
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Request' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Send another request' }).click();
+    await expect(page.getByLabel('Name')).toBeFocused();
     await expect(page.getByRole('textbox', { name: 'Request' })).toHaveValue('');
 
     for (const request of requests) {
@@ -91,7 +102,8 @@ test.describe('web form', () => {
     const problems = watch(page, { allowResourceErrors: true });
     await page.goto(`${DISABLED_ORIGIN}/support`);
     await expect(page.getByText('The request form is not available.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Send' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send request' })).toHaveCount(0);
+    await expect(page.getByRole('textbox')).toHaveCount(0);
     expect(problems).toEqual([]);
   });
 });

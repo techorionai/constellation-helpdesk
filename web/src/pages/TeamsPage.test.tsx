@@ -28,10 +28,19 @@ interface Options {
   list?: Handler;
   handler?: Handler;
   teams?: unknown[];
+  members?: unknown[];
   path?: string;
 }
 
-function setup({ scopes, user = UUID_USER, list, handler, teams, path = '/teams' }: Options = {}) {
+function setup({
+  scopes,
+  user = UUID_USER,
+  list,
+  handler,
+  teams,
+  members,
+  path = '/teams',
+}: Options = {}) {
   const queryClient = testQueryClient();
   const team = teamOf();
   const { api, requests } = fakeApi((r) => {
@@ -43,7 +52,7 @@ function setup({ scopes, user = UUID_USER, list, handler, teams, path = '/teams'
       return list?.(r) ?? jsonResponse({ items: teams ?? [team] });
     }
     if (/\/members$/.test(p)) {
-      return jsonResponse({ items: [memberOf(USER_ID), memberOf(OTHER_ID, 'agent')] });
+      return jsonResponse({ items: members ?? [memberOf(USER_ID), memberOf(OTHER_ID, 'agent')] });
     }
     if (/\/members\//.test(p)) {
       return r.method === 'DELETE'
@@ -83,7 +92,7 @@ describe('TeamsPage', () => {
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((th) => th.textContent);
-    expect(headers).toEqual(['Name', 'Description', 'Members', 'Updated', 'Actions']);
+    expect(headers).toEqual(['Name', 'Description', 'Members', 'Changed', 'Actions']);
   });
 
   // U11
@@ -206,7 +215,7 @@ describe('TeamsPage', () => {
 
   // U14
   it('U14 "Add me" adds the sub as a user', async () => {
-    const { requests } = setup();
+    const { requests } = setup({ members: [memberOf(OTHER_ID, 'agent')] });
     await userEvent.click(await openDrawerButton());
     await userEvent.click(await screen.findByRole('button', { name: 'Add me' }));
     expect(await screen.findByText('Member added')).toBeInTheDocument();
@@ -268,7 +277,7 @@ describe('TeamsPage', () => {
 
   // U21
   it('U21 loads the members, the team, and the lists again after a member change', async () => {
-    const { queryClient } = setup();
+    const { queryClient } = setup({ members: [memberOf(OTHER_ID, 'agent')] });
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
     await userEvent.click(await openDrawerButton());
     await userEvent.click(await screen.findByRole('button', { name: 'Add me' }));
@@ -303,6 +312,7 @@ describe('TeamsPage', () => {
   // U22
   it('U22 shows a red notification for "Add me" with 409 team_member_type_conflict', async () => {
     setup({
+      members: [memberOf(OTHER_ID, 'agent')],
       handler: (r) =>
         r.method === 'PUT' ? problemResponse(409, 'team_member_type_conflict') : undefined,
     });
@@ -318,7 +328,7 @@ describe('TeamsPage', () => {
     const { requests } = setup();
     await userEvent.click(await openDrawerButton());
     await userEvent.click(
-      await screen.findByRole('button', { name: `Remove agent ${OTHER_ID.slice(0, 8)}` }),
+      await screen.findByRole('button', { name: `Remove Agent ${OTHER_ID.slice(0, 8)}` }),
     );
     expect(await screen.findByText('Member removed')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: /Remove/ })).not.toBeInTheDocument();
@@ -339,7 +349,7 @@ describe('TeamsPage', () => {
     });
     await userEvent.click(await openDrawerButton());
     await userEvent.click(
-      await screen.findByRole('button', { name: `Remove agent ${OTHER_ID.slice(0, 8)}` }),
+      await screen.findByRole('button', { name: `Remove Agent ${OTHER_ID.slice(0, 8)}` }),
     );
     expect(await screen.findByText('Member not found')).toBeInTheDocument();
     expect(screen.getByText('This member is not in the team now.')).toBeInTheDocument();
@@ -352,7 +362,7 @@ describe('TeamsPage', () => {
     });
     await userEvent.click(await openDrawerButton());
     await userEvent.click(
-      await screen.findByRole('button', { name: `Remove agent ${OTHER_ID.slice(0, 8)}` }),
+      await screen.findByRole('button', { name: `Remove Agent ${OTHER_ID.slice(0, 8)}` }),
     );
     expect(await screen.findByText('Team not found')).toBeInTheDocument();
     await waitFor(() =>
@@ -374,7 +384,7 @@ describe('TeamsPage', () => {
       handler: (r) => (/\/members$/.test(r.url.pathname) ? jsonResponse({ items: [] }) : undefined),
     });
     await userEvent.click(await openDrawerButton());
-    expect(await screen.findByText('No members')).toBeInTheDocument();
+    expect(await screen.findByText('This team has no members.')).toBeInTheDocument();
   });
 
   // U17
@@ -394,3 +404,69 @@ async function openDrawerButton() {
 
 // Keep the helper that opens the drawer in one place for later tests.
 void openDrawer;
+
+// 48-U8, 48-U21, 48-U22, 48-U31
+describe('TeamsPage members and cards (plan 025)', () => {
+  it('U8 shows each member as a person label with no badge, and the remove names match', async () => {
+    setup();
+    await userEvent.click(await openDrawerButton());
+    const table = await screen.findByRole('table', { name: 'Members of Support' });
+    expect(within(table).getByText('Ada Agent')).toBeInTheDocument();
+    expect(within(table).getByText(`Agent ${OTHER_ID.slice(0, 8)}`)).toBeInTheDocument();
+    expect(table.querySelector('.mantine-Badge-root')).toBeNull();
+    expect(within(table).getByRole('button', { name: 'Remove Ada Agent' })).toBeInTheDocument();
+  });
+
+  it('U21 shows "Add me" only for a user that is not a member', async () => {
+    setup();
+    await userEvent.click(await openDrawerButton());
+    await screen.findByRole('table', { name: 'Members of Support' });
+    expect(screen.queryByRole('button', { name: 'Add me' })).toBeNull();
+  });
+
+  it('U21 shows a loader on the removed member, disables no Remove button, and sends one request', async () => {
+    let release: (r: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => (release = resolve));
+    const { requests } = setup({
+      handler: (r) => (r.method === 'DELETE' ? (pending as unknown as Response) : undefined),
+    });
+    await userEvent.click(await openDrawerButton());
+    const remove = await screen.findByRole('button', {
+      name: `Remove Agent ${OTHER_ID.slice(0, 8)}`,
+    });
+    await userEvent.click(remove);
+    await userEvent.click(remove);
+    await waitFor(() => expect(remove).toHaveAttribute('data-loading', 'true'));
+    expect(requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Remove Ada Agent' })).toBeEnabled();
+    release(new Response(null, { status: 204 }));
+    expect(
+      await screen.findByText(`Agent ${OTHER_ID.slice(0, 8)} is not a member of the team now.`),
+    ).toBeInTheDocument();
+  });
+
+  it('U22 shows the cards with the member count and the dimmed texts', async () => {
+    setup({
+      teams: [
+        teamOf({ memberCount: 1 }),
+        teamOf({ id: OTHER_ID, name: 'Billing', memberCount: 0, description: undefined }),
+      ],
+    });
+    await screen.findByRole('table', { name: 'Teams' });
+    const cards = document.querySelector<HTMLElement>('ul[aria-label="Teams"]')!;
+    expect(cards.className).toContain('mantine-hidden-from-sm');
+    const items = within(cards).getAllByRole('listitem', { hidden: true });
+    expect(within(items[0]!).getByText('1 member')).toBeInTheDocument();
+    expect(within(items[1]!).getByText('No members')).toBeInTheDocument();
+    expect(within(items[1]!).getByText('No description')).toBeInTheDocument();
+  });
+
+  it('U31 shows no write control to a viewer, and the members stay', async () => {
+    setup({ scopes: VIEWER_SCOPES });
+    await userEvent.click(await openDrawerButton());
+    const table = await screen.findByRole('table', { name: 'Members of Support' });
+    expect(within(table).getByText('Ada Agent')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New team' })).toBeNull();
+  });
+});

@@ -3,8 +3,10 @@
 package webui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -22,11 +24,38 @@ type Handler struct {
 	csp      string
 	index    []byte
 	hasIndex bool
+	// supportIndex is the index for the public page: the index with the meta
+	// element of the organization name. It is the same as index when the index
+	// has no "</head>".
+	supportIndex []byte
 }
 
+// metaName is the name of the meta element that gives the organization name to
+// the public page.
+const metaName = "helpdesk-org-name"
+
+// withOrgName puts the meta element before the first "</head>" of index. It
+// returns a copy. If index has no "</head>", the copy has the same bytes.
+func withOrgName(index []byte, orgName string) []byte {
+	out := bytes.Clone(index)
+	i := bytes.Index(out, []byte("</head>"))
+	if i < 0 {
+		return out
+	}
+	meta := `<meta name="` + metaName + `" content="` + html.EscapeString(orgName) + `">`
+	res := make([]byte, 0, len(out)+len(meta))
+	res = append(res, out[:i]...)
+	res = append(res, meta...)
+	return append(res, out[i:]...)
+}
+
+// isSupportPath is true for the paths of the public web form page.
+func isSupportPath(p string) bool { return p == "/support" || p == "/support/" }
+
 // New makes a handler. files is the built UI or nil. The issuer must be an
-// absolute http or https URL.
-func New(files fs.FS, issuer, clientID string) (*Handler, error) {
+// absolute http or https URL. orgName is the organization name that the public
+// page at /support shows. An empty name gives no meta element.
+func New(files fs.FS, issuer, clientID, orgName string) (*Handler, error) {
 	u, err := url.Parse(issuer)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("the issuer %q is not an absolute http or https URL", issuer)
@@ -48,6 +77,10 @@ func New(files fs.FS, issuer, clientID string) (*Handler, error) {
 	if files != nil {
 		if b, err := fs.ReadFile(files, "index.html"); err == nil {
 			h.index, h.hasIndex = b, true
+			h.supportIndex = b
+			if orgName != "" {
+				h.supportIndex = withOrgName(b, orgName)
+			}
 		}
 	}
 	return h, nil
@@ -112,6 +145,10 @@ func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	hd.Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
+		if isSupportPath(r.URL.Path) {
+			_, _ = w.Write(h.supportIndex)
+			return
+		}
 		_, _ = w.Write(h.index)
 	}
 }

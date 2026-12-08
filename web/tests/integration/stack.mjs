@@ -338,6 +338,8 @@ export async function startStack(helpdeskImage) {
             ? {
                 HELPDESK_WEBFORM__ENABLED: 'true',
                 HELPDESK_WEBFORM__CHALLENGE_KEY: randomBytes(32).toString('hex'),
+                // The organization name that the public page shows above the title (plan 025).
+                HELPDESK_WEBFORM__ORG_NAME: 'Acme Support',
                 // A small maxnumber makes the solve fast. All browser tests use one client IP
                 // address, so the limits are high.
                 HELPDESK_WEBFORM__CHALLENGE_MAX_NUMBER: '1000',

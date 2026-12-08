@@ -29,36 +29,55 @@ async function makeTicket(subject: string, priority: string) {
   return result.body as { id: string; number: number };
 }
 
-/** Read the value of a policy input of a priority row. */
-function input(page: Page, priority: string, field: 'First response' | 'Resolution') {
-  return page
-    .getByRole('form', { name: `Change the ${priority} policy` })
-    .getByRole('textbox', { name: `${field} (minutes)` });
+type Unit = 'minutes' | 'hours' | 'days';
+const TITLES: Record<string, string> = {
+  low: 'Low priority',
+  normal: 'Normal priority',
+  high: 'High priority',
+  urgent: 'Urgent priority',
+};
+
+/** The section of a priority. */
+function section(page: Page, priority: string) {
+  return page.getByRole('region', { name: TITLES[priority]! });
 }
 
-/** Set one input of a policy row and save. It returns the old value. */
+/** The number input of a target. */
+function amount(page: Page, priority: string, field: 'First response' | 'Resolution') {
+  return section(page, priority).getByRole('textbox', { name: `${field}, amount` });
+}
+
+/** The unit select of a target. */
+function unit(page: Page, priority: string, field: 'First response' | 'Resolution') {
+  return section(page, priority).getByRole('combobox', { name: `${field}, unit` });
+}
+
+/** Set one target of a section and save. It returns the old number and unit. */
 async function setPolicy(
   page: Page,
   priority: string,
   field: 'First response' | 'Resolution',
   value: string,
-): Promise<string> {
-  const box = input(page, priority, field);
+  newUnit: Unit,
+): Promise<{ value: string; unit: Unit }> {
+  const box = amount(page, priority, field);
   await expect(box).toBeVisible();
-  const old = await box.inputValue();
+  const old = {
+    value: await box.inputValue(),
+    unit: (await unit(page, priority, field).inputValue()) as Unit,
+  };
   await box.fill(value);
-  const form = page.getByRole('form', { name: `Change the ${priority} policy` });
-  // Wait for the response. "Save" is also off while the request runs, so the button state alone
-  // does not show that the service saved the policy.
+  await unit(page, priority, field).click();
+  await page.getByRole('option', { name: newUnit, exact: true }).click();
+  // Wait for the response. The section shows "Save" and "Cancel" only with a change.
   await Promise.all([
     page.waitForResponse(
       (r) => r.url().includes(`/v1/sla-policies/${priority}`) && r.request().method() === 'PUT',
     ),
-    form.getByRole('button', { name: 'Save' }).click(),
+    section(page, priority).getByRole('button', { name: 'Save' }).click(),
   ]);
-  // After a save the row shows the response, and "Save" is off.
-  await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
-  await expect(input(page, priority, field)).toHaveValue(value);
+  await expect(section(page, priority).getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(amount(page, priority, field)).toHaveValue(value);
   return old;
 }
 
@@ -66,11 +85,11 @@ test.describe('SLA', () => {
   test('makes the breached ticket with a 1 minute policy of the admin user', async ({ page }) => {
     await login(page, USERS.admin!, '/settings/sla');
     await expect(page.getByRole('heading', { name: 'SLA policies' })).toBeVisible();
-    const old = await setPolicy(page, 'low', 'First response', '1');
+    const old = await setPolicy(page, 'low', 'First response', '1', 'minutes');
     const ticket = await makeTicket(breachedSubject, 'low');
     breachedId = ticket.id;
     // Restore the policy at once. A policy change does not change an existing ticket.
-    await setPolicy(page, 'low', 'First response', old);
+    await setPolicy(page, 'low', 'First response', old.value, old.unit);
   });
 
   // E1
@@ -135,28 +154,45 @@ test.describe('SLA', () => {
     await expect(panel.getByRole('progressbar')).toHaveCount(2);
   });
 
-  // E3
-  test('E3 changes the high resolution target as the admin user and keeps it after a reload', async ({
+  // 48-E3, 48-E4
+  test('E3 sets the high resolution target to 7 days, and the API value is 10080', async ({
     page,
   }) => {
     await login(page, USERS.admin!, '/settings/sla');
-    const old = await setPolicy(page, 'high', 'Resolution', '1500');
+    const old = await setPolicy(page, 'high', 'Resolution', '7', 'days');
     try {
       await page.reload();
-      await expect(input(page, 'high', 'Resolution')).toHaveValue('1500');
+      await expect(amount(page, 'high', 'Resolution')).toHaveValue('7');
+      await expect(unit(page, 'high', 'Resolution')).toHaveValue('days');
+      const api = await apiCall('GET', '/v1/sla-policies');
+      const high = (api.body.items as { priority: string; resolutionMinutes?: number }[]).find(
+        (p) => p.priority === 'high',
+      );
+      expect(high?.resolutionMinutes).toBe(10080);
+      await expect(page.getByText('10080')).toHaveCount(0);
     } finally {
-      await setPolicy(page, 'high', 'Resolution', old);
+      await setPolicy(page, 'high', 'Resolution', old.value, old.unit);
+    }
+  });
+
+  test('E4 shows 25 hours for a target of 1500 minutes', async ({ page }) => {
+    await login(page, USERS.admin!, '/settings/sla');
+    const old = await setPolicy(page, 'normal', 'Resolution', '1500', 'minutes');
+    try {
+      await page.reload();
+      await expect(amount(page, 'normal', 'Resolution')).toHaveValue('25');
+      await expect(unit(page, 'normal', 'Resolution')).toHaveValue('hours');
+    } finally {
+      await setPolicy(page, 'normal', 'Resolution', old.value, old.unit);
     }
   });
 
   // 32-I5 (replaces E4): the agent sees a read-only table, and the API refuses the change.
-  test('32-I5 shows a read-only table to the agent user, and the API gives 403', async ({
-    page,
-  }) => {
+  test('32-I5 shows the read views to the agent user, and the API gives 403', async ({ page }) => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/settings/sla');
-    const table = page.getByRole('table');
-    await expect(table.getByRole('row', { name: /normal/ })).toBeVisible();
+    await expect(section(page, 'normal')).toBeVisible();
+    await expect(page.getByText('Your role can only read the SLA policies.')).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
     const before = await apiCall('GET', '/v1/sla-policies');

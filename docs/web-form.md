@@ -6,7 +6,9 @@ The web form is off by default. See `configuration.md` for the variables.
 
 ## The hosted page
 
-The web UI serves the public page `<HELPDESK_PUBLIC_BASE_URL>/support`. It needs no login and calls the 2 operations on the same origin. See the section "The public request form" in `web-ui.md`. The page shows "The request form is not available." if the web form is off.
+The web UI serves the public page `<HELPDESK_PUBLIC_BASE_URL>/support`. It needs no login and calls the 2 operations on the same origin. See the section "The public request form" in `web-ui.md`. The page shows the organization name, the next step, and the form. After a send, it shows a confirmation with the email address that the visitor gave. The page shows "The request form is not available." if the web form is off.
+
+The organization name comes from `HELPDESK_WEBFORM__ORG_NAME`. When it is empty, the page uses `HELPDESK_EMAIL__FROM_NAME` (default `Support`). The operator must set `HELPDESK_WEBFORM__ORG_NAME`, so the visitor sees the real name of the organization. In the Compose install, the `constellation-deploy` variable `HELPDESK_WEBFORM_ORG_NAME` gives the value.
 
 ## The operations
 
@@ -101,8 +103,9 @@ The hosted page is on the same origin and needs no CORS.
 1. Make a key of 32 bytes or more, for example `openssl rand -hex 32`. Keep it as a secret.
 2. Set `HELPDESK_WEBFORM__CHALLENGE_KEY` (or `HELPDESK_WEBFORM__CHALLENGE_KEY_FILE`) to the key. Use the same key on all instances.
 3. Set `HELPDESK_HTTP__TRUSTED_PROXIES` to the addresses of your reverse proxies, so that the limit uses the address of the visitor.
-4. If a form on another website calls the service, set `HELPDESK_WEBFORM__ALLOWED_ORIGINS`.
-5. Set `HELPDESK_WEBFORM__ENABLED` to `true`.
-6. To stop abuse, lower the limits or set `HELPDESK_WEBFORM__ENABLED` to `false`. The operations then give 404.
+4. Set `HELPDESK_WEBFORM__ORG_NAME` to the name of your organization.
+5. If a form on another website calls the service, set `HELPDESK_WEBFORM__ALLOWED_ORIGINS`.
+6. Set `HELPDESK_WEBFORM__ENABLED` to `true`.
+7. To stop abuse, lower the limits or set `HELPDESK_WEBFORM__ENABLED` to `false`. The operations then give 404.
 
 A botnet with many addresses and enough compute can still make tickets up to the global limit. Watch the metrics `constellation.helpdesk.webform.challenges` and `constellation.helpdesk.webform.submissions`.

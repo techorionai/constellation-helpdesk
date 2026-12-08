@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, Button, Container, Stack, Text, TextInput, Textarea, Title } from '@mantine/core';
+import {
+  Box,
+  Button,
+  Container,
+  Skeleton,
+  Stack,
+  Text,
+  TextInput,
+  Textarea,
+  Title,
+} from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
 import { useMutation } from '@tanstack/react-query';
 import { useHelpdeskApi } from '../api/ApiContext';
@@ -9,7 +19,6 @@ import {
   CHECK_FAILED_TEXT,
   NOT_AVAILABLE_LATER_TEXT,
   SERVICE_DOWN_TEXT,
-  SUCCESS_TEXT,
   canDigest,
   errorToForm,
   fetchChallenge,
@@ -27,6 +36,19 @@ import classes from './SupportFormPage.module.css';
 import { usePageTitle } from '../lib/pageTitle';
 
 /** Finds the `number` of a challenge. The default runs in a Web Worker. */
+/** The name of the meta element that the server puts in `index.html` of this page (D8). */
+const ORG_META = 'helpdesk-org-name';
+
+/** The organization name from the meta element. No element gives no name (D23). */
+function readOrgName(): string {
+  const content = document.querySelector(`meta[name="${ORG_META}"]`)?.getAttribute('content');
+  return content?.trim() ?? '';
+}
+
+export const NEXT_STEP_TEXT =
+  'Send us your request. We reply by email to the address that you give.';
+export const CLOSED_TEXT = 'The request form is not available.';
+
 export type Solver = (input: SolverInput, signal?: AbortSignal) => Promise<number>;
 
 interface Prepared {
@@ -90,7 +112,14 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
   });
   const [errors, setErrorState] = useState<FormErrors | null>(null);
   const [sending, setSending] = useState(false);
-  const [done, setDone] = useState(false);
+  // The email that the visitor gave, after a send with a 202 (D9). `null` shows the form.
+  const [sentEmail, setSentEmail] = useState<string | null>(null);
+  // False until the challenge request answers. The page shows a skeleton before that (D22).
+  const [loaded, setLoaded] = useState(false);
+  const [orgName] = useState(readOrgName);
+  const sentHeading = useRef<HTMLHeadingElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const focusName = useRef(false);
   const [closed, setClosed] = useState<string | null>(null);
   const slot = useRef<Promise<Preparation> | null>(null);
 
@@ -110,8 +139,9 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
     // Ask only once, also in StrictMode.
     if (slot.current !== null) return;
     void renew().then((result) => {
+      setLoaded(true);
       if (result.ok) return;
-      if (result.closed) setClosed(result.text);
+      if (result.closed) setClosed(CLOSED_TEXT);
       else setErrors({ fields: {}, text: result.text });
     });
     return () => {
@@ -140,12 +170,11 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
   async function send(fields: WebFormValues) {
     setSending(true);
     setErrors(null);
-    setDone(false);
     let retried = false;
     for (;;) {
       const preparation = await current();
       if (!preparation.ok) {
-        if (preparation.closed) setClosed(preparation.text);
+        if (preparation.closed) setClosed(CLOSED_TEXT);
         else setErrors({ fields: {}, text: preparation.text });
         break;
       }
@@ -162,7 +191,7 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
         proof: makeProof(preparation.prepared.challenge, number),
       });
       if (result.ok) {
-        setDone(true);
+        setSentEmail(fields.email);
         form.reset();
         void renew();
         break;
@@ -177,7 +206,7 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
         setErrors({ fields: {}, text: CHECK_FAILED_TEXT });
         break;
       }
-      if (problem.status === 404) setClosed(errorToForm(problem).text ?? '');
+      if (problem.status === 404) setClosed(CLOSED_TEXT);
       else setErrors(errorToForm(problem));
       if (!keepsChallenge(problem.status, problem.code)) void renew();
       break;
@@ -185,71 +214,122 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
     setSending(false);
   }
 
+  // The focus moves to the new content, so a screen reader reads it (D9, D22).
+  useEffect(() => {
+    if (sentEmail !== null) sentHeading.current?.focus();
+    else if (focusName.current) {
+      focusName.current = false;
+      nameInput.current?.focus();
+    }
+  }, [sentEmail]);
+
+  let content;
+  if (closed !== null) {
+    content = <Text role="alert">{closed}</Text>;
+  } else if (!loaded) {
+    content = (
+      <Stack gap="md" role="status" aria-label="Loading the request form">
+        <Skeleton h="xl" />
+        <Skeleton h="xl" />
+        <Skeleton h="xl" />
+        <Skeleton h="8rem" />
+      </Stack>
+    );
+  } else if (sentEmail !== null) {
+    content = (
+      <Stack>
+        <Title order={2} ref={sentHeading} tabIndex={-1}>
+          Request sent
+        </Title>
+        <Text>{`We received your request. We reply by email to ${sentEmail}.`}</Text>
+        <div>
+          <Button
+            variant="default"
+            onClick={() => {
+              focusName.current = true;
+              setSentEmail(null);
+            }}
+          >
+            Send another request
+          </Button>
+        </div>
+      </Stack>
+    );
+  } else {
+    content = (
+      <>
+        <Text>{NEXT_STEP_TEXT}</Text>
+        <form
+          onSubmit={form.onSubmit((values) => void send(values))}
+          noValidate
+          aria-label="Request form"
+        >
+          <Stack>
+            <TextInput
+              label="Name"
+              withAsterisk
+              ref={nameInput}
+              autoComplete="name"
+              key={form.key('name')}
+              {...form.getInputProps('name')}
+            />
+            <TextInput
+              label="Email"
+              withAsterisk
+              type="email"
+              autoComplete="email"
+              key={form.key('email')}
+              {...form.getInputProps('email')}
+            />
+            <TextInput
+              label="Subject"
+              withAsterisk
+              key={form.key('subject')}
+              {...form.getInputProps('subject')}
+            />
+            <Textarea
+              label="Request"
+              withAsterisk
+              rows={6}
+              key={form.key('text')}
+              {...form.getInputProps('text')}
+            />
+            {/* D3 of #26: the hidden field. A person does not see it. A bot fills it. */}
+            <Box aria-hidden="true" className={classes.honeypot}>
+              <TextInput
+                label="Leave this field empty"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                key={form.key('website')}
+                {...form.getInputProps('website')}
+              />
+            </Box>
+            {errors?.text ? (
+              <Text role="alert" c="red">
+                {errors.text}
+              </Text>
+            ) : null}
+            {sending ? <Text role="status">Checking your request.</Text> : null}
+            <Button type="submit" loading={sending}>
+              Send request
+            </Button>
+          </Stack>
+        </form>
+      </>
+    );
+  }
+
   return (
     <Container component="main" size="xs" py="xl">
       <Stack>
+        {orgName !== '' ? (
+          <header>
+            <Text fw={600}>{orgName}</Text>
+          </header>
+        ) : null}
         <Title order={1}>Contact support</Title>
-        {closed !== null ? (
-          <Text role="alert">{closed}</Text>
-        ) : (
-          <form
-            onSubmit={form.onSubmit((values) => void send(values))}
-            noValidate
-            aria-label="Request form"
-          >
-            <Stack>
-              {done ? (
-                <Text role="status" c="green">
-                  {SUCCESS_TEXT}
-                </Text>
-              ) : null}
-              <TextInput
-                label="Name"
-                autoComplete="name"
-                key={form.key('name')}
-                {...form.getInputProps('name')}
-              />
-              <TextInput
-                label="Email"
-                type="email"
-                autoComplete="email"
-                key={form.key('email')}
-                {...form.getInputProps('email')}
-              />
-              <TextInput
-                label="Subject"
-                key={form.key('subject')}
-                {...form.getInputProps('subject')}
-              />
-              <Textarea
-                label="Request"
-                rows={6}
-                key={form.key('text')}
-                {...form.getInputProps('text')}
-              />
-              {/* D3 of #26: the hidden field. A person does not see it. A bot fills it. */}
-              <Box aria-hidden="true" className={classes.honeypot}>
-                <TextInput
-                  label="Leave this field empty"
-                  name="website"
-                  tabIndex={-1}
-                  autoComplete="off"
-                  key={form.key('website')}
-                  {...form.getInputProps('website')}
-                />
-              </Box>
-              {errors?.text ? (
-                <Text role="alert" c="red">
-                  {errors.text}
-                </Text>
-              ) : null}
-              {sending ? <Text role="status">Checking your request.</Text> : null}
-              <Button type="submit" loading={sending}>
-                Send
-              </Button>
-            </Stack>
-          </form>
-        )}
+        {content}
       </Stack>
     </Container>
   );

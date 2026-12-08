@@ -104,3 +104,38 @@ func TestWebFormU11_Config(t *testing.T) {
 		}
 	}
 }
+
+// U17: the organization name of the web form page. An empty name uses the sender
+// name of the email. The name has 1 to 100 characters and no control character.
+func TestWebFormU17_OrgName(t *testing.T) {
+	t.Run("empty uses the sender name", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HELPDESK_EMAIL__FROM_NAME", "Acme Mail")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.WebFormOrgName(); got != "Acme Mail" {
+			t.Fatalf("name = %q", got)
+		}
+	})
+	t.Run("100 characters", func(t *testing.T) {
+		setRequired(t)
+		name := strings.Repeat("a", 100)
+		t.Setenv("HELPDESK_WEBFORM__ORG_NAME", name)
+		cfg, err := config.Load()
+		if err != nil || cfg.WebFormOrgName() != name {
+			t.Fatalf("name = %q, error = %v", cfg.WebFormOrgName(), err)
+		}
+	})
+	for name, v := range map[string]string{"101 characters": strings.Repeat("a", 101), "control character": "Acme\x07"} {
+		t.Run(name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("HELPDESK_WEBFORM__ORG_NAME", v)
+			_, err := config.Load()
+			if err == nil || !strings.Contains(err.Error(), "HELPDESK_WEBFORM__ORG_NAME") {
+				t.Fatalf("error = %v, want the variable HELPDESK_WEBFORM__ORG_NAME", err)
+			}
+		})
+	}
+}

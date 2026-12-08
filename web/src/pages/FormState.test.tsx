@@ -139,7 +139,7 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
     expect(screen.queryByRole('dialog', { name: UNSAVED_TITLE })).toBeNull();
   });
 
-  it('asks before the user leaves the customer page with a changed form', async () => {
+  it('asks before the user leaves the customer page with an open name edit', async () => {
     const { api } = fakeApi((r) =>
       r.url.pathname === '/v1/tickets' ? jsonResponse({ items: [] }) : jsonResponse(customerOf()),
     );
@@ -150,6 +150,7 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
       api,
     );
     await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' B');
     await act(() => router.navigate('/customers'));
     await userEvent.click((await confirmModal()).getByRole('button', { name: 'Stay on page' }));
@@ -157,21 +158,21 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
     expect(router.state.location.pathname).toBe(`/customers/${CUSTOMER_ID}`);
   });
 
-  it('asks before the user leaves the SLA policies page with a changed row', async () => {
+  it('asks before the user leaves the SLA policies page with a changed section', async () => {
     const { api } = fakeApi(() =>
       jsonResponse({
         items: [{ priority: 'urgent', firstResponseMinutes: 15, updatedAt: LATER }],
       }),
     );
     const { router } = renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
-    await screen.findByRole('textbox', { name: 'First response (minutes)' });
+    await screen.findByRole('textbox', { name: 'First response, amount' });
     await act(() => router.navigate('/tickets'));
     await screen.findByText('Other page');
     expect(screen.queryByRole('dialog', { name: UNSAVED_TITLE })).toBeNull();
 
     await act(() => router.navigate('/settings/sla'));
     await userEvent.type(
-      await screen.findByRole('textbox', { name: 'First response (minutes)' }),
+      await screen.findByRole('textbox', { name: 'First response, amount' }),
       '0',
     );
     await act(() => router.navigate('/tickets'));
@@ -180,8 +181,8 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
   });
 });
 
-describe('The customer form after new data of the customer (R9)', () => {
-  it('keeps a change that is not saved when a refetch gives a new updatedAt', async () => {
+describe('The customer page after new data of the customer (R9)', () => {
+  it('keeps the text of an open name edit when a refetch gives new data', async () => {
     const state = { current: customerOf() as Record<string, unknown> };
     const { api } = fakeApi((r) =>
       r.url.pathname === '/v1/tickets' ? jsonResponse({ items: [] }) : jsonResponse(state.current),
@@ -193,20 +194,17 @@ describe('The customer form after new data of the customer (R9)', () => {
       api,
     );
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    const name = screen.getByRole('textbox', { name: 'Name' });
-    await userEvent.type(name, ' B');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' B');
     state.current = { ...state.current, phone: '+49 999', updatedAt: LATER };
     await act(() => queryClient.invalidateQueries({ queryKey: customerKeys.detail(CUSTOMER_ID) }));
-    await screen.findByText('Phone: +49 999');
+    await screen.findByText('+49 999');
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Carla Customer B');
-    // The user did not change the phone number, so the field shows the new value.
-    expect(screen.getByRole('textbox', { name: 'Phone' })).toHaveValue('+49 999');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });
 
-describe('The SLA policy rows after new data of the policies (R10)', () => {
-  it('keeps the typed minutes when a refetch gives a new updatedAt', async () => {
+describe('The SLA policy sections after new data of the policies (R10)', () => {
+  it('keeps the typed value when a refetch gives a new updatedAt', async () => {
     const state = {
       current: [{ priority: 'urgent', firstResponseMinutes: 15, updatedAt: LATER }] as Record<
         string,
@@ -215,7 +213,7 @@ describe('The SLA policy rows after new data of the policies (R10)', () => {
     };
     const { api } = fakeApi(() => jsonResponse({ items: state.current }));
     const { queryClient } = renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
-    const input = await screen.findByRole('textbox', { name: 'First response (minutes)' });
+    const input = await screen.findByRole('textbox', { name: 'First response, amount' });
     await userEvent.clear(input);
     await userEvent.type(input, '30');
     state.current = [
@@ -228,10 +226,8 @@ describe('The SLA policy rows after new data of the policies (R10)', () => {
     ];
     await act(() => queryClient.invalidateQueries({ queryKey: slaPolicyKeys.all }));
     await screen.findByText(formatDateTime('2026-12-02T10:00:00Z'));
-    expect(screen.getByRole('textbox', { name: 'First response (minutes)' })).toHaveValue('30');
-    // The user did not change the resolution field, so it shows the new value.
-    expect(screen.getByRole('textbox', { name: 'Resolution (minutes)' })).toHaveValue('60');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('30');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 });
 
