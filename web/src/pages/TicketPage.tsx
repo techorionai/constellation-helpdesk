@@ -15,7 +15,7 @@ import {
   type Problem,
 } from '@techorionai/constellation-ui-kit';
 import { useCustomer } from '../api/customers';
-import { isNotFound, problemNotice, problemToForm } from '../api/problemToForm';
+import { isNotFound, problemNotice } from '../api/problemToForm';
 import { useSlaPolicyList } from '../api/slaPolicies';
 import { useTicket, useUpdateTicket, type Ticket } from '../api/tickets';
 import { AssignmentFields, AssignToMeButton } from '../components/AssignmentSection';
@@ -23,7 +23,7 @@ import { Conversation } from '../components/Conversation';
 import { DescriptionField } from '../components/DescriptionField';
 import { LoadError } from '../components/messages';
 import { SlaPanel } from '../components/SlaPanel';
-import { SAVE_FAILED_TEXT, TextFieldEdit } from '../components/TextFieldEdit';
+import { SAVE_FAILED_TEXT, TextFieldEdit, problemText } from '../components/TextFieldEdit';
 import { DateTime } from '../components/Time';
 import {
   CLOSED_COMPOSER_TEXT,
@@ -87,12 +87,6 @@ function TicketBreadcrumbs({ number }: { number?: number }) {
       {number !== undefined ? <Text span>{`#${number}`}</Text> : null}
     </Breadcrumbs>
   );
-}
-
-/** The text of a Problem for the error of a field. */
-function problemText(problem: Problem, field: string): string {
-  const errors = problemToForm(problem, { fields: [field] });
-  return errors.fields[field] ?? errors.text ?? errors.problem?.title ?? SAVE_FAILED_TEXT;
 }
 
 function TicketView({ ticketId }: { ticketId: string }) {

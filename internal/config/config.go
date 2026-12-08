@@ -161,6 +161,18 @@ type WebForm struct {
 	// AllowedOrigins is a comma list of the origins for CORS. The default is
 	// empty.
 	AllowedOrigins string `env:"ALLOWED_ORIGINS"`
+	// OrgName is the organization name that the public page shows above the
+	// title. When it is empty, the page uses the sender name of the email
+	// (Email.FromName).
+	OrgName string `env:"ORG_NAME"`
+}
+
+// WebFormOrgName returns the organization name for the public web form page.
+func (c Config) WebFormOrgName() string {
+	if c.WebForm.OrgName != "" {
+		return c.WebForm.OrgName
+	}
+	return c.Email.FromName
 }
 
 // OriginList parses AllowedOrigins with the rules of the origin list of the MCP
@@ -566,6 +578,11 @@ func (c Config) validateWebForm() []error {
 	w := c.WebForm
 	if _, err := w.OriginList(); err != nil {
 		errs = append(errs, fmt.Errorf("%sWEBFORM__ALLOWED_ORIGINS: %w", Prefix, err))
+	}
+	if w.OrgName != "" {
+		if err := checkFromName(w.OrgName); err != nil {
+			errs = append(errs, fmt.Errorf("%sWEBFORM__ORG_NAME: %w", Prefix, err))
+		}
 	}
 	if w.Enabled && len(w.ChallengeKey.Reveal()) < MinWebFormKeyLength {
 		errs = append(errs, fmt.Errorf("%sWEBFORM__CHALLENGE_KEY: must have %d bytes or more when the web form is on", Prefix, MinWebFormKeyLength))

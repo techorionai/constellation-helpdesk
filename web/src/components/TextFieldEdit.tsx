@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Button, Group, Textarea, TextInput } from '@mantine/core';
+import { Box, Button, Group, Textarea, TextInput } from '@mantine/core';
+import type { Problem } from '@techorionai/constellation-ui-kit';
+import { problemToForm } from '../api/problemToForm';
 
 /** The text of the error when a save rejects with no message. */
 export const SAVE_FAILED_TEXT = 'The change was not saved. Try again.';
+
+/** The error text of a Problem for one field of an in-place edit. */
+export function problemText(problem: Problem, field: string): string {
+  const errors = problemToForm(problem, { fields: [field] });
+  return errors.fields[field] ?? errors.text ?? errors.problem?.title ?? SAVE_FAILED_TEXT;
+}
 
 /**
  * The edit view of a text field (D8 of plan 024). It follows the `InlineText` rules of the kit
@@ -85,8 +93,11 @@ export function TextFieldEdit({
     onChange: (event: { currentTarget: { value: string } }) => setDraft(event.currentTarget.value),
   };
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
+    <Box
+      component="form"
+      // An input is 640px wide or less (guideline 7).
+      maw="40rem"
+      onSubmit={(event: FormEvent) => void submit(event)}
       noValidate
       aria-label={`Edit ${label.toLowerCase()}`}
     >
@@ -95,7 +106,7 @@ export function TextFieldEdit({
       ) : (
         <TextInput ref={input} {...common} />
       )}
-      <Group mt="xs" gap="xs">
+      <Group mt="xs" mb="md" gap="xs">
         <Button type="submit" size="compact-md" loading={saving}>
           Save
         </Button>
@@ -110,6 +121,6 @@ export function TextFieldEdit({
           Cancel
         </Button>
       </Group>
-    </form>
+    </Box>
   );
 }

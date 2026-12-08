@@ -1,4 +1,15 @@
-import { Anchor, Button, EmptyState, Group, TextInput } from '@mantine/core';
+import {
+  Anchor,
+  Box,
+  Button,
+  Card,
+  EmptyState,
+  Group,
+  Skeleton,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
 import { Link, useNavigate } from 'react-router';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
@@ -12,24 +23,23 @@ import {
   ScopeGate,
   dataTableDefaults,
 } from '@techorionai/constellation-ui-kit';
-import type { MantineTheme } from '@mantine/core';
 import { useCustomers, useLookupCustomer, type Customer } from '../api/customers';
 import { InvalidPageAlert, ListPager, isInvalidPageToken } from '../components/ListPager';
 import { LoadError } from '../components/messages';
-import { TableSkeleton } from '../components/TableSkeleton';
 import { RelativeTime } from '../components/Time';
 import { lookupSchema, type LookupValues } from '../forms/schemas';
 import { NEWEST_FIRST, useListParams } from '../lib/paging';
 import { SCOPE } from '../lib/scopes';
 import { usePageTitle } from '../lib/pageTitle';
+import classes from './TicketListPage.module.css';
 
-/** Phone and created show from the `sm` breakpoint (D4). */
-const fromSm = (theme: MantineTheme) => `(min-width: ${theme.breakpoints.sm})`;
+const NO_PHONE_TEXT = 'No phone number';
 
 const COLUMNS: DataTableColumn<Customer>[] = [
   {
     accessor: 'name',
     title: 'Name',
+    cellsClassName: classes.subjectCell,
     render: (customer) => (
       <Anchor component={Link} to={`/customers/${customer.id}`}>
         {customer.name}
@@ -40,16 +50,57 @@ const COLUMNS: DataTableColumn<Customer>[] = [
   {
     accessor: 'phone',
     title: 'Phone',
-    visibleMediaQuery: fromSm,
-    render: (customer) => customer.phone ?? '',
+    render: (customer) =>
+      customer.phone ?? (
+        <Text size="sm" c="dimmed">
+          {NO_PHONE_TEXT}
+        </Text>
+      ),
   },
   {
     accessor: 'createdAt',
     title: 'Created',
-    visibleMediaQuery: fromSm,
+    noWrap: true,
     render: (customer) => <RelativeTime value={customer.createdAt} />,
   },
 ];
+
+/** A customer below `sm`: the name, the email, and the phone (D17). */
+function CustomerCard({ customer }: { customer: Customer }) {
+  return (
+    <Card withBorder padding="sm" component="li" className={classes.card}>
+      <Stack gap="xs">
+        <Anchor component={Link} to={`/customers/${customer.id}`} className={classes.cardLink}>
+          {customer.name}
+        </Anchor>
+        <Text size="sm" className={classes.cardText}>
+          {customer.email}
+        </Text>
+        <Text size="sm" c={customer.phone ? undefined : 'dimmed'}>
+          {customer.phone ?? NO_PHONE_TEXT}
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
+
+/** The first load of the list: bars for the table, or cards below `sm` (guideline 8.3). */
+function CustomersSkeleton() {
+  return (
+    <div role="status" aria-label="Loading customers">
+      <Stack gap="xs" visibleFrom="sm">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Skeleton key={index} h="xl" />
+        ))}
+      </Stack>
+      <Stack gap="sm" hiddenFrom="sm">
+        {Array.from({ length: 4 }, (_, index) => (
+          <Skeleton key={index} h="6rem" />
+        ))}
+      </Stack>
+    </div>
+  );
+}
 
 /** The customer list and the lookup by exact email. The page size and the page are in the URL. */
 export function CustomerListPage() {
@@ -79,7 +130,7 @@ export function CustomerListPage() {
 
   let body;
   if (query.isPending) {
-    body = <TableSkeleton label="Loading customers" />;
+    body = <CustomersSkeleton />;
   } else if (query.isError && isInvalidPageToken(query.error)) {
     body = <InvalidPageAlert problem={query.error} list={list} />;
   } else if (query.isError) {
@@ -94,13 +145,28 @@ export function CustomerListPage() {
   } else {
     body = (
       <>
-        <DataTable
-          {...dataTableDefaults}
+        <Box visibleFrom="sm">
+          <DataTable
+            {...dataTableDefaults}
+            aria-label="Customers"
+            columns={COLUMNS}
+            records={query.data.items}
+            fetching={query.isPlaceholderData}
+          />
+        </Box>
+        <Stack
+          component="ul"
+          gap="sm"
+          m={0}
+          p={0}
+          hiddenFrom="sm"
           aria-label="Customers"
-          columns={COLUMNS}
-          records={query.data.items}
-          fetching={query.isPlaceholderData}
-        />
+          className={classes.cards}
+        >
+          {query.data.items.map((customer) => (
+            <CustomerCard key={customer.id} customer={customer} />
+          ))}
+        </Stack>
         <ListPager
           list={list}
           nextPageToken={query.data.nextPageToken}

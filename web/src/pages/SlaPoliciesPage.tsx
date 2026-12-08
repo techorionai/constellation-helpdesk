@@ -1,212 +1,214 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Group, Paper, Stack, Table, Text, TextInput, Title } from '@mantine/core';
-import { schemaResolver, useForm } from '@mantine/form';
-import { PageHeader, ScopeGate, type Problem } from '@techorionai/constellation-ui-kit';
-import { applyProblem, type FormErrors } from '../api/problemToForm';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Group, Paper, SimpleGrid, Skeleton, Stack, Text, Title } from '@mantine/core';
+import {
+  DurationInput,
+  PageHeader,
+  notifySuccess,
+  useAuth,
+  type Problem,
+} from '@techorionai/constellation-ui-kit';
+import { problemToForm, type FormErrors } from '../api/problemToForm';
 import {
   useSlaPolicies,
   useUpdateSlaPolicy,
   type SlaPolicy,
   type SlaPolicyUpdate,
 } from '../api/slaPolicies';
+import { DurationReadView } from '../components/DurationReadView';
 import { FormMessage, LoadError } from '../components/messages';
-import { TableSkeleton } from '../components/TableSkeleton';
 import { DateTime } from '../components/Time';
-import { minutes, slaPolicySchema, type SlaPolicyValues } from '../forms/schemas';
-import { useRecordValues } from '../forms/useRecordValues';
+import { MAX_MINUTES, MIN_MINUTES } from '../forms/schemas';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
-import { formatDuration } from '../lib/format';
-import { notifySuccess } from '@techorionai/constellation-ui-kit';
-import { SCOPE } from '../lib/scopes';
 import { usePageTitle } from '../lib/pageTitle';
+import { SCOPE } from '../lib/scopes';
+import { priorityBadgeLabel } from '../lib/status';
+import classes from './SlaPoliciesPage.module.css';
 
 const FIELDS = ['firstResponseMinutes', 'resolutionMinutes'];
 
-/** The text of a value in hours and days, for example "1 d 3 h". */
-function readable(value: string): string {
-  const text = value.trim();
-  if (text === '' || minutes(text) !== undefined) return 'No target';
-  return formatDuration(Number(text) * 60_000);
-}
-
-const asText = (value: number | undefined) => (value === undefined ? '' : String(value));
-
 const DESCRIPTION =
   'The target times of each ticket priority. A change applies to new tickets and to later priority changes. An empty field means no target.';
+export const READ_ONLY_TEXT = 'Your role can only read the SLA policies.';
 
-/** Gives the dirty check of one row to the page. It returns the function that removes it. */
-type RegisterRow = (priority: string, isDirty: () => boolean) => () => void;
+/** Gives the dirty check of one section to the page. It returns the function that removes it. */
+type RegisterSection = (priority: string, isDirty: () => boolean) => () => void;
 
 /** The page of the SLA policies at /settings/sla. */
 export function SlaPoliciesPage() {
   usePageTitle('SLA policies');
   const query = useSlaPolicies();
-  // A router has one blocker, so the page has one guard for the forms of all rows.
-  const rows = useRef(new Map<string, () => boolean>());
-  const register = useCallback<RegisterRow>((priority, isDirty) => {
-    rows.current.set(priority, isDirty);
-    return () => rows.current.delete(priority);
+  const canWrite = useAuth().hasScope(SCOPE.slaPolicyWrite);
+  // A router has one blocker, so the page has one guard for the sections.
+  const sections = useRef(new Map<string, () => boolean>());
+  const register = useCallback<RegisterSection>((priority, isDirty) => {
+    sections.current.set(priority, isDirty);
+    return () => sections.current.delete(priority);
   }, []);
-  useUnsavedChangesGuard(() => [...rows.current.values()].some((isDirty) => isDirty()));
+  useUnsavedChangesGuard(() => [...sections.current.values()].some((isDirty) => isDirty()));
+
   let body;
   if (query.isPending) {
-    body = <TableSkeleton label="Loading the SLA policies" rows={4} />;
+    body = <PoliciesSkeleton />;
   } else if (query.isError) {
     body = <LoadError problem={query.error} onRetry={() => void query.refetch()} />;
   } else {
     body = (
-      <ScopeGate
-        scope={SCOPE.slaPolicyWrite}
-        fallback={<PolicyTable policies={query.data.items} />}
-      >
-        <Stack>
-          {query.data.items.map((policy) => (
-            // The row stays for one priority. New data of the policy does not remove a change.
-            <PolicyRow key={policy.priority} policy={policy} register={register} />
-          ))}
-        </Stack>
-      </ScopeGate>
+      <SimpleGrid cols={{ base: 1, md: 2 }}>
+        {query.data.items.map((policy) =>
+          canWrite ? (
+            // The section stays for one priority. New data of the policy does not remove a change.
+            <PolicySection key={policy.priority} policy={policy} register={register} />
+          ) : (
+            <PolicyReadSection key={policy.priority} policy={policy} />
+          ),
+        )}
+      </SimpleGrid>
     );
   }
   return (
     <>
       <PageHeader title="SLA policies" description={DESCRIPTION} />
+      {canWrite ? null : <Text mb="sm">{READ_ONLY_TEXT}</Text>}
       {body}
     </>
   );
 }
 
-/** The text of a target in minutes, for example "1 d 3 h". No value is "No target". */
-function target(value: number | undefined): string {
-  return value === undefined ? 'No target' : formatDuration(value * 60_000);
-}
-
-/** The policies for a user without `helpdesk:sla_policy:write` (D7). */
-function PolicyTable({ policies }: { policies: SlaPolicy[] }) {
+function PoliciesSkeleton() {
   return (
-    <Table.ScrollContainer minWidth={500}>
-      <Table withTableBorder>
-        <Table.Caption>The SLA policies. Your role can only read them.</Table.Caption>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Priority</Table.Th>
-            <Table.Th>First response</Table.Th>
-            <Table.Th>Resolution</Table.Th>
-            <Table.Th>Changed</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {policies.map((policy) => (
-            <Table.Tr key={policy.priority}>
-              <Table.Td>{policy.priority}</Table.Td>
-              <Table.Td>{target(policy.firstResponseMinutes)}</Table.Td>
-              <Table.Td>{target(policy.resolutionMinutes)}</Table.Td>
-              <Table.Td>
-                <DateTime value={policy.updatedAt} />
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+    <SimpleGrid cols={{ base: 1, md: 2 }} role="status" aria-label="Loading the SLA policies">
+      {Array.from({ length: 4 }, (_, index) => (
+        <Skeleton key={index} h="9rem" />
+      ))}
+    </SimpleGrid>
   );
 }
 
-function PolicyRow({ policy, register }: { policy: SlaPolicy; register: RegisterRow }) {
-  const update = useUpdateSlaPolicy();
-  const [general, setGeneral] = useState<FormErrors | null>(null);
-  const record = useMemo<SlaPolicyValues>(
-    () => ({
-      firstResponseMinutes: asText(policy.firstResponseMinutes),
-      resolutionMinutes: asText(policy.resolutionMinutes),
-    }),
-    [policy],
+/** The heading and the changed time of a section. */
+function SectionShell({ policy, children }: { policy: SlaPolicy; children: React.ReactNode }) {
+  const title = priorityBadgeLabel(policy.priority);
+  const id = `sla-${policy.priority}`;
+  return (
+    <Paper withBorder p="sm" component="section" aria-labelledby={id} className={classes.section}>
+      <Stack gap="xs">
+        <Title order={2} size="h4" id={id}>
+          {title}
+        </Title>
+        {children}
+        <Text size="xs" c="dimmed">
+          Changed <DateTime value={policy.updatedAt} />.
+        </Text>
+      </Stack>
+    </Paper>
   );
-  // The texts in hours and days and the changed state follow the values. They are not form values.
-  // The changed state compares the values with the initial values of the form. They are the values
-  // of the policy, also after new data of the policy comes (`useRecordValues`).
-  const derive = (values: SlaPolicyValues, initial: SlaPolicyValues) => ({
-    first: readable(values.firstResponseMinutes),
-    resolution: readable(values.resolutionMinutes),
-    changed:
-      values.firstResponseMinutes.trim() !== initial.firstResponseMinutes ||
-      values.resolutionMinutes.trim() !== initial.resolutionMinutes,
-  });
-  const [derived, setDerived] = useState(() => derive(record, record));
-  const form = useForm<SlaPolicyValues>({
-    mode: 'uncontrolled',
-    initialValues: record,
-    validate: schemaResolver(slaPolicySchema, { sync: true }),
-    validateInputOnBlur: true,
-    onValuesChange: (values) => setDerived(derive(values, form.getInitialValues())),
-  });
-  useRecordValues(form, record, () =>
-    setDerived(derive(form.getValues(), form.getInitialValues())),
-  );
-  const isDirty = form.isDirty;
-  useEffect(() => register(policy.priority, isDirty), [register, policy.priority, isDirty]);
-  const changed = derived.changed;
+}
 
-  function submit(values: SlaPolicyValues) {
-    if (!changed) return;
+/** The section of a user without `helpdesk:sla_policy:write` (D20). */
+function PolicyReadSection({ policy }: { policy: SlaPolicy }) {
+  return (
+    <SectionShell policy={policy}>
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <DurationReadView label="First response" minutes={policy.firstResponseMinutes} />
+        <DurationReadView label="Resolution" minutes={policy.resolutionMinutes} />
+      </SimpleGrid>
+    </SectionShell>
+  );
+}
+
+function PolicySection({ policy, register }: { policy: SlaPolicy; register: RegisterSection }) {
+  const update = useUpdateSlaPolicy();
+  const savedFirst = policy.firstResponseMinutes ?? null;
+  const savedResolution = policy.resolutionMinutes ?? null;
+  const [first, setFirst] = useState<number | null>(savedFirst);
+  const [resolution, setResolution] = useState<number | null>(savedResolution);
+  // The kit does not send a value out of range, so the state keeps the last valid value (D21).
+  const [invalid, setInvalid] = useState({ first: false, resolution: false });
+  // A new key mounts the inputs again, so they show the saved values after "Cancel" (D21).
+  const [generation, setGeneration] = useState(0);
+  const [errors, setErrors] = useState<FormErrors | null>(null);
+
+  const changed =
+    first !== savedFirst || resolution !== savedResolution || invalid.first || invalid.resolution;
+  useEffect(() => register(policy.priority, () => changed), [register, policy.priority, changed]);
+
+  function cancel() {
+    setFirst(savedFirst);
+    setResolution(savedResolution);
+    setInvalid({ first: false, resolution: false });
+    setErrors(null);
+    setGeneration((n) => n + 1);
+  }
+
+  function save() {
+    if (invalid.first || invalid.resolution) return;
     const body: SlaPolicyUpdate = {};
-    const first = values.firstResponseMinutes.trim();
-    const resolution = values.resolutionMinutes.trim();
-    if (first !== '') body.firstResponseMinutes = Number(first);
-    if (resolution !== '') body.resolutionMinutes = Number(resolution);
-    setGeneral(null);
+    if (first !== null) body.firstResponseMinutes = first;
+    if (resolution !== null) body.resolutionMinutes = resolution;
+    setErrors(null);
     void update.mutateAsync({ priority: policy.priority, body }).then(
-      () => {
-        // The values are saved. The new data of the policy becomes the initial values.
-        form.resetDirty();
-        notifySuccess('SLA policy saved', `The ${policy.priority} policy is saved.`);
-      },
-      (problem: Problem) => setGeneral(applyProblem(form, problem, { fields: FIELDS })),
+      () =>
+        notifySuccess(
+          'SLA policy saved',
+          `The targets of the ${priorityBadgeLabel(policy.priority)} are saved.`,
+        ),
+      (problem: Problem) => setErrors(problemToForm(problem, { fields: FIELDS })),
     );
   }
 
+  const fieldError = (name: string) => errors?.fields[name];
+  const firstError = fieldError('firstResponseMinutes');
+  const resolutionError = fieldError('resolutionMinutes');
   return (
-    <Paper withBorder p="sm" component="section" aria-label={`Policy ${policy.priority}`}>
-      <form
-        onSubmit={form.onSubmit(submit)}
-        noValidate
-        aria-label={`Change the ${policy.priority} policy`}
-      >
-        <Stack gap="xs">
-          <Title order={2} size="h4">
-            {policy.priority}
-          </Title>
-          <Group align="flex-start">
-            <TextInput
-              label="First response (minutes)"
-              description={derived.first}
-              inputMode="numeric"
-              key={form.key('firstResponseMinutes')}
-              {...form.getInputProps('firstResponseMinutes')}
-            />
-            <TextInput
-              label="Resolution (minutes)"
-              description={derived.resolution}
-              inputMode="numeric"
-              key={form.key('resolutionMinutes')}
-              {...form.getInputProps('resolutionMinutes')}
-            />
-          </Group>
-          <FormMessage errors={general} />
-          <Group>
-            <Button
-              type="submit"
-              disabled={!changed || update.isPending}
-              loading={update.isPending}
-            >
-              Save
-            </Button>
-          </Group>
-          <Text size="xs">
-            Changed: <DateTime value={policy.updatedAt} />
-          </Text>
+    <SectionShell policy={policy}>
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Stack gap={4}>
+          <DurationInput
+            key={`first-${generation}`}
+            label="First response"
+            value={first}
+            min={MIN_MINUTES}
+            max={MAX_MINUTES}
+            pending={update.isPending}
+            onChange={setFirst}
+            onValidityChange={(valid) => setInvalid((state) => ({ ...state, first: !valid }))}
+            {...(firstError ? { error: firstError } : {})}
+          />
+          {first === null && !invalid.first ? <NoTarget /> : null}
         </Stack>
-      </form>
-    </Paper>
+        <Stack gap={4}>
+          <DurationInput
+            key={`resolution-${generation}`}
+            label="Resolution"
+            value={resolution}
+            min={MIN_MINUTES}
+            max={MAX_MINUTES}
+            pending={update.isPending}
+            onChange={setResolution}
+            onValidityChange={(valid) => setInvalid((state) => ({ ...state, resolution: !valid }))}
+            {...(resolutionError ? { error: resolutionError } : {})}
+          />
+          {resolution === null && !invalid.resolution ? <NoTarget /> : null}
+        </Stack>
+      </SimpleGrid>
+      <FormMessage errors={errors} />
+      {changed ? (
+        <Group justify="flex-end">
+          <Button variant="default" onClick={cancel}>
+            Cancel
+          </Button>
+          <Button onClick={save} loading={update.isPending}>
+            Save
+          </Button>
+        </Group>
+      ) : null}
+    </SectionShell>
+  );
+}
+
+function NoTarget() {
+  return (
+    <Text size="sm" c="dimmed">
+      No target
+    </Text>
   );
 }

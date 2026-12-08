@@ -39,9 +39,9 @@ func newHandler(t *testing.T, withFiles bool, iss string) http.Handler {
 	var h *webui.Handler
 	var err error
 	if withFiles {
-		h, err = webui.New(files(), iss, "helpdesk-ui")
+		h, err = webui.New(files(), iss, "helpdesk-ui", "")
 	} else {
-		h, err = webui.New(nil, iss, "helpdesk-ui")
+		h, err = webui.New(nil, iss, "helpdesk-ui", "")
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +209,41 @@ func TestU25_WellKnown(t *testing.T) {
 }
 
 func TestNewRejectsBadIssuer(t *testing.T) {
-	if _, err := webui.New(files(), "ftp://id.example.com", "c"); err == nil {
+	if _, err := webui.New(files(), "ftp://id.example.com", "c", ""); err == nil {
 		t.Fatal("no error")
+	}
+}
+
+// U16: the meta element of the organization name is only in the index for the
+// public page paths.
+func TestU16_OrgNameMeta(t *testing.T) {
+	const name = `Acme <b> "x"`
+	idx := "<html><head><title>a</title></head><body>app</body></html>"
+	fsys := fstest.MapFS{"index.html": {Data: []byte(idx)}}
+	h, err := webui.New(fsys, issuer, "helpdesk-ui", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<meta name="helpdesk-org-name" content="Acme &lt;b&gt; &#34;x&#34;"></head>`
+	for _, p := range []string{"/support", "/support/"} {
+		r := do(h, "GET", p)
+		if strings.Count(r.Body, "helpdesk-org-name") != 1 || !strings.Contains(r.Body, want) {
+			t.Fatalf("%s: body = %q", p, r.Body)
+		}
+	}
+	for _, p := range []string{"/", "/tickets/1", "/index.html"} {
+		if r := do(h, "GET", p); r.Body != idx {
+			t.Fatalf("%s: body = %q, want the original index", p, r.Body)
+		}
+	}
+	noHead := fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}
+	h2, err := webui.New(noHead, issuer, "helpdesk-ui", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/support", "/support/", "/"} {
+		if r := do(h2, "GET", p); r.Body != "<html>app</html>" {
+			t.Fatalf("%s: body = %q", p, r.Body)
+		}
 	}
 }

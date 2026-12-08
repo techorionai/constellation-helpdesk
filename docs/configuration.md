@@ -57,6 +57,7 @@ The service reads only the names of this page, with `__` between the levels. The
 | `HELPDESK_WEBFORM__SUBMIT_IP_LIMIT_PER_HOUR` | `10` | `1` to `10000` | The largest number of submissions of one client IP address in one hour. An IPv6 address counts by its `/64` prefix. |
 | `HELPDESK_WEBFORM__MAX_NEW_TICKETS_PER_SENDER_PER_HOUR` | `5` | `1` to `1000` | The largest number of new `web` tickets for one email address in one hour. |
 | `HELPDESK_WEBFORM__MAX_NEW_TICKETS_PER_HOUR` | `200` | `1` to `100000` | The largest number of new `web` tickets in one hour. |
+| `HELPDESK_WEBFORM__ORG_NAME` | empty. The page uses `HELPDESK_EMAIL__FROM_NAME`. | 1 to 100 characters, no control character | The organization name that the public page `/support` shows above the title. The operator must set it, because the default is the sender name of the email. |
 | `HELPDESK_WEBFORM__ALLOWED_ORIGINS` | empty | Comma list of origins with a scheme and a host, no path | The origins that CORS allows for the 2 public operations. The hosted page is on the same origin and needs no CORS. |
 | `HELPDESK_AUDIT__REFUSED_LIMIT_PER_MINUTE` | `60` | `1` to `10000` | Largest number of audit entries of the results `invalid` and `denied` that one principal writes in one minute. The limit is in each process. |
 | `HELPDESK_RETENTION__<JOB>__PERIOD`, `__INTERVAL`, `__BATCH_SIZE` | see `retention.md` | Same as `retention.Config` of platform-go | The 5 retention jobs `OUTBOX`, `EVENT_STREAM`, `AUDIT_OUTBOX`, `AUDIT_STREAM`, and `INBOUND_LOG`. The period of `INBOUND_LOG` must be `72h` or more. |

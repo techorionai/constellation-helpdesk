@@ -96,7 +96,7 @@ describe('Root at /support', () => {
     try {
       const load = vi.fn().mockRejectedValue(new Error('down'));
       renderApp(<Root load={load} />);
-      expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Send request' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Contact support' })).toBeInTheDocument();
       expect(load).not.toHaveBeenCalled();
       expect(screen.queryByText('The app cannot start')).not.toBeInTheDocument();

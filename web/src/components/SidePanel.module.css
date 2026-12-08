@@ -16,6 +16,11 @@
   background-color: var(--mantine-color-dark-7);
 }
 
+/* The page body of the customer page has the color dark.7, so the panel uses the card surface. */
+:global([data-mantine-color-scheme='dark']) aside[aria-label='Customer details'] {
+  background-color: var(--mantine-color-dark-6);
+}
+
 /* The labels of the editable fields look like the read labels of the panel (small and dim). */
 .fields :global(.mantine-InputWrapper-label) {
   color: var(--mantine-color-dimmed);

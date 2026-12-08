@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Button, Drawer, Group, Stack, Table, Text } from '@mantine/core';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Drawer, Group, Skeleton, Stack, Table, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { LoadingState, ScopeGate, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
+import { ScopeGate, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
 import { problemNotice } from '../api/problemToForm';
 import {
   teamKeys,
@@ -18,8 +18,8 @@ import { notifyError, notifySuccess, notifyUndo } from '@techorionai/constellati
 import { SCOPE } from '../lib/scopes';
 import { AddMemberModal } from './AddMemberModal';
 import { LoadError } from './messages';
-import { Person, principalType } from './Person';
-import { DateTime } from './Time';
+import { Person, personText } from './Person';
+import { RelativeTime } from './Time';
 import { useRestoreFocus } from '../lib/useRestoreFocus';
 
 /** The drawer of one team: its members, "Add member", "Add me", and `Remove` (D5, D6). */
@@ -33,6 +33,9 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
   const add = useAddMember();
   const remove = useRemoveMember();
   const [adding, setAdding] = useState(false);
+  // The principal that the open "Remove" request removes. A second select sends nothing (D19).
+  const [removing, setRemoving] = useState<string | null>(null);
+  const isMember = (members.data?.items ?? []).some((member) => member.principalId === user?.sub);
 
   /** A red notification for a failed action. A team that is gone closes the drawer. */
   function fail(problem: Problem) {
@@ -45,6 +48,16 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
       void client.invalidateQueries({ queryKey: teamKeys.members(listed.id) });
     }
   }
+
+  // A team that is gone gives `team_not_found` for the members too. The drawer closes (D19).
+  const membersError = members.isError ? members.error : null;
+  const closedForError = useRef(false);
+  useEffect(() => {
+    if (membersError?.code === 'team_not_found' && !closedForError.current) {
+      closedForError.current = true;
+      fail(membersError);
+    }
+  });
 
   function addMember(principalId: string, type: PrincipalType, done: () => void) {
     // `mutateAsync` settles after the drawer closes, so an "Undo" after the close still reports.
@@ -62,24 +75,36 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
   }
 
   function removeMember(member: TeamMember) {
-    remove.mutateAsync({ teamId: listed.id, principalId: member.principalId }).then(
-      () =>
-        notifyUndo('Member removed', 'The principal is not a member of the team now.', () =>
-          addMember(member.principalId, member.principalType, () =>
-            notifySuccess('Member added', 'The member is added to the team.'),
+    if (removing !== null) return;
+    const label = personText(member.principalId, member.principalType, user);
+    setRemoving(member.principalId);
+    remove
+      .mutateAsync({ teamId: listed.id, principalId: member.principalId })
+      .then(
+        () =>
+          notifyUndo('Member removed', `${label} is not a member of the team now.`, () =>
+            addMember(member.principalId, member.principalType, () =>
+              notifySuccess('Member added', 'The member is added to the team.'),
+            ),
           ),
-        ),
-      (problem: Problem) => fail(problem),
-    );
+        (problem: Problem) => fail(problem),
+      )
+      .finally(() => setRemoving(null));
   }
 
   let body;
   if (members.isPending) {
-    body = <LoadingState text="Loading the members" />;
+    body = (
+      <Stack gap="xs" role="status" aria-label="Loading the members">
+        {Array.from({ length: 3 }, (_, index) => (
+          <Skeleton key={index} h="xl" />
+        ))}
+      </Stack>
+    );
   } else if (members.isError) {
     body = <LoadError problem={members.error} onRetry={() => void members.refetch()} />;
   } else if (members.data.items.length === 0) {
-    body = <Text>No members</Text>;
+    body = <Text c="dimmed">This team has no members.</Text>;
   } else {
     body = (
       <Table.ScrollContainer minWidth={0}>
@@ -89,7 +114,7 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
               <Table.Th>Member</Table.Th>
               <Table.Th>Added</Table.Th>
               <ScopeGate scope={SCOPE.teamWrite}>
-                <Table.Th>Action</Table.Th>
+                <Table.Th>Actions</Table.Th>
               </ScopeGate>
             </Table.Tr>
           </Table.Thead>
@@ -100,16 +125,16 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
                   <Person id={member.principalId} type={member.principalType} />
                 </Table.Td>
                 <Table.Td>
-                  <DateTime value={member.addedAt} />
+                  <RelativeTime value={member.addedAt} />
                 </Table.Td>
                 <ScopeGate scope={SCOPE.teamWrite}>
                   <Table.Td>
                     <Button
                       variant="default"
                       size="compact-sm"
-                      aria-label={`Remove ${principalType(member.principalType)} ${member.principalId.slice(0, 8)}`}
+                      aria-label={`Remove ${personText(member.principalId, member.principalType, user)}`}
                       onClick={() => removeMember(member)}
-                      disabled={remove.isPending}
+                      loading={removing === member.principalId}
                     >
                       Remove
                     </Button>
@@ -138,7 +163,7 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
         <ScopeGate scope={SCOPE.teamWrite}>
           <Group>
             <Button onClick={() => setAdding(true)}>Add member</Button>
-            {user && isUuid(user.sub) ? (
+            {user && isUuid(user.sub) && members.data && !isMember ? (
               <Button variant="default" onClick={addMe} loading={add.isPending}>
                 Add me
               </Button>

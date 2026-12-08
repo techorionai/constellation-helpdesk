@@ -186,7 +186,7 @@ test.describe('assignment and teams', () => {
     // Remove the agent.
     await page.getByRole('button', { name: renamed, exact: true }).click();
     await page
-      .getByRole('button', { name: /^Remove user/ })
+      .getByRole('button', { name: /^Remove User/ })
       .first()
       .click();
     await expect(page.getByText('Member removed')).toBeVisible();
@@ -261,7 +261,7 @@ test.describe('assignment and teams', () => {
     await page.getByRole('button', { name: 'Close' }).click();
     await noScroll('tickets');
     await page.goto(`${ORIGIN}/teams`);
-    await expect(page.getByRole('table', { name: 'Teams' })).toBeVisible();
+    await expect(page.locator('ul[aria-label="Teams"]')).toBeVisible();
     await noScroll('teams');
     await page.goto(`${ORIGIN}/tickets/${assignedTicket.id}`);
     await expect(ticketPanel(page).getByRole('combobox', { name: 'Team' })).toBeVisible();

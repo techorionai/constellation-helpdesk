@@ -146,7 +146,7 @@ test.describe('ticket pages and customer pages', () => {
     await fillLogin(page, USERS.viewer!);
     await expect(page).toHaveURL(`${ORIGIN}/customers/${EXTRA.customer.id}`);
     await expect(page.getByRole('heading', { name: EXTRA.customer.name })).toBeVisible();
-    await expect(page.getByText(`Email: ${EXTRA.customer.email}`)).toBeVisible();
+    await expect(page.getByText(EXTRA.customer.email, { exact: true })).toBeVisible();
     // I10
     expect(problems).toEqual([]);
   });
@@ -233,7 +233,7 @@ test.describe('ticket pages and customer pages', () => {
       [`/customers/${EXTRA.customer.id}`, page.getByRole('heading', { name: EXTRA.customer.name })],
       ['/customers/new', page.getByRole('heading', { name: 'New customer' })],
       ['/settings/sla', page.getByRole('heading', { name: 'SLA policies' })],
-      ['/support', page.getByRole('button', { name: 'Send' })],
+      ['/support', page.getByRole('button', { name: 'Send request' })],
     ] as const;
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });

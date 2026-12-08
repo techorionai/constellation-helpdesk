@@ -20,7 +20,8 @@
   list-style: none;
 }
 
-.cardLink {
+.cardLink,
+.cardText {
   overflow-wrap: anywhere;
 }
 

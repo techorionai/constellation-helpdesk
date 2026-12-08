@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   CUSTOMER_ID,
@@ -134,7 +134,7 @@ describe('CustomerListPage', () => {
     );
     expect(screen.getByRole('link', { name: 'Second Customer' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(await screen.findByText('Third Customer')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Third Customer' })).toBeInTheDocument();
     expect(requests.at(-1)?.url.searchParams.get('pageToken')).toBe('tok-2');
   });
 
@@ -197,18 +197,40 @@ describe('CustomerListPage', () => {
     ).toBeInTheDocument();
   });
 
-  // U16
-  it('U16 has no axe violation as an admin', async () => {
+  // U18
+  it('U18 has no axe violation as an admin', async () => {
     setup();
     await screen.findByRole('link', { name: 'Carla Customer' });
     expect(await axeCheck()).toHaveNoViolations();
   });
 
-  // U16
-  it('U16 has no axe violation as a viewer', async () => {
+  // U18
+  it('U18 has no axe violation as a viewer', async () => {
     setup(undefined, VIEWER_SCOPES);
     await screen.findByRole('link', { name: 'Carla Customer' });
     expect(await axeCheck()).toHaveNoViolations();
+  });
+});
+
+describe('CustomerListPage cards (plan 025)', () => {
+  // 48-U7, 48-U22
+  it('U7 U22 shows cards below sm with the name, the email, and "No phone number"', async () => {
+    const { api } = fakeApi(() =>
+      jsonResponse({
+        items: [customerOf(), customerOf({ id: OTHER_ID, name: 'Ben Example', phone: undefined })],
+      }),
+    );
+    renderRoute(<CustomerListPage />, '/customers', '/customers', api);
+    await screen.findByRole('table', { name: 'Customers' });
+    const cards = document.querySelector<HTMLElement>('ul[aria-label="Customers"]')!;
+    expect(cards.className).toContain('mantine-hidden-from-sm');
+    const items = within(cards).getAllByRole('listitem', { hidden: true });
+    expect(items).toHaveLength(2);
+    expect(within(items[0]!).getByText('+49 123')).toBeInTheDocument();
+    expect(within(items[1]!).getByText('No phone number')).toBeInTheDocument();
+    expect(
+      screen.getByRole('table', { name: 'Customers' }).closest('.mantine-visible-from-sm'),
+    ).not.toBeNull();
   });
 });
 
@@ -217,30 +239,34 @@ describe('CustomerPage', () => {
     patch?: (r: Recorded) => Response,
     path = `/customers/${CUSTOMER_ID}`,
     scopes?: readonly string[],
+    tickets?: () => Response,
   ) {
     const { api, requests } = fakeApi((r) => {
       if (r.method === 'PATCH') {
         return patch ? patch(r) : jsonResponse({ ...customerOf(), ...(r.body as object) });
       }
       if (r.url.pathname === '/v1/tickets') {
-        return jsonResponse({ items: [ticketOf(1), ticketOf(2)] });
+        return tickets ? tickets() : jsonResponse({ items: [ticketOf(1), ticketOf(2)] });
       }
       return jsonResponse(customerOf());
     });
     renderRoute(<CustomerPage />, '/customers/:customerId', path, api, undefined, scopes);
     return requests;
   }
+  const ticketLink = (n: number) => screen.findByRole('link', { name: `#${n} Subject ${n}` });
 
-  // U18
-  it('U18 shows the customer, 2 tickets, and the links', async () => {
+  // U1, U18
+  it('U1 U18 shows the customer, 2 tickets, and the links', async () => {
     const requests = setup();
-    expect(await screen.findByRole('heading', { name: 'Carla Customer' })).toBeInTheDocument();
-    expect(screen.getByText('Email: carla@example.com')).toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: 'Subject 1' })).toHaveAttribute(
-      'href',
-      `/tickets/${ticketOf(1).id}`,
-    );
-    expect(screen.getByRole('link', { name: 'Subject 2' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Carla Customer', level: 1 })).toBeVisible();
+    // 48-U1: the record detail layout, no "Label: value" line, no "Save" button.
+    expect(screen.getByRole('complementary', { name: 'Customer details' })).toBeInTheDocument();
+    expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+    expect(screen.queryByText(/^Email:/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getAllByText('Carla Customer')).toHaveLength(1);
+    expect(await ticketLink(1)).toHaveAttribute('href', `/tickets/${ticketOf(1).id}`);
+    expect(await ticketLink(2)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'New ticket' })).toHaveAttribute(
       'href',
       `/tickets/new?customerId=${CUSTOMER_ID}`,
@@ -252,71 +278,172 @@ describe('CustomerPage', () => {
     const list = requests.find((r) => r.url.pathname === '/v1/tickets');
     expect(list?.url.searchParams.get('customerId')).toBe(CUSTOMER_ID);
     expect(list?.url.searchParams.get('pageSize')).toBe('25');
+    // D12: the breadcrumb has one item.
+    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(crumbs.getByRole('link', { name: 'Customers' })).toHaveAttribute('href', '/customers');
+    expect(crumbs.queryByText('Carla Customer')).toBeNull();
   });
 
-  // U6
-  it('U6 shows no "New ticket" Button and a read-only list of values to a viewer', async () => {
-    setup(undefined, undefined, VIEWER_SCOPES);
-    await screen.findByRole('heading', { name: 'Carla Customer' });
-    await screen.findByRole('link', { name: 'Subject 1' });
-    expect(screen.queryByRole('link', { name: 'New ticket' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Customer values')).toHaveTextContent('+49 123');
-  });
-
-  it('loads no tickets and shows no "View all tickets" link without ticket:read', async () => {
-    const requests = setup(undefined, undefined, [SCOPE.customerRead]);
-    await screen.findByRole('heading', { name: 'Carla Customer' });
-    expect(screen.queryByRole('link', { name: 'View all tickets' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Tickets of the customer')).not.toBeInTheDocument();
-    expect(requests.some((r) => r.url.pathname === '/v1/tickets')).toBe(false);
-  });
-
-  // U16
-  it('U16 the customer page has no axe violation as a viewer', async () => {
-    setup(undefined, undefined, VIEWER_SCOPES);
-    await screen.findByRole('link', { name: 'Subject 1' });
-    expect(await axeCheck()).toHaveNoViolations();
-  });
-
-  it('shows a note when the ticket list has a next page', async () => {
-    const { api } = fakeApi((r) =>
-      r.url.pathname === '/v1/tickets'
-        ? jsonResponse({ items: [ticketOf(1)], nextPageToken: 'tok' })
-        : jsonResponse(customerOf()),
+  // U20
+  it('U20 shows the tickets with the status text, the priority text, and the limit text', async () => {
+    setup(undefined, undefined, undefined, () =>
+      jsonResponse({ items: [ticketOf(1)], nextPageToken: 'tok' }),
     );
-    renderRoute(<CustomerPage />, '/customers/:customerId', `/customers/${CUSTOMER_ID}`, api);
-    expect(await screen.findByText(/shows the first 25 tickets/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tickets', level: 2 })).toBeVisible();
+    await ticketLink(1);
+    const table = within(screen.getByRole('table', { name: 'Tickets of the customer' }));
+    expect(table.getByText('Open')).toBeInTheDocument();
+    expect(table.getByText('High')).toBeInTheDocument();
+    expect(screen.getByText('The list shows the first 25 tickets.')).toBeInTheDocument();
   });
 
-  // U19
-  it('U19 shows the error of customer_email_taken on the email field', async () => {
+  // U2
+  it('U2 edits the email in place with one PATCH and no Undo', async () => {
+    const requests = setup();
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit email' }));
+    const email = screen.getByRole('textbox', { name: 'Email' });
+    await userEvent.clear(email);
+    await userEvent.type(email, 'new@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Email changed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    const patches = requests.filter((r) => r.method === 'PATCH');
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.body).toEqual({ email: 'new@example.com' });
+  });
+
+  // U3, U19
+  it('U3 U19 shows the error of customer_email_taken on the email field', async () => {
     setup(() => problemResponse(409, 'customer_email_taken'));
     await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit email' }));
     const email = screen.getByRole('textbox', { name: 'Email' });
     await userEvent.clear(email);
     await userEvent.type(email, 'taken@example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Another customer has this email address.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('carla@example.com')).toBeInTheDocument();
   });
 
-  // U9
-  it('U9 sends only the changed field and shows "Customer saved"', async () => {
-    const requests = setup((r) =>
-      jsonResponse({ ...customerOf(), ...(r.body as object), updatedAt: '2026-11-02T10:00:00Z' }),
-    );
+  // U4
+  it('U4 does not clear a phone that exists, and closes the edit of an empty phone', async () => {
+    const requests = setup();
     await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit phone' }));
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Phone' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The phone number cannot be removed.')).toBeInTheDocument();
+    expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+
+  it('U4 closes the edit of a customer with no phone and sends no request', async () => {
+    const { api, requests } = fakeApi((r) =>
+      r.url.pathname === '/v1/tickets'
+        ? jsonResponse({ items: [] })
+        : jsonResponse(customerOf({ phone: undefined })),
+    );
+    renderRoute(<CustomerPage />, '/customers/:customerId', `/customers/${CUSTOMER_ID}`, api);
+    expect(await screen.findByText('No phone number')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit phone' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Phone' })).toBeNull());
+    expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+
+  // U5, U28
+  it('U5 edits the name from the header, and the title has no name', async () => {
+    const requests = setup();
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
     const name = screen.getByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.type(name, 'Carla Changed');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByRole('heading', { name: 'Carla Changed' });
-    expect(await screen.findByText('Customer saved')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await screen.findByRole('heading', { name: 'Carla Changed', level: 1 });
+    expect(await screen.findByText('Name changed')).toBeInTheDocument();
+    expect(document.title).not.toContain('Carla');
     const patches = requests.filter((r) => r.method === 'PATCH');
     expect(patches).toHaveLength(1);
     expect(patches[0]?.body).toEqual({ name: 'Carla Changed' });
+  });
+
+  // U28
+  it('U28 keeps the edit open for a name save that fails, and sends no request for an empty name', async () => {
+    const requests = setup(() => problemResponse(500, 'internal'));
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    await userEvent.clear(name);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
+    expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+    await userEvent.type(name, 'Other');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(requests.some((r) => r.method === 'PATCH')).toBe(true));
+    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Other');
+    expect(screen.getByRole('heading', { name: 'Carla Customer', level: 1 })).toBeInTheDocument();
+  });
+
+  // U6
+  it('U6 shows no "New ticket" Button and no Edit button to a viewer', async () => {
+    setup(undefined, undefined, VIEWER_SCOPES);
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    await ticketLink(1);
+    expect(screen.queryByRole('link', { name: 'New ticket' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
+    expect(screen.getByText('+49 123')).toBeInTheDocument();
+  });
+
+  // U19
+  it('U19 shows the permission text and loads no tickets without ticket:read', async () => {
+    const requests = setup(undefined, undefined, [SCOPE.customerRead]);
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    expect(screen.getByText('You do not have permission to see the tickets.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View all tickets' })).not.toBeInTheDocument();
+    expect(requests.some((r) => r.url.pathname === '/v1/tickets')).toBe(false);
+  });
+
+  // U19
+  it('U19 shows the loading state and the error state', async () => {
+    const pending = fakeApi(() => new Promise<Response>(() => {}));
+    const first = renderRoute(
+      <CustomerPage />,
+      '/customers/:customerId',
+      `/customers/${CUSTOMER_ID}`,
+      pending.api,
+    );
+    expect(screen.getByRole('status', { name: 'Loading the customer' })).toBeInTheDocument();
+    first.unmount();
+    const { api } = fakeApi(() => problemResponse(503, 'unavailable'));
+    renderRoute(<CustomerPage />, '/customers/:customerId', `/customers/${CUSTOMER_ID}`, api);
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Customers' })).toBeInTheDocument();
+  });
+
+  // U29
+  it('U29 keeps the side panel when the tickets fail, and shows no "New ticket" without the write scope', async () => {
+    setup(undefined, undefined, [SCOPE.customerRead, SCOPE.ticketRead], () =>
+      problemResponse(503, 'unavailable'),
+    );
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'New ticket' })).toBeNull();
+  });
+
+  // U18
+  it('U18 the customer page has no axe violation as a viewer', async () => {
+    setup(undefined, undefined, VIEWER_SCOPES);
+    await ticketLink(1);
+    expect(await axeCheck()).toHaveNoViolations();
+  });
+
+  // U18
+  it('U18 the customer page has no axe violation as an admin', async () => {
+    setup();
+    await ticketLink(1);
+    expect(await axeCheck()).toHaveNoViolations();
   });
 
   // U11
@@ -336,19 +463,19 @@ describe('CustomerPage', () => {
   it('U21 shows the role text for a 403 on save', async () => {
     setup(() => problemResponse(403, 'insufficient_scope'));
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit email' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Email' }), 'x');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
   });
 
-  // U22
-  it('U15 U22 has no axe violation, also with field errors', async () => {
+  // U27
+  it('U27 asks before the user leaves the customer page with an open name edit', async () => {
     setup();
-    await screen.findByRole('link', { name: 'Subject 1' });
-    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
-    expect(await axeCheck()).toHaveNoViolations();
+    await screen.findByRole('heading', { name: 'Carla Customer' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Customers' }));
+    expect(await screen.findByText('Unsaved changes')).toBeInTheDocument();
   });
 });
 
@@ -428,8 +555,6 @@ describe('customer empty states', () => {
     expect(
       await screen.findByRole('heading', { name: 'No tickets', level: 3 }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { name: 'Tickets of the customer', level: 2 }),
-    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Tickets', level: 2 })).toBeVisible();
   });
 });

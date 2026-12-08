@@ -30,6 +30,18 @@ export function principalName(
 }
 
 /**
+ * The text of the `Person` label for a principal: the name of the current user, or the type and
+ * a short ID. A button name and a notification use it, so they match the label (D6, D19).
+ */
+export function personText(
+  id: string,
+  type: string | undefined,
+  user: { sub: string; name?: string | undefined } | null,
+): string {
+  return user && user.sub === id && user.name ? user.name : principalText(id, type);
+}
+
+/**
  * A principal of a team or an assignment, with the kit `PersonLabel` (D13). The label shows the
  * name only for the current user. For other principals it shows the type and a short ID, and a
  * tooltip with the full ID. `suffix` follows the text, for example "(not a member)".

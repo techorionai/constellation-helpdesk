@@ -37,20 +37,20 @@ export function description(required: boolean) {
   };
 }
 
-function name(value: string): string | undefined {
+export function name(value: string): string | undefined {
   if (value.trim() === '') return 'Enter a name.';
   if (codePoints(value) > 200) return 'The name has a maximum of 200 characters.';
   if (CONTROL.test(value)) return 'The name has a character that is not allowed.';
   return undefined;
 }
 
-function email(value: string): string | undefined {
+export function email(value: string): string | undefined {
   if (value === '') return 'Enter an email address.';
   if (!isPlainEmail(value)) return 'Enter a valid email address.';
   return undefined;
 }
 
-function phone(required: boolean) {
+export function phone(required: boolean) {
   return (value: string): string | undefined => {
     if (value === '') return required ? 'The phone number cannot be removed.' : undefined;
     if (codePoints(value) > 32) return 'The phone number has a maximum of 32 characters.';
@@ -75,19 +75,9 @@ function reply(value: string): string | undefined {
   return undefined;
 }
 
+/** The range of an SLA target in minutes: 1 minute to 365 days (D21). */
 export const MIN_MINUTES = 1;
 export const MAX_MINUTES = 525600;
-export const MINUTES_TEXT = `Enter a whole number from ${MIN_MINUTES} to ${MAX_MINUTES}, or leave the field empty.`;
-
-/** One SLA target. An empty value means "no target". */
-export function minutes(value: string): string | undefined {
-  const text = value.trim();
-  if (text === '') return undefined;
-  if (!/^\d+$/.test(text) || Number(text) < MIN_MINUTES || Number(text) > MAX_MINUTES) {
-    return MINUTES_TEXT;
-  }
-  return undefined;
-}
 
 const PRIORITY = z.enum(['low', 'normal', 'high', 'urgent']);
 
@@ -106,27 +96,11 @@ export const newCustomerSchema = z.object({
 });
 export type NewCustomerValues = z.infer<typeof newCustomerSchema>;
 
-/** `hasPhone` is true if the customer has a phone number. The user cannot remove it. */
-export function customerUpdateSchema(hasPhone: boolean) {
-  return z.object({
-    name: textField(name),
-    email: textField(email),
-    phone: textField(phone(hasPhone)),
-  });
-}
-export type CustomerUpdateValues = z.infer<ReturnType<typeof customerUpdateSchema>>;
-
 /** The customer lookup by exact email. */
 export const lookupSchema = z.object({
   email: textField((value) => (isPlainEmail(value) ? undefined : LOOKUP_EMAIL_TEXT)),
 });
 export type LookupValues = z.infer<typeof lookupSchema>;
-
-export const slaPolicySchema = z.object({
-  firstResponseMinutes: textField(minutes),
-  resolutionMinutes: textField(minutes),
-});
-export type SlaPolicyValues = z.infer<typeof slaPolicySchema>;
 
 export const replySchema = z.object({ text: textField(reply) });
 export type ReplyValues = z.infer<typeof replySchema>;
