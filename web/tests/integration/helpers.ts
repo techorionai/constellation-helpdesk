@@ -57,18 +57,24 @@ export async function fillLogin(page: Page, email: string) {
 
 /** The last `authorization` header that each page sent to the API (D15 of plan 017). */
 const userTokens = new WeakMap<Page, string>();
+/** The header reads that are not finished. `allHeaders()` is async, so the token can be late. */
+const pendingTokens = new WeakMap<Page, Set<Promise<void>>>();
 
 /** Record the `authorization` header of each API request of the page. */
 function recordUserToken(page: Page) {
+  const pending = new Set<Promise<void>>();
+  pendingTokens.set(page, pending);
   page.on('request', (request) => {
     if (!request.url().startsWith(`${ORIGIN}/v1/`)) return;
     // The headers are not available after the end of the test. Then the token is not needed.
-    void request.allHeaders().then(
+    const read: Promise<void> = request.allHeaders().then(
       (headers) => {
         if (headers['authorization']) userTokens.set(page, headers['authorization']);
       },
       () => undefined,
     );
+    pending.add(read);
+    void read.finally(() => pending.delete(read));
   });
 }
 
@@ -107,6 +113,9 @@ export async function userApiCall(
   body?: unknown,
   headers: Record<string, string> = {},
 ) {
+  // A request can be sent while its headers are still in transit. Wait for these reads first.
+  // Without this wait, the helper waits for a new request that the page never sends.
+  await Promise.all([...(pendingTokens.get(page) ?? [])]);
   let authorization = userTokens.get(page);
   if (!authorization) {
     const request = await page.waitForRequest((r) => r.url().startsWith(`${ORIGIN}/v1/`), {
