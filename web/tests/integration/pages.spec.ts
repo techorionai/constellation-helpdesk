@@ -11,6 +11,7 @@ import {
   chooseBadge,
   fillLogin,
   login,
+  openMoreAction,
   readAuditStream,
   ticketHeading,
   ticketPanel,
@@ -41,9 +42,7 @@ test.describe('ticket pages and customer pages', () => {
     await expect(page.getByText('Customer created')).toBeVisible();
     await page.getByRole('link', { name: 'New ticket' }).click();
     await expect(page).toHaveURL(/\/tickets\/new\?customerId=/);
-    await expect(page.getByRole('combobox', { name: 'Customer' })).toHaveValue(
-      `Ivo Customer (${email})`,
-    );
+    await expect(page.getByRole('combobox', { name: 'Customer' })).toHaveValue('Ivo Customer');
     await page.getByLabel('Subject').fill('Ticket of Ivo');
     await page.getByRole('button', { name: 'Create ticket' }).click();
     await expect(page).toHaveURL(/\/tickets\/[0-9a-f-]{36}$/);
@@ -72,12 +71,12 @@ test.describe('ticket pages and customer pages', () => {
     // #31 I2: each change saves at once and shows a notification with "Undo".
     await expect(page.getByText('Status changed')).toBeVisible();
     await expect(page.getByRole('button', { name: /^Status: Resolved/ })).toBeVisible();
-    await chooseBadge(page, 'Priority', 'Urgent priority');
+    await chooseBadge(page, 'Priority', 'Urgent');
     await expect(page.getByText('Priority changed')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Priority: Urgent priority/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Priority: Urgent/ })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: /^Status: Resolved/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Priority: Urgent priority/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Priority: Urgent/ })).toBeVisible();
     await expect
       .poll(
         () =>
@@ -109,7 +108,7 @@ test.describe('ticket pages and customer pages', () => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/tickets');
     await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
-    await choose(page, 'Status', 'pending');
+    await choose(page, 'Status', 'Pending');
     await expect(page).toHaveURL(/status=pending/);
     await expect(ticketTable(page).getByText('Invoice question')).toBeVisible();
     await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toHaveCount(0);
@@ -195,7 +194,10 @@ test.describe('ticket pages and customer pages', () => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/customers');
     await page.getByLabel('Find a customer by email').fill(EXTRA.customer.email);
-    await page.getByRole('button', { name: 'Find customer' }).click();
+    // D9: the lookup runs after 300 ms. The route changes only when the user pushes Enter.
+    await expect(page.getByRole('status')).toContainText('One customer has this email.');
+    await expect(page).toHaveURL(`${ORIGIN}/customers`);
+    await page.getByLabel('Find a customer by email').press('Enter');
     await expect(page).toHaveURL(`${ORIGIN}/customers/${EXTRA.customer.id}`);
     await expect(page.getByRole('heading', { name: EXTRA.customer.name })).toBeVisible();
     // I10
@@ -253,7 +255,7 @@ test.describe('ticket pages and customer pages', () => {
     const ticket = TICKETS[0]!;
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
     await expect(ticketHeading(page)).toBeVisible();
-    await page.getByRole('button', { name: 'Edit subject' }).click();
+    await openMoreAction(page, 'Edit subject');
     await page.getByRole('textbox', { name: 'Subject' }).fill(`${ticket.subject} changed`);
     const nav = page.getByRole('link', { name: 'Customers', exact: true });
     await nav.click();

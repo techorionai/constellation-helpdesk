@@ -69,7 +69,7 @@ test.describe('ticket conversation and reply form', () => {
     // 32-I7: the author shows as a user badge with the name of the agent user.
     await expect(item.getByText('Alice Agent', { exact: true })).toBeVisible();
     await expect(item.locator('.mantine-Avatar-root')).toBeVisible();
-    await expect(item.getByText('Reply', { exact: true })).toBeVisible();
+    await expect(item.getByText('Staff', { exact: true })).toBeVisible();
     expect(navigations).toEqual([]);
     await untilBadge(page, item, 'Sent');
     const mails = await mailsWithSubject(replySubject(ticket));

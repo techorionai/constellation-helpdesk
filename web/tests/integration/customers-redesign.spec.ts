@@ -10,6 +10,7 @@ import {
   USERS,
   apiCall,
   login,
+  openMoreAction,
   readAuditStream,
   userApiCall,
   watch,
@@ -36,13 +37,13 @@ test.describe('customers, teams, SLA, and web form redesign', () => {
       page.getByRole('heading', { name: `Edit Customer ${stamp}`, level: 1 }),
     ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Edit name' }).click();
+    await openMoreAction(page, 'Edit name');
     await page.getByRole('textbox', { name: 'Name' }).fill(`Renamed ${stamp}`);
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Name changed')).toBeVisible();
     await expect(page.getByRole('heading', { name: `Renamed ${stamp}`, level: 1 })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Edit email' }).click();
+    await openMoreAction(page, 'Edit email');
     await page.getByRole('textbox', { name: 'Email' }).fill(`changed-${stamp}@example.com`);
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Email changed')).toBeVisible();
@@ -55,7 +56,8 @@ test.describe('customers, teams, SLA, and web form redesign', () => {
     await page.reload();
     await expect(page.getByRole('heading', { name: `Renamed ${stamp}`, level: 1 })).toBeVisible();
     const aside = page.getByRole('complementary', { name: 'Customer details' });
-    await expect(aside).toContainText(`changed-${stamp}@example.com`);
+    // The email is below the h1 and not in the side panel (UD11).
+    await expect(page.locator('main')).toContainText(`changed-${stamp}@example.com`);
     await expect(aside).toContainText('+49 200');
     const api = await apiCall('GET', `/v1/customers/${id}`);
     expect(api.body).toMatchObject({ name: `Renamed ${stamp}`, phone: '+49 200' });

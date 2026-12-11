@@ -8,6 +8,11 @@ const target = process.env.HELPDESK_DEV_TARGET ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
   plugins: [react(), constellationColorScheme()],
+  build: {
+    // The CSP has no `font-src`, so `default-src 'self'` applies and a `data:` font is blocked (D15).
+    // A font file stays a separate file at any size. Other small assets can stay inline.
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
+  },
   server: {
     proxy: {
       '/v1': target,

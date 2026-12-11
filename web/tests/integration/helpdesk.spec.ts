@@ -22,7 +22,7 @@ test.describe('helpdesk web UI', () => {
   test('I5 shows the login page with no session', async ({ page }) => {
     const problems = watch(page);
     await page.goto(`${ORIGIN}/tickets`);
-    await expect(page.getByText('Helpdesk').first()).toBeVisible();
+    await expect(page.getByText('Help desk').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
     // I11
     expect(problems).toEqual([]);
@@ -37,7 +37,7 @@ test.describe('helpdesk web UI', () => {
       await expect(ticketTable(page).getByText(ticket.subject)).toBeVisible();
     }
     await page.getByRole('button', { name: 'User menu' }).click();
-    await expect(page.getByText(USERS.agent!)).toBeVisible();
+    await expect(page.getByText(USERS.agent!).first()).toBeVisible();
     expect(page.url()).not.toContain('code=');
     // I11
     expect(problems).toEqual([]);

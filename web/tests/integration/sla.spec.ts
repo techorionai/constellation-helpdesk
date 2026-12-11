@@ -31,28 +31,34 @@ async function makeTicket(subject: string, priority: string) {
 
 type Unit = 'minutes' | 'hours' | 'days';
 const TITLES: Record<string, string> = {
-  low: 'Low priority',
-  normal: 'Normal priority',
-  high: 'High priority',
-  urgent: 'Urgent priority',
+  low: 'Low',
+  normal: 'Normal',
+  high: 'High',
+  urgent: 'Urgent',
 };
 
-/** The section of a priority. */
-function section(page: Page, priority: string) {
-  return page.getByRole('region', { name: TITLES[priority]! });
+/** The edit drawer of a policy (D12). */
+function drawer(page: Page) {
+  return page.getByRole('dialog');
 }
 
-/** The number input of a target. */
-function amount(page: Page, priority: string, field: 'First response' | 'Resolution') {
-  return section(page, priority).getByRole('textbox', { name: `${field}, amount` });
+/** Open the edit drawer of a priority from the settings table. */
+async function openPolicy(page: Page, priority: string) {
+  await page.getByRole('button', { name: `Edit the ${TITLES[priority]!} policy` }).click();
+  await expect(drawer(page)).toBeVisible();
 }
 
-/** The unit select of a target. */
-function unit(page: Page, priority: string, field: 'First response' | 'Resolution') {
-  return section(page, priority).getByRole('combobox', { name: `${field}, unit` });
+/** The number input of a target in the open drawer. */
+function amount(page: Page, field: 'First response' | 'Resolution') {
+  return drawer(page).getByRole('textbox', { name: `${field}, amount` });
 }
 
-/** Set one target of a section and save. It returns the old number and unit. */
+/** The unit select of a target in the open drawer. */
+function unit(page: Page, field: 'First response' | 'Resolution') {
+  return drawer(page).getByRole('combobox', { name: `${field}, unit` });
+}
+
+/** Set one target in the drawer of a priority and save. It returns the old number and unit. */
 async function setPolicy(
   page: Page,
   priority: string,
@@ -60,25 +66,40 @@ async function setPolicy(
   value: string,
   newUnit: Unit,
 ): Promise<{ value: string; unit: Unit }> {
-  const box = amount(page, priority, field);
+  await openPolicy(page, priority);
+  const box = amount(page, field);
   await expect(box).toBeVisible();
   const old = {
     value: await box.inputValue(),
-    unit: (await unit(page, priority, field).inputValue()) as Unit,
+    unit: (await unit(page, field).inputValue()) as Unit,
   };
   await box.fill(value);
-  await unit(page, priority, field).click();
+  await unit(page, field).click();
   await page.getByRole('option', { name: newUnit, exact: true }).click();
-  // Wait for the response. The section shows "Save" and "Cancel" only with a change.
+  // Wait for the response. The drawer closes after a saved change.
   await Promise.all([
     page.waitForResponse(
       (r) => r.url().includes(`/v1/sla-policies/${priority}`) && r.request().method() === 'PUT',
     ),
-    section(page, priority).getByRole('button', { name: 'Save' }).click(),
+    drawer(page).getByRole('button', { name: 'Save policy' }).click(),
   ]);
-  await expect(section(page, priority).getByRole('button', { name: 'Save' })).toHaveCount(0);
-  await expect(amount(page, priority, field)).toHaveValue(value);
+  await expect(drawer(page)).toBeHidden();
   return old;
+}
+
+/** Check the value of a target in the drawer of a priority, then close the drawer with no change. */
+async function expectPolicy(
+  page: Page,
+  priority: string,
+  field: 'First response' | 'Resolution',
+  value: string,
+  expectedUnit: Unit,
+) {
+  await openPolicy(page, priority);
+  await expect(amount(page, field)).toHaveValue(value);
+  await expect(unit(page, field)).toHaveValue(expectedUnit);
+  await drawer(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(drawer(page)).toBeHidden();
 }
 
 test.describe('SLA', () => {
@@ -162,8 +183,7 @@ test.describe('SLA', () => {
     const old = await setPolicy(page, 'high', 'Resolution', '7', 'days');
     try {
       await page.reload();
-      await expect(amount(page, 'high', 'Resolution')).toHaveValue('7');
-      await expect(unit(page, 'high', 'Resolution')).toHaveValue('days');
+      await expectPolicy(page, 'high', 'Resolution', '7', 'days');
       const api = await apiCall('GET', '/v1/sla-policies');
       const high = (api.body.items as { priority: string; resolutionMinutes?: number }[]).find(
         (p) => p.priority === 'high',
@@ -180,8 +200,7 @@ test.describe('SLA', () => {
     const old = await setPolicy(page, 'normal', 'Resolution', '1500', 'minutes');
     try {
       await page.reload();
-      await expect(amount(page, 'normal', 'Resolution')).toHaveValue('25');
-      await expect(unit(page, 'normal', 'Resolution')).toHaveValue('hours');
+      await expectPolicy(page, 'normal', 'Resolution', '25', 'hours');
     } finally {
       await setPolicy(page, 'normal', 'Resolution', old.value, old.unit);
     }
@@ -191,10 +210,10 @@ test.describe('SLA', () => {
   test('32-I5 shows the read views to the agent user, and the API gives 403', async ({ page }) => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/settings/sla');
-    await expect(section(page, 'normal')).toBeVisible();
+    await expect(page.getByRole('table', { name: 'SLA policies' })).toBeVisible();
     await expect(page.getByText('Your role can only read the SLA policies.')).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Edit the / })).toHaveCount(0);
     const before = await apiCall('GET', '/v1/sla-policies');
     const result = await userApiCall(page, 'PUT', '/v1/sla-policies/high', {
       resolutionMinutes: 5000,
@@ -215,8 +234,8 @@ test.describe('SLA', () => {
     const first = panel.getByText(/^Due in /).first();
     await expect(first).toBeVisible();
     const lowDue = await first.innerText();
-    await chooseBadge(page, 'Priority', 'Urgent priority');
-    await expect(page.getByRole('button', { name: /^Priority: Urgent priority/ })).toBeVisible();
+    await chooseBadge(page, 'Priority', 'Urgent');
+    await expect(page.getByRole('button', { name: /^Priority: Urgent/ })).toBeVisible();
     await expect(first).not.toHaveText(lowDue);
     // The urgent first response target is 60 minutes, so the time left is less than 1 hour.
     await expect(first).toHaveText(/^Due in \d+ minutes?$/);
