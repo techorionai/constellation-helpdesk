@@ -19,11 +19,14 @@ export function SlaPanel({
   priority,
   policies,
   now,
+  hideResolution = false,
 }: {
   sla: TicketSla | undefined;
   priority: string;
   policies: readonly SlaPolicy[] | undefined;
   now?: number;
+  /** Hide the resolution timer, because the triage card shows it (UD6). */
+  hideResolution?: boolean;
 }) {
   const clock = useNow();
   const view = ticketSla(sla, priority, policies, now ?? clock);
@@ -44,7 +47,9 @@ export function SlaPanel({
           </Text>
         ) : null}
       </Stack>
-      <TimerProgress label={SLA_LABELS.resolution} state={view.resolution} />
+      {hideResolution ? null : (
+        <TimerProgress label={SLA_LABELS.resolution} state={view.resolution} />
+      )}
     </Stack>
   );
 }

@@ -37,3 +37,16 @@ export function useUnsavedChangesGuard(isDirty: () => boolean) {
     });
   }, [blocker]);
 }
+/**
+ * Ask before a changed form closes, with the question modal of guideline section 7.4 (D18).
+ * "Leave page" calls `onLeave`. "Stay on page" and the close of the modal change nothing.
+ */
+export function askLeave(onLeave: () => void) {
+  modals.openConfirmModal({
+    title: UNSAVED_TITLE,
+    children: <Text size="sm">{UNSAVED_TEXT}</Text>,
+    labels: { confirm: 'Leave page', cancel: 'Stay on page' },
+    confirmProps: { color: 'red' },
+    onConfirm: onLeave,
+  });
+}

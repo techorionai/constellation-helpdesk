@@ -2,54 +2,71 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
   Anchor,
-  Badge,
+  Box,
   Breadcrumbs,
   Button,
-  EmptyState,
   Group,
+  Menu,
+  Paper,
   Skeleton,
   Stack,
-  Table,
   Text,
   Title,
 } from '@mantine/core';
-import { IconPencil, IconPlus, IconTicketOff } from '@tabler/icons-react';
-import { Link, useParams } from 'react-router';
 import {
+  IconChevronRight,
+  IconDots,
+  IconPencil,
+  IconPlus,
+  IconTicketOff,
+} from '@tabler/icons-react';
+import { Link, useParams } from 'react-router';
+import { DataTable } from 'mantine-datatable';
+import {
+  ICON_MD,
   ICON_SM,
-  ICON_STROKE_LG,
-  ICON_STROKE_SM,
-  ICON_XL,
+  ICON_STROKE,
+  ICON_XS,
   PageHeader,
+  PersonAvatar,
+  PropertyList,
   RecordDetailLayout,
   ScopeGate,
+  dataTableDefaults,
   notifySuccess,
   useAuth,
   type Problem,
 } from '@techorionai/constellation-ui-kit';
-import { useCustomer, useUpdateCustomer, type Customer } from '../api/customers';
+import { useCustomer, useUpdateCustomer } from '../api/customers';
 import { isNotFound } from '../api/problemToForm';
-import { useTickets } from '../api/tickets';
+import { useSlaPolicyList } from '../api/slaPolicies';
+import { useTickets, type Ticket } from '../api/tickets';
 import { LoadError } from '../components/messages';
-import { TableSkeleton } from '../components/TableSkeleton';
+import { SlaText } from '../components/SlaText';
 import { TextFieldEdit, problemText } from '../components/TextFieldEdit';
-import { DateTime } from '../components/Time';
+import { DateTime, RelativeTime } from '../components/Time';
+import {
+  Bar,
+  EmailText,
+  ListEmpty,
+  TicketPriorityLabel,
+  TicketStatusDot,
+  skeletonRows,
+} from '../components/ui';
+import { useNow } from '../components/useNow';
 import { email as emailRule, name as nameRule, phone as phoneRule } from '../forms/schemas';
 import { useUnsavedChangesGuard } from '../forms/useUnsavedChangesGuard';
 import { isUuid } from '../lib/ids';
 import { usePageTitle } from '../lib/pageTitle';
 import { SCOPE } from '../lib/scopes';
-import { priorityLabel, statusColor, statusLabel } from '../lib/status';
-import sideClasses from '../components/SidePanel.module.css';
-import classes from './TicketListPage.module.css';
-import headerClasses from './CustomerPage.module.css';
+import classes from '../components/hd.module.css';
 import { NotFound } from './NotFound';
 
-/** The customer page shows the first 25 tickets in a `Table` (D15). */
+/** The customer page shows the first 25 tickets in a `DataTable` (D15). */
 const TICKET_PAGE_SIZE = 25;
 
 export const NO_TICKET_PERMISSION_TEXT = 'You do not have permission to see the tickets.';
-export const TICKETS_LIMIT_TEXT = 'The list shows the first 25 tickets.';
+export const TICKETS_LIMIT_TEXT = 'Newest first. The list shows the first 25 tickets.';
 
 /** The customer page at /customers/:customerId. */
 export function CustomerPage() {
@@ -61,8 +78,11 @@ export function CustomerPage() {
 /** The breadcrumb of the page: "Customers" only (D12). */
 function CustomerBreadcrumbs() {
   return (
-    <Breadcrumbs>
-      <Anchor component={Link} to="/customers">
+    <Breadcrumbs
+      separator={<IconChevronRight size={ICON_XS} stroke={ICON_STROKE} aria-hidden="true" />}
+      separatorMargin={6}
+    >
+      <Anchor component={Link} to="/customers" size="sm">
         Customers
       </Anchor>
     </Breadcrumbs>
@@ -73,18 +93,17 @@ function CustomerView({ customerId }: { customerId: string }) {
   const customer = useCustomer(customerId);
   const update = useUpdateCustomer();
   const canWrite = useAuth().hasScope(SCOPE.customerWrite);
-  const [editingName, setEditingName] = useState(false);
-  const [editingEmail, setEditingEmail] = useState(false);
+  const [editing, setEditing] = useState<'name' | 'email' | null>(null);
   const [editingPhone, setEditingPhone] = useState(false);
-  const nameButton = useRef<HTMLButtonElement>(null);
-  const restoreNameFocus = useRef(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const restoreMenuFocus = useRef(false);
   // An open edit view is a change that is not saved. A router has one blocker, so one guard.
-  const dirty = editingName || editingEmail || editingPhone;
+  const dirty = editing !== null || editingPhone;
   useUnsavedChangesGuard(() => dirty);
   useEffect(() => {
-    if (!editingName && restoreNameFocus.current) {
-      restoreNameFocus.current = false;
-      nameButton.current?.focus();
+    if (editing === null && restoreMenuFocus.current) {
+      restoreMenuFocus.current = false;
+      menuButton.current?.focus();
     }
   });
   // The title has no customer name (D3 of the first plan). `NotFound` sets its own title.
@@ -112,51 +131,87 @@ function CustomerView({ customerId }: { customerId: string }) {
       );
   }
 
+  // The identity block (UD11): the avatar, the h1, and the email below the h1.
   const header = (
     <>
       <Stack gap={4} mb="lg">
         <nav aria-label="Breadcrumb">
           <CustomerBreadcrumbs />
         </nav>
-        <div className={headerClasses.headerRow}>
-          <div className={headerClasses.titleBlock}>
-            <Title order={1} className={headerClasses.title}>
-              {data.name}
-            </Title>{' '}
-            {canWrite ? (
-              <ActionIcon
-                ref={nameButton}
-                variant="subtle"
-                color="gray"
-                aria-label="Edit name"
-                onClick={() => setEditingName(true)}
-              >
-                <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
-              </ActionIcon>
-            ) : null}
-          </div>
-          <div className={headerClasses.actions}>
+        <div className={classes.identityRow}>
+          <Group gap="md" wrap="nowrap" align="center" className={classes.identity}>
+            <PersonAvatar name={data.name} size="md" />
+            <Box miw={0}>
+              <Title order={1} className={classes.wrapAnywhere}>
+                {data.name}
+              </Title>
+              <Text size="sm" c="dimmed">
+                <EmailText email={data.email} />
+              </Text>
+            </Box>
+          </Group>
+          <Group gap="sm" wrap="nowrap" className={classes.noShrink}>
             <ScopeGate scope={SCOPE.ticketWrite}>
               <Button
                 component={Link}
                 to={`/tickets/new?customerId=${data.id}`}
-                leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+                leftSection={<IconPlus size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
               >
                 New ticket
               </Button>
             </ScopeGate>
-          </div>
+            {canWrite ? (
+              <Menu position="bottom-end" withinPortal>
+                <Menu.Target>
+                  <ActionIcon
+                    ref={menuButton}
+                    variant="default"
+                    size={36}
+                    aria-label="More actions"
+                  >
+                    <IconDots size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item
+                    leftSection={<IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+                    onClick={() => setEditing('name')}
+                  >
+                    Edit name
+                  </Menu.Item>
+                  <Menu.Item
+                    leftSection={<IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+                    onClick={() => setEditing('email')}
+                  >
+                    Edit email
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            ) : null}
+          </Group>
         </div>
       </Stack>
-      {editingName ? (
+      {editing === 'name' ? (
         <TextFieldEdit
           label="Name"
           value={data.name}
           onSave={save('name', 'Name changed')}
           validate={(value) => nameRule(value) ?? null}
           onClose={() => {
-            restoreNameFocus.current = true;
-            setEditingName(false);
+            restoreMenuFocus.current = true;
+            setEditing(null);
+          }}
+        />
+      ) : null}
+      {editing === 'email' ? (
+        <TextFieldEdit
+          label="Email"
+          value={data.email}
+          onSave={save('email', 'Email changed')}
+          validate={(value) => emailRule(value) ?? null}
+          onClose={() => {
+            restoreMenuFocus.current = true;
+            setEditing(null);
           }}
         />
       ) : null}
@@ -174,28 +229,27 @@ function CustomerView({ customerId }: { customerId: string }) {
   );
 
   const side = (
-    <Stack gap="lg" className={sideClasses.fields}>
-      <CustomerTextField
-        label="Email"
-        value={data.email}
-        canEdit={canWrite}
-        emptyText="No email address"
-        editing={editingEmail}
-        onEditingChange={setEditingEmail}
-        onSave={save('email', 'Email changed')}
-        validate={(value) => emailRule(value) ?? null}
-      />
-      <CustomerTextField
-        label="Phone"
-        value={data.phone ?? ''}
-        canEdit={canWrite}
-        emptyText="No phone number"
-        editing={editingPhone}
-        onEditingChange={setEditingPhone}
-        onSave={save('phone', 'Phone changed')}
-        validate={(value) => phoneRule(data.phone !== undefined)(value) ?? null}
-      />
-      <CustomerTimes customer={data} />
+    <Stack gap="lg">
+      <Stack gap="sm">
+        <div className="constellation-overline">Contact</div>
+        <PhoneField
+          value={data.phone ?? ''}
+          canEdit={canWrite}
+          editing={editingPhone}
+          onEditingChange={setEditingPhone}
+          onSave={save('phone', 'Phone changed')}
+          validate={(value) => phoneRule(data.phone !== undefined)(value) ?? null}
+        />
+      </Stack>
+      <Stack gap="sm">
+        <div className="constellation-overline">Details</div>
+        <PropertyList
+          items={[
+            { label: 'Created', value: <DateTime value={data.createdAt} /> },
+            { label: 'Changed', value: <DateTime value={data.updatedAt} /> },
+          ]}
+        />
+      </Stack>
     </Stack>
   );
 
@@ -205,23 +259,19 @@ function CustomerView({ customerId }: { customerId: string }) {
 }
 
 /**
- * A field of the side panel with a read view and a pencil button. The edit view is the
+ * The phone of the side panel with a read view and an edit button. The edit view is the
  * `TextFieldEdit` of the app (D8 of plan 024). The page owns the open state, so the page guard
  * can ask before the user leaves the page with an open edit view (U27).
  */
-function CustomerTextField({
-  label,
+function PhoneField({
   value,
-  emptyText,
   canEdit,
   editing,
   onEditingChange,
   onSave,
   validate,
 }: {
-  label: string;
   value: string;
-  emptyText: string;
   canEdit: boolean;
   editing: boolean;
   onEditingChange: (editing: boolean) => void;
@@ -239,7 +289,7 @@ function CustomerTextField({
   if (editing) {
     return (
       <TextFieldEdit
-        label={label}
+        label="Phone"
         value={value}
         onSave={onSave}
         validate={validate}
@@ -250,88 +300,187 @@ function CustomerTextField({
       />
     );
   }
-  return (
-    <div>
+  const text =
+    value === '' ? (
       <Text size="sm" c="dimmed">
-        {label}
+        No phone number
       </Text>
-      <Group gap="xs" wrap="nowrap">
-        <Text c={value ? undefined : 'dimmed'} className={classes.cardText}>
-          {value || emptyText}
-        </Text>
-        {canEdit ? (
-          <ActionIcon
-            ref={button}
-            variant="subtle"
-            color="gray"
-            aria-label={`Edit ${label.toLowerCase()}`}
-            onClick={() => onEditingChange(true)}
-          >
-            <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
-          </ActionIcon>
-        ) : null}
-      </Group>
-    </div>
-  );
-}
-
-/** The created and changed times in one small dimmed text (D16). */
-function CustomerTimes({ customer }: { customer: Customer }) {
+    ) : (
+      <Text size="sm" className={`${classes.num} ${classes.wrapAnywhere}`}>
+        {value}
+      </Text>
+    );
   return (
-    <Text size="xs" c="dimmed">
-      Created <DateTime value={customer.createdAt} />. Changed{' '}
-      <DateTime value={customer.updatedAt} />.
-    </Text>
+    <PropertyList
+      items={[
+        {
+          label: 'Phone',
+          value: (
+            <Group gap={6} wrap="nowrap" align="flex-start" justify="space-between" w="100%">
+              <Box miw={0}>{text}</Box>
+              {canEdit ? (
+                <ActionIcon
+                  ref={button}
+                  variant="subtle"
+                  color="gray"
+                  size="sm"
+                  aria-label="Edit phone"
+                  onClick={() => onEditingChange(true)}
+                >
+                  <IconPencil size={ICON_XS} stroke={ICON_STROKE} aria-hidden="true" />
+                </ActionIcon>
+              ) : null}
+            </Group>
+          ),
+        },
+      ]}
+    />
   );
 }
 
 /** The first tickets of a customer and the link to all tickets (D15). */
 function CustomerTickets({ customerId }: { customerId: string }) {
   const tickets = useTickets({ customerId, pageSize: TICKET_PAGE_SIZE });
+  const policies = useSlaPolicyList();
+  const now = useNow();
 
   let body;
+  let link = true;
   if (tickets.isPending) {
-    body = <TableSkeleton label="Loading the tickets" rows={3} />;
+    body = (
+      <div role="status" aria-label="Loading the tickets" className={classes.panelEdge}>
+        <DataTable
+          {...dataTableDefaults}
+          withTableBorder={false}
+          borderRadius={0}
+          minHeight={0}
+          highlightOnHover={false}
+          aria-hidden="true"
+          records={skeletonRows(3)}
+          columns={[
+            {
+              accessor: 'subject',
+              title: 'Ticket',
+              render: (r) => (
+                <Box miw={200}>
+                  <Bar w={r.i % 2 ? 220 : 180} h={12} />
+                  <Bar w={140} h={8} lh={21} />
+                </Box>
+              ),
+            },
+            { accessor: 'status', title: 'Status', width: 100, render: () => <Bar w={58} h={20} /> },
+            { accessor: 'priority', title: 'Priority', width: 92, render: () => <Bar w={52} /> },
+            { accessor: 'sla', title: 'SLA', width: 176, render: () => <Bar w={110} /> },
+          ]}
+        />
+      </div>
+    );
   } else if (tickets.isError) {
     body = <LoadError problem={tickets.error} onRetry={() => void tickets.refetch()} />;
   } else if (tickets.data.items.length === 0) {
+    link = false;
     body = (
-      <EmptyState icon={<IconTicketOff size={ICON_XL} stroke={ICON_STROKE_LG} />}>
-        <EmptyState.Title order={3}>No tickets</EmptyState.Title>
-        <EmptyState.Description>This customer has no ticket.</EmptyState.Description>
-      </EmptyState>
+      <ListEmpty
+        icon={<IconTicketOff size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}
+        title="No tickets"
+        text="This customer has no ticket."
+        order={3}
+      />
     );
   } else {
     body = (
       <>
-        <Table.ScrollContainer minWidth={0}>
-          <Table aria-label="Tickets of the customer">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Ticket</Table.Th>
-                <Table.Th>Status</Table.Th>
-                <Table.Th>Priority</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {tickets.data.items.map((ticket) => (
-                <Table.Tr key={ticket.id}>
-                  <Table.Td className={classes.subjectCell}>
-                    <Anchor component={Link} to={`/tickets/${ticket.id}`}>
-                      {`#${ticket.number} ${ticket.subject}`}
+        <Box visibleFrom="sm" className={classes.panelEdge}>
+          <DataTable<Ticket>
+            {...dataTableDefaults}
+            withTableBorder={false}
+            borderRadius={0}
+            minHeight={0}
+            aria-label="Tickets of the customer"
+            records={tickets.data.items}
+            columns={[
+              {
+                accessor: 'subject',
+                title: 'Ticket',
+                render: (ticket) => (
+                  <Box miw={200}>
+                    <Anchor
+                      component={Link}
+                      to={`/tickets/${ticket.id}`}
+                      className={classes.rowTitle}
+                      size="sm"
+                      lineClamp={1}
+                      title={ticket.subject}
+                    >
+                      {ticket.subject}
                     </Anchor>
-                  </Table.Td>
-                  <Table.Td className={classes.badgeCell}>
-                    <Badge color={statusColor(ticket.status)}>{statusLabel(ticket.status)}</Badge>
-                  </Table.Td>
-                  <Table.Td>{priorityLabel(ticket.priority)}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+                    <div className={classes.meta}>
+                      #{ticket.number} · Created <RelativeTime value={ticket.createdAt} />
+                    </div>
+                  </Box>
+                ),
+              },
+              {
+                accessor: 'status',
+                title: 'Status',
+                width: 100,
+                noWrap: true,
+                render: (ticket) => <TicketStatusDot status={ticket.status} />,
+              },
+              {
+                accessor: 'priority',
+                title: 'Priority',
+                width: 92,
+                noWrap: true,
+                render: (ticket) => <TicketPriorityLabel priority={ticket.priority} />,
+              },
+              {
+                accessor: 'sla',
+                title: 'SLA',
+                width: 176,
+                noWrap: true,
+                render: (ticket) => (
+                  <SlaText
+                    sla={ticket.sla}
+                    priority={ticket.priority}
+                    policies={policies}
+                    now={now}
+                  />
+                ),
+              },
+            ]}
+          />
+        </Box>
+        <Box
+          component="ul"
+          hiddenFrom="sm"
+          aria-label="Tickets of the customer"
+          className={`${classes.cards} ${classes.panelEdge}`}
+        >
+          {tickets.data.items.map((ticket) => (
+            <li key={ticket.id}>
+              <Anchor
+                component={Link}
+                to={`/tickets/${ticket.id}`}
+                className={classes.rowTitle}
+                size="sm"
+                lineClamp={2}
+              >
+                {ticket.subject}
+              </Anchor>
+              <Group gap={10} mt={6} className={classes.tightRows}>
+                <TicketStatusDot status={ticket.status} />
+                <TicketPriorityLabel priority={ticket.priority} />
+                <SlaText sla={ticket.sla} priority={ticket.priority} policies={policies} now={now} />
+              </Group>
+              <div className={classes.meta}>
+                #{ticket.number} · Created <RelativeTime value={ticket.createdAt} />
+              </div>
+            </li>
+          ))}
+        </Box>
         {tickets.data.nextPageToken ? (
-          <Text size="sm" c="dimmed" mt="xs">
+          <Text size="xs" c="dimmed" mt="sm">
             {TICKETS_LIMIT_TEXT}
           </Text>
         ) : null}
@@ -340,17 +489,19 @@ function CustomerTickets({ customerId }: { customerId: string }) {
   }
 
   return (
-    <section aria-labelledby="customer-tickets">
+    <Paper p={{ base: 'md', sm: 'lg' }} component="section" aria-labelledby="customer-tickets">
       <Group justify="space-between" mb="sm">
-        <Text fw={600} component="h2" id="customer-tickets">
+        <Title order={2} id="customer-tickets">
           Tickets
-        </Text>
-        <Anchor component={Link} to={`/tickets?customerId=${customerId}`}>
-          View all tickets
-        </Anchor>
+        </Title>
+        {link ? (
+          <Anchor component={Link} to={`/tickets?customerId=${customerId}`} size="sm">
+            View all tickets
+          </Anchor>
+        ) : null}
       </Group>
       {body}
-    </section>
+    </Paper>
   );
 }
 
@@ -362,7 +513,13 @@ function CustomerSkeleton() {
         header={
           <Stack gap="xs" mb="lg">
             <Skeleton h="sm" w="20%" />
-            <Skeleton h="xl" w="60%" />
+            <Group gap="md" wrap="nowrap">
+              <Skeleton h={38} w={38} circle />
+              <Stack gap={6} className={classes.grow}>
+                <Skeleton h="xl" w="40%" />
+                <Skeleton h="sm" w="30%" />
+              </Stack>
+            </Group>
           </Stack>
         }
         main={

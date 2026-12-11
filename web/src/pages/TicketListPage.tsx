@@ -388,7 +388,7 @@ function TicketCard({
       >
         {ticket.subject}
       </Anchor>
-      <Group gap={10} mt={6} style={{ rowGap: 4 }}>
+      <Group gap={10} mt={6} className={classes.tightRows}>
         <TicketStatusDot status={ticket.status} />
         <TicketPriorityLabel priority={ticket.priority} />
         <SlaText sla={ticket.sla} priority={ticket.priority} policies={policies} now={now} />

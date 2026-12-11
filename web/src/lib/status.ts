@@ -77,3 +77,17 @@ export function channelLabel(channel: string): string {
         ? 'Web form'
         : channel;
 }
+
+/** The options of the status control of the ticket header. */
+export const STATUS_OPTIONS = STATUS_VALUES.map((value) => ({
+  value,
+  label: statusLabel(value),
+  color: statusColor(value),
+}));
+
+/** The options of the priority control of the ticket header. Each option has its level. */
+export const PRIORITY_OPTIONS = PRIORITY_VALUES.map((value) => ({
+  value,
+  label: priorityLabel(value),
+  priorityLevel: value,
+}));

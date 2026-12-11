@@ -192,3 +192,115 @@
   color: var(--mantine-color-dimmed);
   margin-bottom: 2px;
 }
+
+/* The composer: the surface with the control border (D14). It is sticky only from md (D17). */
+.composer {
+  background: var(--constellation-surface);
+  border: 1px solid var(--constellation-border-control);
+}
+
+.composerDock {
+  padding-top: var(--mantine-spacing-md);
+  padding-bottom: var(--mantine-spacing-md);
+}
+
+@media (min-width: $mantine-breakpoint-md) {
+  .composerDock {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-top: 20px;
+    background: linear-gradient(transparent, var(--constellation-canvas) 20px);
+  }
+
+  .composer {
+    box-shadow: 0 -6px 12px -8px rgb(0 0 0 / 0.25);
+  }
+}
+
+/* Small layout helpers. The rules of the source forbid an inline style. */
+.barBox {
+  display: flex;
+  align-items: center;
+}
+
+.ringText {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tight {
+  row-gap: 0;
+}
+
+.tightRows {
+  row-gap: 4px;
+}
+
+.grow {
+  flex: 1;
+}
+
+.lockIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.tabsLine {
+  border-bottom: 2px solid var(--constellation-border-subtle);
+}
+
+.avatarSm {
+  width: 26px;
+  height: 26px;
+}
+
+.avatarMd {
+  width: 38px;
+  height: 38px;
+}
+
+.splitLeft {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.splitRight {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--mantine-color-white) 35%, transparent);
+}
+
+/* A table or a list that goes to the edges of a panel, with subtle lines and no border of its own (UD1). */
+.panelEdge {
+  margin-inline: calc(-1 * var(--mantine-spacing-md));
+  border-block: 1px solid var(--constellation-border-subtle);
+}
+
+@media (min-width: $mantine-breakpoint-sm) {
+  .panelEdge {
+    margin-inline: calc(-1 * var(--mantine-spacing-lg));
+  }
+}
+
+.wrapAnywhere {
+  overflow-wrap: anywhere;
+}
+
+.identityRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px var(--mantine-spacing-md);
+}
+
+.identity {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.noShrink {
+  flex-shrink: 0;
+}

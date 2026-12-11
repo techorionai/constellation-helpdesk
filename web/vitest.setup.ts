@@ -14,6 +14,12 @@ afterEach(() => {
 });
 function matches(query: string): boolean {
   if (query.trim() === '') return true;
+  // A `max-width` query matches only after a test sets a width (`setViewportWidth`).
+  const max = /^\(max-width:\s*([\d.]+)(em|px)\)$/.exec(query.trim());
+  if (max) {
+    const width = viewport.__viewportWidth ?? 0;
+    return width > 0 && width <= Number(max[1]) * (max[2] === 'em' ? 16 : 1);
+  }
   const min = /^\(min-width:\s*([\d.]+)(em|px)\)$/.exec(query.trim());
   if (!min) return false;
   const px = Number(min[1]) * (min[2] === 'em' ? 16 : 1);

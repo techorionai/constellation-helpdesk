@@ -108,7 +108,7 @@ export function Bar({
   circle?: boolean;
 }) {
   return (
-    <Box h={lh} style={{ display: 'flex', alignItems: 'center' }}>
+    <Box h={lh} className={classes.barBox}>
       <Skeleton h={h} w={circle ? h : w} circle={circle} />
     </Box>
   );

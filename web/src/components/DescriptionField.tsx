@@ -1,19 +1,19 @@
 import { useEffect, useRef } from 'react';
-import { ActionIcon, Group, Spoiler, Text } from '@mantine/core';
+import { ActionIcon, Group, Paper, Spoiler, Text, Title } from '@mantine/core';
 import { IconPencil } from '@tabler/icons-react';
-import { ICON_SM, ICON_STROKE_SM } from '@techorionai/constellation-ui-kit';
+import { ICON_SM, ICON_STROKE } from '@techorionai/constellation-ui-kit';
 import classes from './DescriptionField.module.css';
 import { TextFieldEdit } from './TextFieldEdit';
 
-/** The height of 3 lines of text. The text of the page has a line height of 1.55 (D28). */
-const THREE_LINES = 72;
+/** The height of 3 lines of text with the size `sm` (line height 1.55). */
+const THREE_LINES = 65;
 
 /**
- * The description of a ticket (D28 of plan 024). The read view has the label "Description", the
- * text in a `Spoiler` with a maximum of 3 lines, and the "Edit description" button next to the
- * label, outside the `Spoiler`. The edit view is `TextFieldEdit`. An empty text of a ticket that
- * has a description gives an error, because the API cannot remove it. An empty text of a ticket
- * with no description closes the edit view with no request.
+ * The description of a ticket (UD8). The panel has the h2 "Description", the "Edit description"
+ * button, and the text in a `Spoiler` with a maximum of 3 lines. The edit view is
+ * `TextFieldEdit`. An empty text of a ticket that has a description gives an error, because the
+ * API cannot remove it. An empty text of a ticket with no description closes the edit view with
+ * no request.
  */
 export function DescriptionField({
   value,
@@ -44,25 +44,27 @@ export function DescriptionField({
 
   if (editing) {
     return (
-      <TextFieldEdit
-        label="Description"
-        value={value}
-        multiline
-        onSave={onSave}
-        validate={validate}
-        onClose={() => {
-          restoreFocus.current = true;
-          onEditingChange(false);
-        }}
-      />
+      <Paper p={{ base: 'md', sm: 'lg' }}>
+        <TextFieldEdit
+          label="Description"
+          value={value}
+          multiline
+          onSave={onSave}
+          validate={validate}
+          onClose={() => {
+            restoreFocus.current = true;
+            onEditingChange(false);
+          }}
+        />
+      </Paper>
     );
   }
   return (
-    <section aria-labelledby="ticket-description-label">
-      <Group gap="xs" align="center">
-        <Text size="sm" c="dimmed" id="ticket-description-label">
+    <Paper p={{ base: 'md', sm: 'lg' }} component="section" aria-labelledby="ticket-description-label">
+      <Group justify="space-between" mb={6} wrap="nowrap">
+        <Title order={2} id="ticket-description-label">
           Description
-        </Text>
+        </Title>
         {canEdit ? (
           <ActionIcon
             ref={button}
@@ -71,17 +73,21 @@ export function DescriptionField({
             aria-label="Edit description"
             onClick={() => onEditingChange(true)}
           >
-            <IconPencil size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
+            <IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
           </ActionIcon>
         ) : null}
       </Group>
       {value === '' ? (
-        <Text c="dimmed">No description</Text>
+        <Text size="sm" c="dimmed">
+          No description
+        </Text>
       ) : (
         <Spoiler maxHeight={THREE_LINES} showLabel="Show all" hideLabel="Show less">
-          <Text className={classes.text}>{value}</Text>
+          <Text size="sm" className={classes.text}>
+            {value}
+          </Text>
         </Spoiler>
       )}
-    </section>
+    </Paper>
   );
 }

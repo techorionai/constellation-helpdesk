@@ -1,15 +1,29 @@
 .item {
   list-style: none;
+  padding-block: var(--mantine-spacing-md);
 }
 
-/* A reply differs from a customer message by more than the color (guideline 13.10). */
+/* A reply of the help desk has the raised surface (D13). The surface differs from the canvas in both schemes. */
 .outbound {
-  background-color: var(--mantine-color-default-hover);
-  border-inline-start: calc(0.1875rem * var(--mantine-scale)) solid
-    var(--mantine-primary-color-filled);
+  padding-inline: var(--mantine-spacing-md);
+  margin-block: 4px;
+  background: var(--constellation-surface-raised);
+  border: 1px solid var(--constellation-border-subtle);
+  border-radius: var(--mantine-radius-md);
 }
 
 .body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The avatar of an agent actor: a violet tile with the robot icon. Violet is only for agents (13.3). */
+.agentAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--mantine-color-violet-light);
+  color: var(--mantine-color-violet-light-color);
 }
