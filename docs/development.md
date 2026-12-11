@@ -13,7 +13,7 @@ The option `-race` needs a C compiler. A machine with no compiler runs the tests
 
 The commands of the web UI are in `web/`. They need Node.js 22 or later (CI uses 26).
 
-The web UI uses these packages, with exact versions: `constellation-ui-kit` `v0.6.0` (a release tarball), the Mantine packages `core`, `hooks`, `form`, `dates`, `notifications`, `modals`, `spotlight`, and `nprogress`, `@tabler/icons-react`, `dayjs`, `@tanstack/react-query`, `zod` (v4), `openapi-fetch`, and `react-router`. The dev dependencies `postcss`, `postcss-preset-mantine`, and `postcss-simple-vars` process the CSS modules. All `@mantine/*` packages must have the same version. Use the Mantine version of the kit (now `9.9.0`). The unit tests run in the time zone UTC (`vitest.config.ts`).
+The web UI uses these packages, with exact versions: `constellation-ui-kit` `v0.8.0` (a release tarball), the Mantine packages `core`, `hooks`, `form`, `dates`, `notifications`, `modals`, `spotlight`, and `nprogress`, `@tabler/icons-react`, `dayjs`, `@tanstack/react-query`, `zod` (v4), `openapi-fetch`, and `react-router`. The dev dependencies `postcss`, `postcss-preset-mantine`, and `postcss-simple-vars` process the CSS modules. All `@mantine/*` packages must have the same version. Use the Mantine version of the kit (now `9.9.0`). The unit tests run in the time zone UTC (`vitest.config.ts`).
 
 | Task | Command |
 | ---- | ------- |
