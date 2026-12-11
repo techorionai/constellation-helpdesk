@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import { renderApp } from '../test/render';
-import { ChannelBadge } from './ChannelBadge';
+import { channelLabel } from '../lib/status';
 import { MessageItem, type TicketMessage } from './MessageItem';
 
 function messageOf(extra: Record<string, unknown>): TicketMessage {
@@ -18,9 +18,8 @@ function messageOf(extra: Record<string, unknown>): TicketMessage {
 
 describe('channel and message of the web form', () => {
   // U9
-  it('U9 the badge of the channel web is "Web form"', () => {
-    renderApp(<ChannelBadge channel="web" />);
-    expect(screen.getByText('Web form')).toBeInTheDocument();
+  it('U9 the text of the channel web is "Web form"', () => {
+    expect(channelLabel('web')).toBe('Web form');
   });
 
   // U9
@@ -76,38 +75,43 @@ describe('reply author', () => {
   it('47-U9 a reply of a user shows a person label and no badge for the author', () => {
     show(reply({ authorType: 'user' }));
     expect(screen.getByText('User 0190f0e0')).toBeInTheDocument();
-    expect(badges()).toEqual(['Sent']);
+    // 47-U10: the role tag of a person is the gray tag "Staff". The delivery state "Sent" is text.
+    expect(badges()).toEqual(['Staff']);
+    expect(screen.getByText('Sent')).toBeInTheDocument();
     expect(document.querySelector('.mantine-Avatar-root')).not.toBeNull();
+    expect(screen.getByText('User 0190f0e0')).toHaveStyle({ fontWeight: '500' });
   });
 
   // 47-U9
   it('47-U9 a reply of an agent for a user keeps the attribution badge', () => {
     show(reply({ authorType: 'agent', actId: AGENT }));
-    const author = screen.getByText('for').parentElement!;
-    expect(author).toHaveTextContent(/Agent 0190f0e0\s*for\s*User 0190f0e0/);
+    expect(screen.getByText('Agent 0190f0e0')).toBeInTheDocument();
+    expect(badges()).toEqual(['Agent']);
+    expect(screen.getByText('for User 0190f0e0')).toBeInTheDocument();
     expect(document.querySelector('.tabler-icon-robot')).not.toBeNull();
   });
 
-  it('a reply with no authorType shows a user label', () => {
+  it('U10 a reply with no authorType shows a user label', () => {
     show(reply({}));
     expect(screen.getByText('User 0190f0e0')).toBeInTheDocument();
   });
 
-  it('a reply of the current user shows the name of the user', () => {
+  it('U10 a reply of the current user shows the name of the user', () => {
     show(reply({ authorType: 'user', authorId: 'test-user' }));
     expect(screen.getByText('Test User')).toBeInTheDocument();
   });
 
-  it('a reply with no authorId shows the text "Unknown" and no ID', () => {
+  it('U10 a reply with no authorId shows the text "Unknown" and no ID', () => {
     show(reply({ authorType: 'user', authorId: undefined }));
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.queryByText(/User /)).toBeNull();
   });
 
-  it('an agent reply with no authorId shows the agent badge with no "for" part', () => {
+  it('U10 an agent reply with no authorId shows the agent badge with no "for" part', () => {
     show(reply({ authorType: 'agent', actId: AGENT, authorId: undefined }));
-    expect(badges()).toContain('Agent 0190f0e0');
-    expect(screen.queryByText('for')).toBeNull();
+    expect(screen.getByText('Agent 0190f0e0')).toBeInTheDocument();
+    expect(badges()).toEqual(['Agent']);
+    expect(screen.queryByText(/^for /)).toBeNull();
   });
 
   // 47-U9 and 47-U33
@@ -123,7 +127,7 @@ describe('reply author', () => {
     expect(items[1]).toHaveAttribute('data-direction', 'outbound');
     expect(items[0]!.className).not.toBe(items[1]!.className);
     expect(items[0]).toHaveTextContent('Customer');
-    expect(items[1]).toHaveTextContent('Reply');
+    expect(items[1]).toHaveTextContent('Staff');
   });
 
   // 47-U21
@@ -138,7 +142,7 @@ describe('reply author', () => {
       </ul>,
     );
     expect(screen.getAllByText('Carla Customer')).toHaveLength(1);
-    expect(screen.getAllByText('Customer')).toHaveLength(2);
+    expect(screen.getAllByText('Customer')).toHaveLength(1);
   });
 
   // 47-U33
@@ -150,6 +154,101 @@ describe('reply author', () => {
         ))}
       </ul>,
     );
-    expect(badges()).toEqual(['Pending', 'Accepted', 'Sent', 'Failed']);
+    // U19: only "Pending" and "Failed" are badges. "Accepted" and "Sent" are dimmed text with a check.
+    const delivery = badges().filter((text) => text !== 'Staff');
+    expect(delivery).toEqual(['Pending', 'Failed']);
+    expect(screen.getByText('Accepted')).toBeInTheDocument();
+    expect(screen.getByText('Sent')).toBeInTheDocument();
+    expect(document.querySelectorAll('.tabler-icon-check')).toHaveLength(2);
+  });
+});
+
+describe('role tags (UD27)', () => {
+  const AGENT = '0190f0e0-0000-7000-8000-00000000b002';
+  const USER = '0190f0e0-0000-7000-8000-00000000a001';
+  const tags = () =>
+    [...document.querySelectorAll('.mantine-Badge-root')].map((b) => b.textContent);
+  const show = (extra: Record<string, unknown>) =>
+    renderApp(
+      <ul>
+        <MessageItem
+          message={messageOf({
+            kind: 'agent_reply',
+            authorId: USER,
+            deliveryStatus: 'accepted',
+            ...extra,
+          })}
+        />
+      </ul>,
+    );
+
+  // U10
+  it('U10 service and workflow replies have a gray tag, an unknown kind has the tag "Message"', () => {
+    show({ authorType: 'service' });
+    expect(tags()).toEqual(['Service']);
+  });
+
+  it('U10 a workflow reply has the tag "Workflow"', () => {
+    show({ authorType: 'workflow' });
+    expect(tags()).toEqual(['Workflow']);
+  });
+
+  it('U10 an agent reply has the tag "Agent" with the robot icon and the raised class', () => {
+    show({ authorType: 'agent', authorId: AGENT });
+    expect(tags()).toEqual(['Agent']);
+    expect(document.querySelector('.tabler-icon-robot')).not.toBeNull();
+    expect(screen.getByRole('listitem').className).toContain('outbound');
+  });
+
+  it('U10 an unknown kind has the tag "Message" and the raised surface', () => {
+    renderApp(
+      <ul>
+        <MessageItem message={messageOf({ kind: 'note' })} />
+      </ul>,
+    );
+    expect(tags()).toEqual(['Message']);
+    expect(screen.getByRole('listitem').className).toContain('outbound');
+  });
+
+  // U19
+  it('U19 an unknown delivery state is dimmed text with no badge and no icon', () => {
+    show({ deliveryStatus: 'bounced' });
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(tags()).toEqual(['Staff']);
+    expect(document.querySelector('.tabler-icon-check')).toBeNull();
+  });
+});
+
+describe('message header at 375 px (R17)', () => {
+  it('R17 the time and the delivery state are one nowrap unit, with no separator dot below sm', () => {
+    (window as unknown as { __viewportWidth?: number }).__viewportWidth = 375;
+    try {
+      renderApp(
+        <ul>
+          <MessageItem
+            message={messageOf({
+              kind: 'agent_reply',
+              authorType: 'user',
+              authorId: '0190f0e0-0000-7000-8000-00000000b001',
+              deliveryStatus: 'sent',
+            })}
+          />
+        </ul>,
+      );
+      const time = document.querySelector('time')!;
+      expect(time.closest('[class*="meta"]')).not.toBeNull();
+      expect(screen.queryByText('\u00b7')).toBeNull();
+    } finally {
+      (window as unknown as { __viewportWidth?: number }).__viewportWidth = undefined;
+    }
+  });
+
+  it('R17 the header has the separator dot from sm', () => {
+    renderApp(
+      <ul>
+        <MessageItem message={messageOf({})} />
+      </ul>,
+    );
+    expect(screen.getByText('\u00b7')).toBeInTheDocument();
   });
 });

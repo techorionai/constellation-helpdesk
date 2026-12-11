@@ -144,17 +144,20 @@ function renderAuthed(path: string, scopes: readonly string[] = ADMIN_SCOPES) {
 
 describe('AuthedApp', () => {
   // U18
-  it('U18 the header has the app icon, the name, the Spotlight button, the scheme toggle, and the user menu in order', async () => {
+  it('U18 the header has the mark, the name, the Spotlight button, and the scheme toggle in order, and the navbar has the user menu', async () => {
     renderAuthed('/tickets');
     await screen.findByRole('heading', { name: 'Tickets' });
     const header = screen.getByRole('banner');
     const parts = [
-      header.querySelector('svg.tabler-icon-headset'),
-      within(header).getByText('Helpdesk'),
+      within(header).getByText('Help desk'),
       within(header).getByRole('button', { name: /search/i }),
       within(header).getByRole('button', { name: /color scheme/i }),
-      within(header).getByRole('button', { name: /User menu/ }),
     ];
+    // U1: the user menu is in the navigation landmark, not in the banner.
+    expect(within(header).queryByRole('button', { name: /User menu/ })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('navigation')).getByRole('button', { name: /User menu/ }),
+    ).toBeInTheDocument();
     for (const part of parts) expect(part).not.toBeNull();
     for (let i = 1; i < parts.length; i += 1) {
       const order = parts[i - 1]!.compareDocumentPosition(parts[i]!);
@@ -163,7 +166,7 @@ describe('AuthedApp', () => {
     expect(document.querySelectorAll('[aria-label="Page load progress"]')).toHaveLength(1);
   });
 
-  it('marks the link of the current page as active', async () => {
+  it('U2 marks the link of the current page as active', async () => {
     renderAuthed('/customers');
     const link = await screen.findByRole('link', { name: 'Customers' });
     expect(link).toHaveAttribute('data-active');
@@ -208,16 +211,14 @@ describe('AuthedApp', () => {
   });
 
   // U20
-  it('U20 each nav item has an icon of width 16', async () => {
+  it('U2 each nav item has an icon of width 18 and the navbar has the sections', async () => {
     renderAuthed('/tickets');
     await screen.findByRole('heading', { name: 'Tickets' });
     for (const name of ['Tickets', 'Customers', 'Teams', 'SLA policies']) {
       const link = screen.getByRole('link', { name });
-      expect(link.querySelector('svg')).toHaveAttribute('width', '16');
+      expect(link.querySelector('svg')).toHaveAttribute('width', '18');
     }
-    expect(screen.getByRole('link', { name: 'New ticket' }).querySelector('svg')).toHaveAttribute(
-      'width',
-      '16',
-    );
+    expect(screen.getByText('Directory')).toBeInTheDocument();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
   });
 });

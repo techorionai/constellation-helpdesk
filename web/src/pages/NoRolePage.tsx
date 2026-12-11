@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { Anchor, Box, Button, Center, Stack, Text, Title } from '@mantine/core';
-import { useAuth } from '@techorionai/constellation-ui-kit';
+import { Anchor, Box, Button, Group, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { IconLock } from '@tabler/icons-react';
+import { ICON_STROKE, useAuth } from '@techorionai/constellation-ui-kit';
+import classes from '../components/hd.module.css';
+import { BrandMark } from '../components/ui';
 import { NO_ROLE_TEXT } from '../components/messages';
 import { usePageTitle } from '../lib/pageTitle';
 
@@ -24,20 +27,32 @@ export function NoRolePage({
     heading.current?.focus();
   }, []);
   return (
-    <Box component="main">
-      <Center py="xl" px="md">
-        <Stack align="center" gap="xs">
-          <Title order={1} ref={heading} tabIndex={-1}>
-            {TITLE}
-          </Title>
-          <Text ta="center">{NO_ROLE_TEXT}</Text>
-          <Text ta="center">After the admin gives you a role, select Try again.</Text>
-          {description ? <Text c="dimmed" ta="center">{`Details: ${description}`}</Text> : null}
-          <Button onClick={() => void login('/tickets')}>Try again</Button>
-          <Text ta="center">For more help, see the section "Sign in" of the user guide.</Text>
-          <Anchor href={`${issuer.replace(/\/+$/, '')}/login/done`}>See your account</Anchor>
-        </Stack>
-      </Center>
+    <Box component="main" className={classes.public}>
+      <div className={classes.publicColumn}>
+        <BrandMark />
+        <Box className={classes.panel} p="xl">
+          <Stack gap="sm" align="flex-start">
+            <ThemeIcon variant="light" color="gray" size={40} radius="md" aria-hidden="true">
+              <IconLock size={22} stroke={ICON_STROKE} />
+            </ThemeIcon>
+            <Title order={1} ref={heading} tabIndex={-1}>
+              {TITLE}
+            </Title>
+            <Text size="sm">{NO_ROLE_TEXT}</Text>
+            <Text size="sm">After the admin gives you a role, select Try again.</Text>
+            {description ? <Text size="xs" c="dimmed">{`Details: ${description}`}</Text> : null}
+            <Group gap="md" mt="xs">
+              <Button onClick={() => void login('/tickets')}>Try again</Button>
+              <Anchor href={`${issuer.replace(/\/+$/, '')}/login/done`} size="sm">
+                See your account
+              </Anchor>
+            </Group>
+          </Stack>
+        </Box>
+        <Text size="xs" c="dimmed" mt="md">
+          For more help, see the section "Sign in" of the user guide.
+        </Text>
+      </div>
     </Box>
   );
 }

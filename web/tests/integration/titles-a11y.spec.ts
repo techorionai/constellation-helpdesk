@@ -120,7 +120,7 @@ test.describe('page titles, skip link, focus, and notifications', () => {
     const team = await userApiCall(page, 'POST', '/v1/teams', { name });
     expect(team.status).toBe(201);
     await page.reload();
-    await page.getByRole('button', { name: `Actions for team ${name}` }).click();
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Rename' }).click();
     const dialog = page.getByRole('dialog', { name: 'Rename team' });
     await dialog.getByRole('textbox', { name: 'Name' }).fill(`${name} B`);

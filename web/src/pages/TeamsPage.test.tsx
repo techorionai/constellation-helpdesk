@@ -73,15 +73,25 @@ const bodies = (requests: Recorded[], method: string) =>
   requests.filter((r) => r.method === method).map((r) => r.body);
 
 async function openMenu(name = 'Support') {
-  await userEvent.click(await screen.findByRole('button', { name: `Actions for team ${name}` }));
+  await userEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
 }
 
 async function openDrawer() {
   await userEvent.click(await screen.findByRole('button', { name: 'Support' }));
-  return screen.findByRole('dialog', { name: 'Team Support' });
+  return screen.findByRole('dialog', { name: 'Support' });
 }
 
 describe('TeamsPage', () => {
+  // U29
+  it('U29 shows the real column header row while the teams load', () => {
+    setup();
+    const status = screen.getByRole('status', { name: 'Loading teams' });
+    const headers = within(status)
+      .getAllByRole('columnheader', { hidden: true })
+      .map((th) => th.textContent);
+    expect(headers).toEqual(expect.arrayContaining(['Name', 'Members']));
+  });
+
   // U11
   it('U11 shows the skeleton, then the table', async () => {
     setup();
@@ -92,7 +102,8 @@ describe('TeamsPage', () => {
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((th) => th.textContent);
-    expect(headers).toEqual(['Name', 'Description', 'Members', 'Changed', 'Actions']);
+    // U20: no "Description" column. "Changed" shows from `sm`.
+    expect(headers).toEqual(['Name', 'Members', 'Actions']);
   });
 
   // U11
@@ -175,7 +186,7 @@ describe('TeamsPage', () => {
     setup();
     const opener = await screen.findByRole('button', { name: 'Support' });
     await userEvent.click(opener);
-    await screen.findByRole('dialog', { name: 'Team Support' });
+    await screen.findByRole('dialog', { name: 'Support' });
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(opener).toHaveFocus());
@@ -185,7 +196,7 @@ describe('TeamsPage', () => {
   it('U17 returns the focus to the button of the row menu when "Rename" closes', async () => {
     setup();
     await openMenu();
-    const trigger = await screen.findByRole('button', { name: 'Actions for team Support' });
+    const trigger = await screen.findByRole('button', { name: 'Actions for Support' });
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     await screen.findByRole('dialog', { name: 'Rename team' });
     await userEvent.keyboard('{Escape}');
@@ -229,7 +240,7 @@ describe('TeamsPage', () => {
     setup({ scopes: VIEWER_SCOPES });
     await screen.findByRole('table', { name: 'Teams' });
     expect(screen.queryByRole('button', { name: 'New team' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Actions for team/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Actions for / })).not.toBeInTheDocument();
     await userEvent.click(await openDrawerButton());
     await screen.findByRole('table', { name: 'Members of Support' });
     expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument();
@@ -366,7 +377,7 @@ describe('TeamsPage', () => {
     );
     expect(await screen.findByText('Team not found')).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Team Support' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('dialog', { name: 'Support' })).not.toBeInTheDocument(),
     );
   });
 
@@ -417,6 +428,14 @@ describe('TeamsPage members and cards (plan 025)', () => {
     expect(within(table).getByRole('button', { name: 'Remove Ada Agent' })).toBeInTheDocument();
   });
 
+  it('U12 the members table has the table border and the row hover', async () => {
+    setup();
+    await userEvent.click(await openDrawerButton());
+    const table = await screen.findByRole('table', { name: 'Members of Support' });
+    expect(table).toHaveAttribute('data-highlight-on-hover', 'true');
+    expect(table.closest('.mantine-datatable')).toHaveClass('mantine-datatable-with-border');
+  });
+
   it('U21 shows "Add me" only for a user that is not a member', async () => {
     setup();
     await userEvent.click(await openDrawerButton());
@@ -445,7 +464,7 @@ describe('TeamsPage members and cards (plan 025)', () => {
     ).toBeInTheDocument();
   });
 
-  it('U22 shows the cards with the member count and the dimmed texts', async () => {
+  it('U20 shows the description below the name, "No description", and a right aligned member count', async () => {
     setup({
       teams: [
         teamOf({ memberCount: 1 }),
@@ -453,12 +472,11 @@ describe('TeamsPage members and cards (plan 025)', () => {
       ],
     });
     await screen.findByRole('table', { name: 'Teams' });
-    const cards = document.querySelector<HTMLElement>('ul[aria-label="Teams"]')!;
-    expect(cards.className).toContain('mantine-hidden-from-sm');
-    const items = within(cards).getAllByRole('listitem', { hidden: true });
-    expect(within(items[0]!).getByText('1 member')).toBeInTheDocument();
-    expect(within(items[1]!).getByText('No members')).toBeInTheDocument();
-    expect(within(items[1]!).getByText('No description')).toBeInTheDocument();
+    const rows = within(screen.getByRole('table', { name: 'Teams' })).getAllByRole('row');
+    expect(rows[1]!.textContent).toContain('First line');
+    expect(within(rows[1]!).getByText('1')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('0')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('No description')).toBeInTheDocument();
   });
 
   it('U31 shows no write control to a viewer, and the members stay', async () => {
@@ -495,7 +513,7 @@ describe('TeamsPage members and cards (plan 025)', () => {
     await userEvent.click(await openDrawerButton());
     expect(await screen.findByText('Team not found')).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Team Support' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('dialog', { name: 'Support' })).not.toBeInTheDocument(),
     );
   });
 

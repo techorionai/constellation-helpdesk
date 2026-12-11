@@ -10,6 +10,7 @@ import {
   assignmentOf,
   customerOf,
   fakeApi,
+  setViewportWidth,
   jsonResponse,
   problemResponse,
   renderRoute,
@@ -59,6 +60,12 @@ function setup({
 const patches = (requests: Recorded[]) => requests.filter((r) => r.method === 'PATCH');
 const loaded = () => screen.findByRole('heading', { level: 1, name: '#1 Subject 1' });
 
+/** UD7: "Edit subject" is an item of the menu "More actions". */
+async function editSubject() {
+  await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit subject' }));
+}
+
 async function pick(button: string, option: string) {
   await userEvent.click(await screen.findByRole('button', { name: button }));
   await userEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
@@ -77,8 +84,8 @@ describe('TicketPage', () => {
       '/tickets',
     );
     expect(screen.getByRole('button', { name: /^Status: Open/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Priority: High priority/ })).toBeInTheDocument();
-    expect(screen.getByRole('complementary', { name: 'Ticket details' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Priority: High/ })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Details' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     for (const line of ['Status:', 'Priority:', 'Channel:', 'Customer:', 'Created:', 'Changed:']) {
       expect(screen.queryByText(line, { exact: false })).toBeNull();
@@ -92,13 +99,11 @@ describe('TicketPage', () => {
     expect(screen.queryAllByText('Subject 1')).toHaveLength(0);
     expect(screen.getAllByText(/Subject 1/)).toHaveLength(1);
     // The options of the dropdown are not values of the ticket.
-    const shown = screen
-      .getAllByText('High priority')
-      .filter((el) => !el.closest('[role="listbox"]'));
+    const shown = screen.getAllByText('High').filter((el) => !el.closest('[role="listbox"]'));
     expect(shown).toHaveLength(1);
-    const side = screen.getByRole('complementary', { name: 'Ticket details' });
+    const side = screen.getByRole('complementary', { name: 'Details' });
     expect(within(side).queryByText('Open')).toBeNull();
-    expect(within(side).queryByText('High priority')).toBeNull();
+    expect(within(side).queryByText('High')).toBeNull();
   });
 
   // 47-U3
@@ -191,13 +196,13 @@ describe('TicketPage', () => {
   it('47-U3 changes the priority and shows "Priority changed"', async () => {
     const { requests } = setup();
     await loaded();
-    await pick('Priority: High priority. Change priority', 'Urgent priority');
+    await pick('Priority: High. Change priority', 'Urgent');
     expect(await screen.findByText('Priority changed')).toBeInTheDocument();
     expect(screen.getByText('The priority is Urgent.')).toBeInTheDocument();
     expect(patches(requests)[0]?.body).toEqual({ priority: 'urgent' });
   });
 
-  it('shows the error below the badge for a failed status change and keeps the old value', async () => {
+  it('U6 shows the error below the badge for a failed status change and keeps the old value', async () => {
     setup({ patch: () => problemResponse(500, 'internal') });
     await loaded();
     await pick('Status: Open. Change status', 'Pending');
@@ -209,12 +214,12 @@ describe('TicketPage', () => {
   it('47-U7 edits the subject, sends only the subject, and Cancel sends nothing', async () => {
     const { requests } = setup();
     await loaded();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await editSubject();
     await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), ' more');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(patches(requests)).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Edit subject' })).toHaveFocus();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
+    await editSubject();
     await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), ' more');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Subject changed')).toBeInTheDocument();
@@ -253,13 +258,13 @@ describe('TicketPage', () => {
   });
 
   // 47-U28
-  it('47-U28 closes the subject edit with Escape and puts the focus on "Edit subject"', async () => {
+  it('47-U28 closes the subject edit with Escape and puts the focus on "More actions"', async () => {
     const { requests } = setup();
     await loaded();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await editSubject();
     await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'x{Escape}');
     expect(screen.queryByRole('textbox', { name: 'Subject' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Edit subject' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
     expect(patches(requests)).toHaveLength(0);
   });
 
@@ -272,7 +277,7 @@ describe('TicketPage', () => {
         }),
     });
     await loaded();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await editSubject();
     const input = screen.getByRole('textbox', { name: 'Subject' });
     await userEvent.type(input, 'x');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -285,7 +290,7 @@ describe('TicketPage', () => {
   it('47-U28 shows the subject rule error with no request for an empty subject', async () => {
     const { requests } = setup();
     await loaded();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await editSubject();
     await userEvent.clear(screen.getByRole('textbox', { name: 'Subject' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();
@@ -303,7 +308,7 @@ describe('TicketPage', () => {
     expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
     // The badges are plain, with a hidden label for a screen reader.
     expect(screen.getByText('Open')).toBeInTheDocument();
-    expect(screen.getByText('High priority')).toBeInTheDocument();
+    expect(screen.getByText('High')).toBeInTheDocument();
     expect(await axeCheck()).toHaveNoViolations();
   });
 
@@ -315,7 +320,7 @@ describe('TicketPage', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send and set status' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Status:/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit subject' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 
@@ -362,6 +367,29 @@ describe('TicketPage', () => {
     expect(screen.getAllByRole('status', { name: 'Loading the ticket' })).toHaveLength(1);
   });
 
+  // U29
+  it('U29 shows the triage card skeleton and the tab row skeleton at 375 px, and neither at 1280 px', () => {
+    const pending = () => fakeApi(() => new Promise<Response>(() => {})).api;
+    setViewportWidth(375);
+    const small = renderRoute(
+      <TicketPage />,
+      '/tickets/:ticketId',
+      `/tickets/${TICKET_ID}`,
+      pending(),
+    );
+    const root = screen.getByRole('status', { name: 'Loading the ticket' });
+    expect(root.querySelector('.mantine-Paper-root')).not.toBeNull();
+    expect(root.querySelector('[class*="tabsLine"]')).not.toBeNull();
+    small.unmount();
+    setViewportWidth(1280);
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, pending());
+    expect(
+      screen
+        .getByRole('status', { name: 'Loading the ticket' })
+        .querySelector('[class*="tabsLine"]'),
+    ).toBeNull();
+  });
+
   // 47-U25
   it('47-U25 shows the breadcrumb "Tickets" and "Try again" for a 503, and the ticket after the click', async () => {
     let calls = 0;
@@ -394,7 +422,7 @@ describe('TicketPage', () => {
     const { api } = fakeApi(() => problemResponse(404, 'ticket_not_found'));
     renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, api);
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(screen.getByText('The page that you want does not exist.')).toBeInTheDocument();
+    expect(screen.getByText(/^The page that you want does not exist\./)).toBeInTheDocument();
   });
 
   // U11
@@ -405,26 +433,27 @@ describe('TicketPage', () => {
   });
 
   // 47-U26
-  it('47-U26 shows the status and priority texts with a capital letter and the word "priority"', async () => {
+  it('47-U26 shows the status and priority texts with a capital letter', async () => {
     setup({ ticket: ticketOf(1, { priority: 'low' }) });
     await loaded();
     expect(screen.getAllByText('Open').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Low priority').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Low').length).toBeGreaterThan(0);
     expect(screen.queryByText('open')).toBeNull();
   });
 
   // 47-U30
   it.each([
-    ['email', /Created 1 Nov 2026, 10:00 by email\. Changed 1 Nov 2026, 10:00\./],
-    ['web', /Created 1 Nov 2026, 10:00 from the web form\. Changed/],
-    ['api', /Created 1 Nov 2026, 10:00 with the API\. Changed/],
-  ])('47-U30 shows the details text for the channel %s', async (channel, text) => {
+    ['email', 'Email'],
+    ['web', 'Web form'],
+    ['api', 'API'],
+  ])('47-U30 shows the channel %s as text, and the times in the details', async (channel, text) => {
     setup({ ticket: ticketOf(1, { channel }) });
     await loaded();
-    const side = screen.getByRole('complementary', { name: 'Ticket details' });
-    expect(side).toHaveTextContent(text);
-    expect(within(side).queryByText('Email')).toBeNull();
+    const side = screen.getByRole('complementary', { name: 'Details' });
+    expect(within(side).getByText(text)).toBeInTheDocument();
     expect(side.querySelectorAll('time')).toHaveLength(2);
+    expect(side).toHaveTextContent('Created');
+    expect(side).toHaveTextContent('Changed');
   });
 
   // 47-U31
@@ -436,6 +465,14 @@ describe('TicketPage', () => {
       `/customers/${CUSTOMER_ID}`,
     );
     expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+  });
+
+  // R15
+  it('R15 the customer link is underlined, so it differs from the email line without color', async () => {
+    setup();
+    await loaded();
+    const link = await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(link).toHaveAttribute('data-underline', 'always');
   });
 
   // 47-U31
@@ -500,7 +537,7 @@ describe('TicketPage', () => {
       ],
     });
     await loaded();
-    const side = screen.getByRole('complementary', { name: 'Ticket details' });
+    const side = screen.getByRole('complementary', { name: 'Details' });
     expect(await within(side).findByText('Due in 30 minutes')).toBeInTheDocument();
     expect(within(side).getByText('No target')).toBeInTheDocument();
     expect(within(side).getAllByRole('progressbar')).toHaveLength(1);
@@ -509,7 +546,7 @@ describe('TicketPage', () => {
   it('47-U13 shows one "No SLA" text for a ticket with no SLA', async () => {
     setup();
     await loaded();
-    const side = screen.getByRole('complementary', { name: 'Ticket details' });
+    const side = screen.getByRole('complementary', { name: 'Details' });
     expect(within(side).getByText('No SLA')).toBeInTheDocument();
     expect(within(side).queryByText('First response')).toBeNull();
   });
@@ -553,7 +590,7 @@ describe('TicketPage', () => {
     await loaded();
     await screen.findByRole('link', { name: 'Carla Customer' });
     expect(await axeCheck()).toHaveNoViolations();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit subject' }));
+    await editSubject();
     await userEvent.clear(screen.getByRole('textbox', { name: 'Subject' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Enter a subject.')).toBeInTheDocument();

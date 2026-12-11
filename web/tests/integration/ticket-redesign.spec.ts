@@ -169,15 +169,15 @@ test.describe('ticket detail and list redesign', () => {
     const ticket = await makeTicket(`Redesign assign ${stamp}`);
     await login(page, USERS.agent!, `/tickets/${ticket.id}`);
     const panel = ticketPanel(page);
-    await panel.getByRole('combobox', { name: 'Team' }).click();
+    await panel.getByRole('combobox', { name: /^Team:/ }).click();
     await page.getByRole('option', { name, exact: true }).click();
     await expect(page.getByText('Team changed')).toBeVisible();
-    await panel.getByRole('combobox', { name: 'Assignee' }).click();
+    await panel.getByRole('combobox', { name: /^Assignee:/ }).click();
     await page.getByRole('option', { name: 'Alice Agent (you)' }).click();
     await expect(page.getByText('Assignee changed')).toBeVisible();
     await page.reload();
-    await expect(panel.getByRole('combobox', { name: 'Team' })).toHaveValue(name);
-    await expect(panel.getByRole('combobox', { name: 'Assignee' })).toHaveValue(
+    await expect(panel.getByRole('combobox', { name: /^Team:/ })).toContainText(name);
+    await expect(panel.getByRole('combobox', { name: /^Assignee:/ })).toContainText(
       'Alice Agent (you)',
     );
     expect(problems).toEqual([]);
@@ -223,14 +223,24 @@ test.describe('ticket detail and list redesign', () => {
     await expect(cards).toBeVisible();
     await expect(page.locator('table')).toBeHidden();
     await expect(
-      cards.getByRole('link', { name: new RegExp(`#${ticket.number} Redesign width`) }),
+      cards.getByRole('link', { name: new RegExp(`Redesign width ${stamp}`) }),
     ).toBeVisible();
     await noScroll('list 375');
     await page.goto(`${ORIGIN}/tickets/${ticket.id}`);
     await expect(ticketHeading(page)).toBeVisible();
-    const conversation = await page.getByRole('region', { name: 'Conversation' }).boundingBox();
-    const side = await ticketPanel(page).boundingBox();
-    expect(side!.y).toBeGreaterThan(conversation!.y);
+    // I5: the triage card is above the tab list. The composer is in the "Conversation" tab, after the
+    // last message, and it is not sticky. The side panel is in the "Details" tab (D7, D17).
+    // The ticket has no team, so the assignee control is not a combobox. The team control is.
+    const triage = await page.getByRole('combobox', { name: /^Team:/ }).boundingBox();
+    const tabs = await page.getByRole('tab', { name: 'Conversation' }).boundingBox();
+    expect(triage!.y).toBeLessThan(tabs!.y);
+    const composer = page.getByRole('form', { name: 'Reply to the customer' });
+    await expect(composer).toBeVisible();
+    expect(await composer.evaluate((el) => getComputedStyle(el.parentElement!).position)).not.toBe(
+      'sticky',
+    );
+    await page.getByRole('tab', { name: 'Details' }).click();
+    await expect(ticketPanel(page)).toBeVisible();
     await noScroll('detail 375');
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${ORIGIN}/tickets`);
@@ -313,7 +323,7 @@ test.describe('ticket detail and list redesign', () => {
       await page.keyboard.press('Enter');
       // While the page loads, the focus stays on "Next page".
       if (i === 0) await expect(next).toBeFocused();
-      await expect(page.getByText(`Page ${i + 2}`, { exact: true })).toBeVisible();
+      await expect(page.getByText(new RegExp(`^${(i + 1) * 25 + 1} to \\d+$`))).toBeVisible();
     }
     await expect(next).toHaveCount(0);
     await expect(first).toBeFocused();

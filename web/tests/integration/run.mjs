@@ -166,8 +166,13 @@ try {
         HELPDESK_EXTRA: JSON.stringify({
           customer: { id: data.customer.id, name: data.customer.name, email: data.customer.email },
           changeTicket: { id: data.changeTicket.id, subject: data.changeTicket.subject },
-          // The token of agent-svc. The tests use it to check the API. It lives a short time.
-          serviceToken: data.token,
+          // The key of agent-svc. The tests use it to get a new token for each API check. A token
+          // lives a short time, and a run is longer than the life of one token.
+          agentClient: {
+            id: stack.clients['agent-svc'].id,
+            keyId: stack.clients['agent-svc'].keyId,
+            pem: stack.clients['agent-svc'].pem,
+          },
           userIds,
           valkey: stack.valkey,
           replyTickets: Object.fromEntries(

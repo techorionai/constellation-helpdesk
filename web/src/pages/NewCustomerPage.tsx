@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Button, Stack, TextInput } from '@mantine/core';
+import { TextInput } from '@mantine/core';
 import { schemaResolver, useForm } from '@mantine/form';
 import { useNavigate } from 'react-router';
-import { PageHeader } from '@techorionai/constellation-ui-kit';
 import { useCreateCustomer } from '../api/customers';
 import { applyProblem, type FormErrors } from '../api/problemToForm';
+import { FormPage } from '../components/FormPage';
 import { FormMessage } from '../components/messages';
 import { newCustomerSchema, type NewCustomerValues } from '../forms/schemas';
 import { notifySuccess } from '@techorionai/constellation-ui-kit';
@@ -40,19 +40,31 @@ export function NewCustomerPage() {
   }
 
   return (
-    <>
-      <PageHeader title="New customer" />
-      <form onSubmit={form.onSubmit(submit)} noValidate aria-label="New customer">
-        <Stack>
-          <TextInput label="Name" key={form.key('name')} {...form.getInputProps('name')} />
-          <TextInput label="Email" key={form.key('email')} {...form.getInputProps('email')} />
-          <TextInput label="Phone" key={form.key('phone')} {...form.getInputProps('phone')} />
-          <FormMessage errors={general} />
-          <Button type="submit" loading={create.isPending}>
-            Create customer
-          </Button>
-        </Stack>
-      </form>
-    </>
+    <FormPage
+      parent="Customers"
+      parentPath="/customers"
+      title="New customer"
+      description="The help desk links each new email from this address to the customer."
+      submitLabel="Create customer"
+      loading={create.isPending}
+      dirty={() => form.isDirty()}
+      onSubmit={form.onSubmit(submit)}
+    >
+      <TextInput label="Name" withAsterisk key={form.key('name')} {...form.getInputProps('name')} />
+      <TextInput
+        label="Email"
+        withAsterisk
+        key={form.key('email')}
+        {...form.getInputProps('email')}
+      />
+      <TextInput
+        label="Phone"
+        description="Optional."
+        w={{ base: '100%', sm: 320 }}
+        key={form.key('phone')}
+        {...form.getInputProps('phone')}
+      />
+      <FormMessage errors={general} />
+    </FormPage>
   );
 }

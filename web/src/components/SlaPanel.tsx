@@ -4,6 +4,7 @@ import {
   FIRST_RESPONSE_STOPPED_TEXT,
   NO_SLA_TEXT,
   SLA_LABELS,
+  shortTimerState,
   ticketSla,
   type SlaPolicy,
   type TicketSla,
@@ -19,11 +20,14 @@ export function SlaPanel({
   priority,
   policies,
   now,
+  hideResolution = false,
 }: {
   sla: TicketSla | undefined;
   priority: string;
   policies: readonly SlaPolicy[] | undefined;
   now?: number;
+  /** Hide the resolution timer, because the triage card shows it (UD6). */
+  hideResolution?: boolean;
 }) {
   const clock = useNow();
   const view = ticketSla(sla, priority, policies, now ?? clock);
@@ -37,14 +41,19 @@ export function SlaPanel({
   return (
     <Stack gap="md">
       <Stack gap={4}>
-        <TimerProgress label={SLA_LABELS.first_response} state={view.firstResponse} />
+        <TimerProgress
+          label={SLA_LABELS.first_response}
+          state={shortTimerState(view.firstResponse)}
+        />
         {view.firstResponseStopped ? (
           <Text size="xs" c="dimmed">
             {FIRST_RESPONSE_STOPPED_TEXT}
           </Text>
         ) : null}
       </Stack>
-      <TimerProgress label={SLA_LABELS.resolution} state={view.resolution} />
+      {hideResolution ? null : (
+        <TimerProgress label={SLA_LABELS.resolution} state={shortTimerState(view.resolution)} />
+      )}
     </Stack>
   );
 }

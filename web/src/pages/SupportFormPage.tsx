@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
-  Container,
   Skeleton,
   Stack,
   Text,
   TextInput,
   Textarea,
+  ThemeIcon,
   Title,
 } from '@mantine/core';
+import { IconAlertCircle, IconCircleCheck, IconSend } from '@tabler/icons-react';
+import { ICON_MD, ICON_SM, ICON_STROKE } from '@techorionai/constellation-ui-kit';
 import { schemaResolver, useForm } from '@mantine/form';
 import { useMutation } from '@tanstack/react-query';
 import { useHelpdeskApi } from '../api/ApiContext';
@@ -32,6 +35,8 @@ import {
 import { webFormSchema, type WebFormValues } from '../forms/schemas';
 import { runSolver } from '../workers/runSolver';
 import type { SolverInput } from '../workers/solve';
+import { BrandMark } from '../components/ui';
+import hd from '../components/hd.module.css';
 import classes from './SupportFormPage.module.css';
 import { usePageTitle } from '../lib/pageTitle';
 
@@ -228,23 +233,34 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
     content = <Text role="alert">{closed}</Text>;
   } else if (!loaded) {
     content = (
-      <Stack gap="md" role="status" aria-label="Loading the request form">
-        <Skeleton h="xl" />
-        <Skeleton h="xl" />
-        <Skeleton h="xl" />
-        <Skeleton h="8rem" />
-      </Stack>
+      <div role="status" aria-label="Loading the request form" className={hd.panel}>
+        <Stack gap="md" p="lg">
+          {[0, 1, 2, 3].map((i) => (
+            <Stack key={i} gap={4}>
+              <Skeleton h={10} w={i === 3 ? 72 : 56} />
+              <Skeleton h={i === 3 ? 150 : 36} />
+            </Stack>
+          ))}
+        </Stack>
+        <div className={hd.formActions}>
+          <Skeleton h={36} w={150} />
+        </div>
+      </div>
     );
   } else if (sentEmail !== null) {
     content = (
-      <Stack>
-        <Title order={2} ref={sentHeading} tabIndex={-1}>
-          Request sent
-        </Title>
-        <Text>{`We received your request. We reply by email to ${sentEmail}.`}</Text>
-        <div>
+      <Box className={hd.panel} p="lg">
+        <Stack gap="sm" align="flex-start">
+          <ThemeIcon variant="light" color="green" size={40} radius="md" aria-hidden="true">
+            <IconCircleCheck size={22} stroke={ICON_STROKE} />
+          </ThemeIcon>
+          <Title order={2} ref={sentHeading} tabIndex={-1}>
+            Request sent
+          </Title>
+          <Text size="sm">{`We received your request. We reply by email to ${sentEmail}.`}</Text>
           <Button
             variant="default"
+            mt="xs"
             onClick={() => {
               focusName.current = true;
               setSentEmail(null);
@@ -252,85 +268,107 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
           >
             Send another request
           </Button>
-        </div>
-      </Stack>
+        </Stack>
+      </Box>
     );
   } else {
     content = (
-      <>
-        <Text>{NEXT_STEP_TEXT}</Text>
-        <form
-          onSubmit={form.onSubmit((values) => void send(values))}
-          noValidate
-          aria-label="Request form"
-        >
-          <Stack>
+      <form
+        onSubmit={form.onSubmit((values) => void send(values))}
+        noValidate
+        aria-label="Request form"
+        className={hd.panel}
+      >
+        <Stack gap="md" p="lg">
+          <TextInput
+            label="Name"
+            withAsterisk
+            ref={nameInput}
+            autoComplete="name"
+            key={form.key('name')}
+            {...form.getInputProps('name')}
+          />
+          <TextInput
+            label="Email"
+            withAsterisk
+            type="email"
+            autoComplete="email"
+            description="We send the reply to this address."
+            key={form.key('email')}
+            {...form.getInputProps('email')}
+          />
+          <TextInput
+            label="Subject"
+            withAsterisk
+            key={form.key('subject')}
+            {...form.getInputProps('subject')}
+          />
+          <Textarea
+            label="Request"
+            withAsterisk
+            rows={6}
+            description="Tell us what happened and what you expected."
+            key={form.key('text')}
+            {...form.getInputProps('text')}
+          />
+          {/* D3 of #26: the hidden field. A person does not see it. A bot fills it. */}
+          <Box aria-hidden="true" className={classes.honeypot}>
             <TextInput
-              label="Name"
-              withAsterisk
-              ref={nameInput}
-              autoComplete="name"
-              key={form.key('name')}
-              {...form.getInputProps('name')}
+              label="Leave this field empty"
+              name="website"
+              tabIndex={-1}
+              autoComplete="off"
+              key={form.key('website')}
+              {...form.getInputProps('website')}
             />
-            <TextInput
-              label="Email"
-              withAsterisk
-              type="email"
-              autoComplete="email"
-              key={form.key('email')}
-              {...form.getInputProps('email')}
-            />
-            <TextInput
-              label="Subject"
-              withAsterisk
-              key={form.key('subject')}
-              {...form.getInputProps('subject')}
-            />
-            <Textarea
-              label="Request"
-              withAsterisk
-              rows={6}
-              key={form.key('text')}
-              {...form.getInputProps('text')}
-            />
-            {/* D3 of #26: the hidden field. A person does not see it. A bot fills it. */}
-            <Box aria-hidden="true" className={classes.honeypot}>
-              <TextInput
-                label="Leave this field empty"
-                name="website"
-                tabIndex={-1}
-                autoComplete="off"
-                key={form.key('website')}
-                {...form.getInputProps('website')}
-              />
-            </Box>
-            {errors?.text ? (
-              <Text role="alert" c="red">
-                {errors.text}
-              </Text>
-            ) : null}
-            {sending ? <Text role="status">Checking your request.</Text> : null}
-            <Button type="submit" loading={sending}>
-              Send request
-            </Button>
-          </Stack>
-        </form>
-      </>
+          </Box>
+          {errors?.text ? (
+            <Alert
+              color="red"
+              variant="light"
+              role="alert"
+              title={errors.text}
+              icon={<IconAlertCircle size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}
+            >
+              <Text size="sm">Your text is kept. Try again in a few minutes.</Text>
+            </Alert>
+          ) : null}
+          {sending ? <Text role="status">Checking your request.</Text> : null}
+        </Stack>
+        <div className={hd.formActions}>
+          <Button
+            type="submit"
+            loading={sending}
+            leftSection={<IconSend size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+          >
+            Send request
+          </Button>
+        </div>
+      </form>
     );
   }
 
+  // The confirmation gives the next step, so the sent state has no header description (DP22).
+  const sent = sentEmail !== null && closed === null && loaded;
   return (
-    <Container component="main" size="xs" py="xl">
-      <Stack>
+    <Box component="main" className={hd.public}>
+      <div className={hd.publicColumn}>
+        <BrandMark />
         {orgName !== '' ? (
-          <header>
-            <Text fw={600}>{orgName}</Text>
-          </header>
+          <Text size="sm" fw={500} c="dimmed" mb={4}>
+            {orgName}
+          </Text>
         ) : null}
         <Title order={1}>Contact support</Title>
+        {sent || closed !== null ? (
+          <Box mb="lg" />
+        ) : (
+          <Text c="dimmed" mt={6} mb="lg">
+            {NEXT_STEP_TEXT}
+          </Text>
+        )}
         {content}
-      </Stack>
-    </Container>
+      </div>
+    </Box>
   );
 }

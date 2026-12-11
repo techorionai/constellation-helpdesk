@@ -66,3 +66,28 @@ export function priorityBadgeLabel(priority: string): string {
 
 export const STATUS_VALUES: Status[] = ['open', 'pending', 'resolved', 'closed'];
 export const PRIORITY_VALUES: Priority[] = ['low', 'normal', 'high', 'urgent'];
+
+/** The text of a ticket channel. An unknown channel shows its raw value (D12). */
+export function channelLabel(channel: string): string {
+  return channel === 'api'
+    ? 'API'
+    : channel === 'email'
+      ? 'Email'
+      : channel === 'web'
+        ? 'Web form'
+        : channel;
+}
+
+/** The options of the status control of the ticket header. */
+export const STATUS_OPTIONS = STATUS_VALUES.map((value) => ({
+  value,
+  label: statusLabel(value),
+  color: statusColor(value),
+}));
+
+/** The options of the priority control of the ticket header. Each option has its level. */
+export const PRIORITY_OPTIONS = PRIORITY_VALUES.map((value) => ({
+  value,
+  label: priorityLabel(value),
+  priorityLevel: value,
+}));

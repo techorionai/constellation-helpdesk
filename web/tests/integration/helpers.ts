@@ -15,7 +15,7 @@ export const TICKETS = JSON.parse(process.env.HELPDESK_TICKETS ?? '[]') as {
 export const EXTRA = JSON.parse(process.env.HELPDESK_EXTRA ?? '{}') as {
   customer: { id: string; name: string; email: string };
   changeTicket: { id: string; subject: string };
-  serviceToken: string;
+  agentClient: { id: string; keyId: string; pem: string };
   userIds: Record<string, string>;
   valkey: { containerId: string; password: string };
   replyTickets: Record<string, { id: string; number: number; subject: string }>;
@@ -87,12 +87,24 @@ export async function login(page: Page, email: string, path = '/tickets') {
   await fillLogin(page, email);
 }
 
-/** Call the API with the token of the service client agent-svc. */
+/** The scopes of the service client agent-svc. */
+const SERVICE_SCOPES = [
+  'helpdesk:customer:read',
+  'helpdesk:customer:write',
+  'helpdesk:ticket:read',
+  'helpdesk:ticket:write',
+  'helpdesk:ticket:reply',
+];
+
+/**
+ * Call the API with the token of the service client agent-svc. Each call gets a new token,
+ * because a token lives a short time and a long run would use an expired token.
+ */
 export async function apiCall(method: string, path: string, body?: unknown) {
   const response = await fetch(`${ORIGIN}${path}`, {
     method,
     headers: {
-      authorization: `Bearer ${EXTRA.serviceToken}`,
+      authorization: `Bearer ${await adminToken(SERVICE_SCOPES, 'helpdesk', EXTRA.agentClient)}`,
       ...(body ? { 'content-type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -304,7 +316,7 @@ export function ticketHeading(page: Page, text?: string | RegExp) {
 
 /** The side panel of the ticket page. */
 export function ticketPanel(page: Page) {
-  return page.getByRole('complementary', { name: 'Ticket details' });
+  return page.getByRole('complementary', { name: 'Details' });
 }
 
 /** Change the status or the priority with the badge of the header. */
@@ -316,4 +328,10 @@ export async function chooseBadge(page: Page, field: 'Status' | 'Priority', opti
 /** The table of the ticket list. The cards below `sm` are in the DOM too, and CSS hides them. */
 export function ticketTable(page: Page) {
   return page.getByRole('table', { name: 'Tickets' });
+}
+
+/** Open an item of the menu "More actions" of the header (UD7), for example "Edit subject". */
+export async function openMoreAction(page: Page, item: string) {
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: item }).click();
 }

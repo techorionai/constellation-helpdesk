@@ -44,28 +44,28 @@ test.describe('lists, scopes, and Spotlight', () => {
     await login(page, USERS.agent!, '/tickets');
     await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
     await expect(rows(page)).toHaveCount(25);
-    await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 to 25', { exact: true })).toBeVisible();
     const page1 = await firstRow(page);
 
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page).toHaveURL(/pageToken=.+&page=2/);
-    await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+    await expect(page.getByText('26 to 50', { exact: true })).toBeVisible();
     await expect(table(page).getByRole('link').first()).not.toHaveText(page1);
     const page2 = await firstRow(page);
 
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page).toHaveURL(/page=3/);
-    await expect(page.getByText('Page 3', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^51 to \d+$/)).toBeVisible();
     await expect(ticketTable(page).getByText('Bulk ticket 01')).toBeVisible();
 
     await page.goBack();
     await expect(page).toHaveURL(/page=2/);
-    await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+    await expect(page.getByText('26 to 50', { exact: true })).toBeVisible();
     await expect(table(page).getByRole('link').first()).toHaveText(page2);
 
     await choose(page, 'Rows per page', '50');
     await expect(page).toHaveURL(`${ORIGIN}/tickets?pageSize=50`);
-    await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 to 50', { exact: true })).toBeVisible();
     await expect(rows(page)).toHaveCount(50);
     await expect(table(page).getByRole('link').first()).toHaveText(page1);
     expect(problems).toEqual([]);
@@ -78,7 +78,7 @@ test.describe('lists, scopes, and Spotlight', () => {
     const problems = watch(page);
     await login(page, USERS.agent!, '/tickets');
     await expect(ticketTable(page).getByText(TICKETS[0]!.subject)).toBeVisible();
-    await choose(page, 'Status', 'pending');
+    await choose(page, 'Status', 'Pending');
     await expect(page).toHaveURL(/status=pending/);
     await choose(page, 'SLA breached', 'Not breached');
     await expect(page).toHaveURL(/status=pending/);

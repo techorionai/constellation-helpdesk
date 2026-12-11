@@ -115,12 +115,16 @@ const panel = async () => {
   await waitFor(() =>
     expect(screen.queryByRole('status', { name: 'Loading the ticket' })).toBeNull(),
   );
-  await screen.findByRole('complementary', { name: 'Ticket details' });
-  return screen.getByRole('complementary', { name: 'Ticket details' });
+  await screen.findByRole('complementary', { name: 'Details' });
+  return screen.getByRole('complementary', { name: 'Details' });
 };
 
-async function choose(name: string, option: string) {
-  await userEvent.click(await screen.findByRole('combobox', { name }));
+// The kit `property` variant is a button with the role combobox and the name "<Label>: <value>. Change <label>".
+const assigneeBox = () => screen.getByRole('combobox', { name: /^Assignee:/ });
+const teamBox = () => screen.getByRole('combobox', { name: /^Team:/ });
+
+async function choose(name: 'Assignee' | 'Team', option: string) {
+  await userEvent.click(await screen.findByRole('combobox', { name: new RegExp(`^${name}:`) }));
   await userEvent.click(await screen.findByRole('option', { name: option, hidden: true }));
 }
 
@@ -133,7 +137,7 @@ describe('TicketPage assignment fields', () => {
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
     const requests = setup({ queryClient, ticket: ticketOf(1, { assignment: unassigned() }) });
     await panel();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeEnabled());
+    await waitFor(() => expect(assigneeBox()).toBeEnabled());
     await choose('Assignee', 'Agent 0190f0e0');
     await waitFor(() => expect(puts(requests)).toHaveLength(1));
     expect(puts(requests)[0]?.body).toEqual({ teamId: TEAM_ID, assigneeId: OTHER_ID });
@@ -155,9 +159,7 @@ describe('TicketPage assignment fields', () => {
   it('47-U6 changes the team, sends only the team, and shows that the ticket has no assignee', async () => {
     const requests = setup({ ticket: ticketOf(1, { assignment: assignmentOf() }) });
     await panel();
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Team' })).toHaveValue('Support'),
-    );
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Support'));
     await choose('Team', 'Billing');
     await waitFor(() => expect(puts(requests)).toHaveLength(1));
     expect(puts(requests)[0]?.body).toEqual({ teamId: OTHER_TEAM_ID });
@@ -169,16 +171,14 @@ describe('TicketPage assignment fields', () => {
   });
 
   // 47-U34
-  it('47-U34 sends {} for the clear button of the team and {teamId} for the clear button of the assignee', async () => {
+  it('47-U34 sends {} for the empty option of the team and {teamId} for the empty option of the assignee', async () => {
     const requests = setup({ ticket: ticketOf(1, { assignment: assignmentOf() }) });
     await panel();
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Assignee' })).toHaveValue('Ada Agent (you)'),
-    );
-    await userEvent.click(document.querySelector('button[aria-label="Clear assignee"]')!);
+    await waitFor(() => expect(assigneeBox()).toHaveTextContent('Ada Agent (you)'));
+    await choose('Assignee', 'Unassigned');
     await waitFor(() => expect(puts(requests)).toHaveLength(1));
     expect(puts(requests)[0]?.body).toEqual({ teamId: TEAM_ID });
-    await userEvent.click(document.querySelector('button[aria-label="Clear team"]')!);
+    await choose('Team', 'No team');
     await waitFor(() => expect(puts(requests)).toHaveLength(2));
     expect(puts(requests)[1]?.body).toEqual({});
   });
@@ -187,8 +187,8 @@ describe('TicketPage assignment fields', () => {
   it('47-U34 has the options "<name> (you)" and "Agent 0190f0e0", and shows no assignee select with no team', async () => {
     setup({ ticket: ticketOf(1, { assignment: assignmentOf() }) });
     await panel();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeEnabled());
-    await userEvent.click(screen.getByRole('combobox', { name: 'Assignee' }));
+    await waitFor(() => expect(assigneeBox()).toBeEnabled());
+    await userEvent.click(assigneeBox());
     expect(
       await screen.findByRole('option', { name: 'Ada Agent (you)', hidden: true }),
     ).toBeVisible();
@@ -201,7 +201,7 @@ describe('TicketPage assignment fields', () => {
     await panel();
     expect(await screen.findByText('Select a team first.')).toBeInTheDocument();
     expect(screen.getByText('Unassigned')).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Assignee' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /^Assignee:/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Assign to me' })).toBeNull();
   });
 
@@ -214,7 +214,7 @@ describe('TicketPage assignment fields', () => {
     expect(puts(requests)[0]?.body).toEqual({ teamId: TEAM_ID, assigneeId: 'me' });
     expect(await screen.findByText('Assignee changed')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Assign to me' })).toBeNull());
-    expect(await within(await panel()).findByDisplayValue('Ada Agent (you)')).toBeInTheDocument();
+    await waitFor(() => expect(assigneeBox()).toHaveTextContent('Ada Agent (you)'));
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(puts(requests)).toHaveLength(2));
     expect(puts(requests)[1]?.body).toEqual({ teamId: TEAM_ID });
@@ -247,10 +247,8 @@ describe('TicketPage assignment fields', () => {
       }),
     });
     await panel();
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Team' })).toHaveValue('Billing'),
-    );
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeEnabled());
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Billing'));
+    await waitFor(() => expect(assigneeBox()).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Assign to me' })).toBeNull();
     expect(notMember.some((r) => r.url.pathname.endsWith(`/${OTHER_TEAM_ID}/members`))).toBe(true);
   });
@@ -258,7 +256,7 @@ describe('TicketPage assignment fields', () => {
   it('47-U24 shows no "Assign to me" for the current assignee', async () => {
     setup({ ticket: ticketOf(1, { assignment: assignmentOf() }) });
     await panel();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeEnabled());
+    await waitFor(() => expect(assigneeBox()).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Assign to me' })).toBeNull();
   });
 
@@ -283,12 +281,12 @@ describe('TicketPage assignment fields', () => {
       put: () => problemResponse(422, 'assignee_not_member'),
     });
     await panel();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeEnabled());
+    await waitFor(() => expect(assigneeBox()).toBeEnabled());
     await choose('Assignee', 'Agent 0190f0e0');
     expect(
       await screen.findByText('This principal is not a member of the team.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Assignee' })).toHaveValue('');
+    expect(assigneeBox()).toHaveTextContent('Unassigned');
   });
 
   // U10
@@ -302,7 +300,7 @@ describe('TicketPage assignment fields', () => {
   });
 
   // 47-U35
-  it('47-U35 makes the team select searchable above 10 teams, and read only with a loader while it saves', async () => {
+  it('47-U35 makes the team list searchable above 10 teams, and busy with a loader while it saves', async () => {
     const many = Array.from({ length: 11 }, (_, i) =>
       i === 0
         ? teamOf()
@@ -317,21 +315,17 @@ describe('TicketPage assignment fields', () => {
     });
     setup({ ticket: ticketOf(1, { assignment: assignmentOf() }), teams: many, delay: gate });
     await panel();
-    const team = await screen.findByRole('combobox', { name: 'Team' });
-    await waitFor(() => expect(team).not.toHaveAttribute('readonly'));
-    // A searchable `Select` has an input that the user can type in.
-    expect(team).not.toHaveAttribute('readonly');
-    await choose('Team', 'Team 1');
-    await waitFor(() => expect(team).toHaveAttribute('readonly'));
-    expect(team).not.toBeDisabled();
-    expect(team).toHaveAttribute('aria-busy', 'true');
-    expect(document.querySelector('.mantine-Select-section .mantine-Loader-root')).not.toBeNull();
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Support'));
+    await userEvent.click(teamBox());
+    expect(await screen.findByRole('textbox', { name: 'Search team' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('option', { name: 'Team 1', hidden: true }));
+    await waitFor(() => expect(teamBox()).toHaveAttribute('aria-busy', 'true'));
     release();
-    await waitFor(() => expect(team).not.toHaveAttribute('readonly'));
+    await waitFor(() => expect(teamBox()).not.toHaveAttribute('aria-busy'));
   });
 
   // 47-U35 (10 teams)
-  it('47-U35 makes the team select not searchable with 10 teams', async () => {
+  it('47-U35 makes the team list not searchable with 10 teams', async () => {
     const ten = Array.from({ length: 10 }, (_, i) =>
       i === 0
         ? teamOf()
@@ -342,18 +336,17 @@ describe('TicketPage assignment fields', () => {
     );
     setup({ ticket: ticketOf(1, { assignment: assignmentOf() }), teams: ten });
     await panel();
-    const team = await screen.findByRole('combobox', { name: 'Team' });
-    await waitFor(() => expect(team).toHaveValue('Support'));
-    expect(team).toHaveAttribute('readonly');
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Support'));
+    await userEvent.click(teamBox());
+    await screen.findByRole('option', { name: 'Team 1', hidden: true });
+    expect(screen.queryByRole('textbox', { name: 'Search team' })).toBeNull();
   });
 
   // R10
   it('47-R10 says that the ticket has a new team when it had no assignee', async () => {
     const requests = setup({ ticket: ticketOf(1, { assignment: unassigned() }) });
     await panel();
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Team' })).toHaveValue('Support'),
-    );
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Support'));
     await choose('Team', 'Billing');
     await waitFor(() => expect(puts(requests)).toHaveLength(1));
     expect(await screen.findByText('Team changed')).toBeInTheDocument();
@@ -375,14 +368,8 @@ describe('TicketPage assignment fields', () => {
       teams: [teamOf()],
     });
     await panel();
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Team' })).toHaveValue('Billing'),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Assignee' })).toHaveValue(
-        'Agent 0190f0e0 (not a member)',
-      ),
-    );
+    await waitFor(() => expect(teamBox()).toHaveTextContent('Billing'));
+    await waitFor(() => expect(assigneeBox()).toHaveTextContent('Agent 0190f0e0 (not a member)'));
     expect(requests.some((r) => r.url.pathname === `/v1/teams/${OTHER_TEAM_ID}`)).toBe(true);
   });
 
@@ -404,7 +391,7 @@ describe('TicketPage assignment fields', () => {
       put: () => problemResponse(409, 'ticket_closed'),
     });
     await panel();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeEnabled());
+    await waitFor(() => expect(assigneeBox()).toBeEnabled());
     await choose('Assignee', 'Agent 0190f0e0');
     expect(
       await screen.findByText('This ticket is closed. It cannot be assigned.'),
@@ -444,7 +431,7 @@ describe('TicketPage assignment fields', () => {
       user: { sub: 'test-user', name: 'Test User' },
     });
     await panel();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Assignee' })).toBeEnabled());
+    await waitFor(() => expect(assigneeBox()).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Assign to me' })).not.toBeInTheDocument();
   });
 
@@ -460,7 +447,7 @@ describe('TicketPage assignment fields', () => {
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText('Problem internal')).toBeNull());
-    expect(screen.getByRole('combobox', { name: 'Team' })).toBeInTheDocument();
+    expect(teamBox()).toBeInTheDocument();
   });
 
   // 47-U39
@@ -488,7 +475,7 @@ describe('TicketPage assignment fields', () => {
     expect(screen.getByRole('heading', { level: 1, name: '#1 Subject 1' })).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('combobox', { name: 'Team' })).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: /^Team:/ })).toBeInTheDocument();
   });
 
   // U17
@@ -502,8 +489,8 @@ describe('TicketPage assignment fields', () => {
   // U17
   it('U17 has no axe violation as an admin', async () => {
     setup({ ticket: ticketOf(1, { assignment: assignmentOf() }) });
-    await screen.findByRole('combobox', { name: 'Team' });
-    await screen.findByRole('combobox', { name: 'Assignee' });
+    await screen.findByRole('combobox', { name: /^Team:/ });
+    await screen.findByRole('combobox', { name: /^Assignee:/ });
     expect((await axeCheck()).violations).toEqual([]);
   });
 });

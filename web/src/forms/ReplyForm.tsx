@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import { Button, Group, Menu, Stack, Textarea } from '@mantine/core';
-import { IconChevronDown } from '@tabler/icons-react';
+import { ActionIcon, Button, Group, Menu, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { IconChevronDown, IconSend } from '@tabler/icons-react';
 import {
   ICON_SM,
-  ICON_STROKE_SM,
+  ICON_STROKE,
   notifyError,
   notifySuccess,
   notifyUndo,
@@ -15,6 +15,7 @@ import { useUpdateTicket, type Ticket } from '../api/tickets';
 import { FormMessage } from '../components/messages';
 import { statusLabel, STATUS_VALUES } from '../lib/status';
 import { replySchema } from './schemas';
+import classes from '../components/hd.module.css';
 
 type Status = Ticket['status'];
 
@@ -49,12 +50,15 @@ export function ReplyForm({
   value,
   onChange,
   canSetStatus,
+  customerName,
 }: {
   ticket: Ticket;
   value: string;
   onChange: (value: string) => void;
   /** The user has the write scope, so the user can set the status with the reply (D15). */
   canSetStatus: boolean;
+  /** The name of the customer, for the placeholder. */
+  customerName?: string | undefined;
 }) {
   const reply = useReply(ticket.id);
   const update = useUpdateTicket();
@@ -122,11 +126,13 @@ export function ReplyForm({
       noValidate
       aria-label="Reply to the customer"
     >
-      <Stack gap="xs">
+      <Paper p="sm" className={classes.composer}>
         <Textarea
-          label="Reply"
-          description="The reply goes to the customer by email."
-          rows={4}
+          variant="unstyled"
+          aria-label="Reply"
+          placeholder={customerName ? `Write a reply to ${customerName}` : 'Write a reply'}
+          rows={3}
+          px={4}
           readOnly={pending}
           value={value}
           error={textError}
@@ -136,29 +142,46 @@ export function ReplyForm({
             onChange(event.currentTarget.value);
           }}
         />
-        <FormMessage errors={general} />
-        <Group gap="xs">
-          <Button type="submit" loading={pending}>
-            Send
-          </Button>
-          {canSetStatus ? (
-            <Menu position="top-start" withinPortal>
-              <Menu.Target>
-                <Button variant="default" aria-label="Send and set status" px="xs">
-                  <IconChevronDown size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {STATUS_VALUES.filter((status) => status !== ticket.status).map((status) => (
-                  <Menu.Item key={status} onClick={() => void send(status)}>
-                    {`Send and set ${statusLabel(status)}`}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-          ) : null}
+        <Stack gap="xs">
+          <FormMessage errors={general} />
+        </Stack>
+        <Group justify="space-between" gap="xs" mt={4} wrap="nowrap">
+          <Text size="xs" c="dimmed" truncate visibleFrom="sm" px={4}>
+            The reply goes to the customer by email.
+          </Text>
+          <Group gap={0} wrap="nowrap" ml="auto">
+            <Button
+              type="submit"
+              loading={pending}
+              leftSection={<IconSend size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+              {...(canSetStatus ? { className: classes.splitLeft } : {})}
+            >
+              Send
+            </Button>
+            {canSetStatus ? (
+              <Menu position="top-end" withinPortal>
+                <Menu.Target>
+                  <ActionIcon
+                    variant="filled"
+                    size={36}
+                    aria-label="Send and set status"
+                    className={classes.splitRight}
+                  >
+                    <IconChevronDown size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {STATUS_VALUES.filter((status) => status !== ticket.status).map((status) => (
+                    <Menu.Item key={status} onClick={() => void send(status)}>
+                      {`Send and set ${statusLabel(status)}`}
+                    </Menu.Item>
+                  ))}
+                </Menu.Dropdown>
+              </Menu>
+            ) : null}
+          </Group>
         </Group>
-      </Stack>
+      </Paper>
     </form>
   );
 }

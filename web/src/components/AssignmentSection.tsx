@@ -1,8 +1,13 @@
 import { useState } from 'react';
-import { Anchor, Button, Loader, Select, Stack, Text } from '@mantine/core';
+import type { ReactNode } from 'react';
+import { Anchor, Button, Stack, Text } from '@mantine/core';
+import { IconUser, IconUserCheck } from '@tabler/icons-react';
 import { useIsMutating, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import {
+  ICON_SM,
+  ICON_STROKE,
+  ICON_XS,
   InlineSelect,
   PersonAvatar,
   notifyError,
@@ -10,6 +15,7 @@ import {
   notifyUndo,
   useAuth,
   type Problem,
+  type PropertyListItem,
 } from '@techorionai/constellation-ui-kit';
 import { problemNotice, problemToForm } from '../api/problemToForm';
 import { teamKeys, useTeam, useTeamMembers, useTeams } from '../api/teams';
@@ -24,7 +30,7 @@ import { isUuid } from '../lib/ids';
 import { SCOPE } from '../lib/scopes';
 import { LoadError } from './messages';
 import { Person, principalName, principalType } from './Person';
-import classes from './SidePanel.module.css';
+import hd from './hd.module.css';
 import { SAVE_FAILED_TEXT } from './TextFieldEdit';
 
 export const CLOSED_ASSIGN_TEXT =
@@ -110,11 +116,11 @@ function useAssign(ticket: Ticket) {
 }
 
 /**
- * The action "Assign to me" of the header (D33). It shows only when the user has the write scope,
- * the ticket is open and has a team, the user is a member of the team, and the user is not the
- * assignee. In all other cases it is not in the DOM.
+ * The action "Assign to me" of the header (D33). It is available only when the user has the write
+ * scope, the ticket is open and has a team, the user is a member of the team, and the user is not
+ * the assignee. In all other cases `run` is `null`.
  */
-export function AssignToMeButton({ ticket }: { ticket: Ticket }) {
+export function useAssignToMe(ticket: Ticket): { run: (() => void) | null; pending: boolean } {
   const { user, hasScope } = useAuth();
   const teamId = ticket.assignment?.teamId ?? '';
   const eligible = hasScope(SCOPE.ticketWrite) && ticket.status !== 'closed' && teamId !== '';
@@ -127,20 +133,32 @@ export function AssignToMeButton({ ticket }: { ticket: Ticket }) {
     ticket.assignment?.assigneeId === user.sub ||
     !(members.data?.items ?? []).some((member) => member.principalId === user.sub)
   ) {
-    return null;
+    return { run: null, pending };
   }
+  return {
+    pending,
+    run: () => {
+      if (pending) return;
+      void change(
+        { teamId, assigneeId: 'me' },
+        'Assignee changed',
+        'The ticket is assigned to you.',
+      );
+    },
+  };
+}
+
+/** The button "Assign to me" of the header. It shows from `sm`. Below `sm` the menu has the item. */
+export function AssignToMeButton({ ticket }: { ticket: Ticket }) {
+  const { run, pending } = useAssignToMe(ticket);
+  if (!run) return null;
   return (
     <Button
       variant="default"
+      visibleFrom="sm"
       loading={pending}
-      onClick={() => {
-        if (pending) return;
-        void change(
-          { teamId, assigneeId: 'me' },
-          'Assignee changed',
-          'The ticket is assigned to you.',
-        );
-      }}
+      leftSection={<IconUserCheck size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+      onClick={run}
     >
       Assign to me
     </Button>
@@ -151,24 +169,38 @@ export function AssignToMeButton({ ticket }: { ticket: Ticket }) {
 function TeamRead({ ticket }: { ticket: Ticket }) {
   const teamId = ticket.assignment?.teamId ?? '';
   const team = useTeam(teamId, { enabled: teamId !== '' });
+  return teamId === '' ? (
+    <Text size="sm" c="dimmed">
+      No team
+    </Text>
+  ) : (
+    <Text size="sm">{team.data ? team.data.name : `Team ${teamId.slice(0, 8)}`}</Text>
+  );
+}
+
+/** The ring and the text of an empty assignee (UD3). */
+function UnassignedValue() {
   return (
-    <div>
-      <Text size="sm" c="dimmed">
-        Team
+    <span className={hd.ringText}>
+      <span className={hd.emptyAvatar} aria-hidden="true">
+        <IconUser size={ICON_XS} stroke={ICON_STROKE} />
+      </span>
+      <Text size="sm" c="dimmed" span>
+        Unassigned
       </Text>
-      <Text>
-        {teamId === '' ? 'No team' : team.data ? team.data.name : `Team ${teamId.slice(0, 8)}`}
-      </Text>
-    </div>
+    </span>
   );
 }
 
 /**
- * The team and the assignee of a ticket, for the side panel (D6, D29, D32). Each change saves at
- * once and shows `notifyUndo`. A user with no write scope, or a closed ticket, sees the read
- * views.
+ * The assignee and the team of a ticket as rows of a `PropertyList` (D6, D29, D32). Each change
+ * saves at once and shows `notifyUndo`. A user with no write scope, or a closed ticket, sees the
+ * read views. `notes` has the error texts and the hints that go below the list.
  */
-export function AssignmentFields({ ticket }: { ticket: Ticket }) {
+export function useAssignmentItems(ticket: Ticket): {
+  items: PropertyListItem[];
+  notes: ReactNode;
+} {
   const { user, hasScope } = useAuth();
   const canWrite = hasScope(SCOPE.ticketWrite);
   const closed = ticket.status === 'closed';
@@ -188,57 +220,56 @@ export function AssignmentFields({ ticket }: { ticket: Ticket }) {
   const members = useTeamMembers(teamId, { enabled: editable && teamId !== '' });
   const memberItems = members.data?.items ?? [];
 
+  const assigneeRead = assigneeId ? (
+    <Person id={assigneeId} type={assignment?.assigneeType} size="sm" />
+  ) : (
+    <UnassignedValue />
+  );
+
   if (!editable) {
-    return (
-      <Stack gap="md">
-        <TeamRead ticket={ticket} />
-        <div>
-          <Text size="sm" c="dimmed">
-            Assignee
-          </Text>
-          {assigneeId ? (
-            <Person id={assigneeId} type={assignment?.assigneeType} />
-          ) : (
-            <Text c="dimmed">Unassigned</Text>
-          )}
-        </div>
-        {canWrite && closed ? (
+    return {
+      items: [
+        { label: 'Assignee', value: assigneeRead },
+        { label: 'Team', value: <TeamRead ticket={ticket} /> },
+      ],
+      notes:
+        canWrite && closed ? (
           <Text size="xs" c="dimmed">
             {CLOSED_ASSIGN_TEXT}
           </Text>
-        ) : null}
-      </Stack>
-    );
+        ) : null,
+    };
   }
 
   if (teams.isPending) {
-    return (
-      <Text size="sm" c="dimmed" role="status">
-        Loading the team
-      </Text>
-    );
+    return {
+      items: [],
+      notes: (
+        <Text size="sm" c="dimmed" role="status">
+          Loading the team
+        </Text>
+      ),
+    };
   }
   if (teams.isError) {
-    return <LoadError problem={teams.error} onRetry={() => void teams.refetch()} />;
+    return {
+      items: [],
+      notes: <LoadError problem={teams.error} onRetry={() => void teams.refetch()} />,
+    };
   }
   if (teamItems.length === 0 && teamId === '') {
-    return (
-      <Stack gap="md">
+    return {
+      items: [{ label: 'Assignee', value: <UnassignedValue /> }],
+      notes: (
         <Text size="sm">
           No teams. An admin creates teams on the{' '}
-          <Anchor component={Link} to="/teams" underline="always" className={classes.link}>
+          <Anchor component={Link} to="/teams" underline="always">
             Teams page
           </Anchor>
           .
         </Text>
-        <div>
-          <Text size="sm" c="dimmed">
-            Assignee
-          </Text>
-          <Text c="dimmed">Unassigned</Text>
-        </div>
-      </Stack>
-    );
+      ),
+    };
   }
 
   const teamOptions = new Map<string, string>();
@@ -274,98 +305,94 @@ export function AssignmentFields({ ticket }: { ticket: Ticket }) {
 
   const teamPending = pending === 'team';
   const teamBusy = teamPending || busy;
-  return (
-    <Stack gap="md" className={classes.fields}>
-      <Select
-        label="Team"
-        placeholder="No team"
-        data={[...teamOptions].map(([value, name]) => ({ value, label: name }))}
-        value={teamId === '' ? null : teamId}
-        allowDeselect={false}
+  const teamRow = (
+    <InlineSelect
+      variant="property"
+      label="Team"
+      canEdit
+      clearable
+      emptyText="No team"
+      searchable={teamOptions.size > SEARCHABLE_FROM}
+      data={[...teamOptions].map(([value, name]) => ({ value, label: name }))}
+      value={teamId === '' ? null : teamId}
+      pending={teamPending}
+      {...(errors.team ? { error: errors.team } : {})}
+      onChange={(next) => {
+        if (teamBusy) return;
+        if (next === null) {
+          if (teamId !== '') save('team', {}, 'Team changed', 'The ticket has no team now.');
+        } else if (next !== teamId) {
+          save(
+            'team',
+            { teamId: next },
+            'Team changed',
+            assigneeId === '' ? 'The ticket has a new team.' : 'The ticket has no assignee now.',
+          );
+        }
+      }}
+    />
+  );
+  const assigneeRow =
+    teamId === '' ? (
+      <Stack gap={2}>
+        <UnassignedValue />
+        <Text size="xs" c="dimmed">
+          {SELECT_TEAM_FIRST_TEXT}
+        </Text>
+      </Stack>
+    ) : (
+      <InlineSelect
+        variant="property"
+        label="Assignee"
+        canEdit
         clearable
-        clearButtonProps={{ 'aria-label': 'Clear team' }}
-        searchable={teamOptions.size > SEARCHABLE_FROM}
-        readOnly={teamBusy}
-        aria-busy={teamPending || undefined}
-        rightSection={teamPending ? <Loader size={16} /> : undefined}
-        error={errors.team}
+        searchable
+        searchPlaceholder="Search people"
+        emptyText="Unassigned"
+        data={assigneeOptions}
+        value={assigneeId === '' ? null : assigneeId}
+        pending={pending === 'assignee'}
+        {...(errors.assignee ? { error: errors.assignee } : {})}
+        renderLeft={(id) => (
+          <PersonAvatar
+            type={principalType(assigneeTypes.get(id))}
+            size="sm"
+            {...(user && user.sub === id && user.name ? { name: user.name } : {})}
+          />
+        )}
         onChange={(next) => {
-          if (teamBusy) return;
           if (next === null) {
-            if (teamId !== '') save('team', {}, 'Team changed', 'The ticket has no team now.');
-          } else if (next !== teamId) {
             save(
-              'team',
-              { teamId: next },
-              'Team changed',
-              assigneeId === '' ? 'The ticket has a new team.' : 'The ticket has no assignee now.',
+              'assignee',
+              teamId !== '' ? { teamId } : {},
+              'Assignee changed',
+              'The ticket has no assignee now.',
+            );
+          } else {
+            save(
+              'assignee',
+              { teamId, assigneeId: next },
+              'Assignee changed',
+              'The ticket has a new assignee.',
             );
           }
         }}
       />
-      {members.isError ? (
-        <LoadError problem={members.error} onRetry={() => void members.refetch()} />
-      ) : null}
-      {currentTeam.isError ? (
-        <LoadError problem={currentTeam.error} onRetry={() => void currentTeam.refetch()} />
-      ) : null}
-      {teamId === '' ? (
-        <div>
-          <Text size="sm" c="dimmed">
-            Assignee
-          </Text>
-          <Text c="dimmed">Unassigned</Text>
-          <Text size="xs" c="dimmed">
-            {SELECT_TEAM_FIRST_TEXT}
-          </Text>
-        </div>
-      ) : (
-        <InlineSelect
-          label="Assignee"
-          canEdit
-          clearable
-          emptyText="Unassigned"
-          data={assigneeOptions}
-          value={assigneeId === '' ? null : assigneeId}
-          pending={pending === 'assignee'}
-          {...(errors.assignee ? { error: errors.assignee } : {})}
-          renderValue={(id) => (
-            <Person
-              id={id}
-              type={assigneeTypes.get(id)}
-              {...(user && user.sub === id
-                ? { suffix: '(you)' }
-                : notMember && id === assigneeId
-                  ? { suffix: '(not a member)' }
-                  : {})}
-            />
-          )}
-          renderLeft={(id) => (
-            <PersonAvatar
-              type={principalType(assigneeTypes.get(id))}
-              size="sm"
-              {...(user && user.sub === id && user.name ? { name: user.name } : {})}
-            />
-          )}
-          onChange={(next) => {
-            if (next === null) {
-              save(
-                'assignee',
-                teamId !== '' ? { teamId } : {},
-                'Assignee changed',
-                'The ticket has no assignee now.',
-              );
-            } else {
-              save(
-                'assignee',
-                { teamId, assigneeId: next },
-                'Assignee changed',
-                'The ticket has a new assignee.',
-              );
-            }
-          }}
-        />
-      )}
-    </Stack>
-  );
+    );
+  return {
+    items: [
+      { label: 'Assignee', value: assigneeRow },
+      { label: 'Team', value: teamRow },
+    ],
+    notes: (
+      <>
+        {members.isError ? (
+          <LoadError problem={members.error} onRetry={() => void members.refetch()} />
+        ) : null}
+        {currentTeam.isError ? (
+          <LoadError problem={currentTeam.error} onRetry={() => void currentTeam.refetch()} />
+        ) : null}
+      </>
+    ),
+  };
 }

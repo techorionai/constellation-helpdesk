@@ -1,7 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Drawer, Group, Skeleton, Stack, Table, Text } from '@mantine/core';
+import {
+  ActionIcon,
+  Box,
+  Button,
+  Group,
+  Skeleton,
+  Stack,
+  Text,
+  Title,
+  VisuallyHidden,
+} from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { ScopeGate, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
+import { DataTable } from 'mantine-datatable';
+import { IconUserMinus, IconUserPlus } from '@tabler/icons-react';
+import {
+  ICON_SM,
+  ICON_STROKE,
+  PersonAvatar,
+  ScopeGate,
+  dataTableDefaults,
+  useAuth,
+  type Problem,
+} from '@techorionai/constellation-ui-kit';
 import { problemNotice } from '../api/problemToForm';
 import {
   teamKeys,
@@ -18,14 +38,17 @@ import { notifyError, notifySuccess, notifyUndo } from '@techorionai/constellati
 import { SCOPE } from '../lib/scopes';
 import { AddMemberModal } from './AddMemberModal';
 import { LoadError } from './messages';
-import { Person, personText } from './Person';
+import { personText, principalType } from './Person';
+import { SettingsDrawer } from './SettingsDrawer';
 import { RelativeTime } from './Time';
+import classes from './hd.module.css';
 import { useRestoreFocus } from '../lib/useRestoreFocus';
 
 /** The drawer of one team: its members, "Add member", "Add me", and `Remove` (D5, D6). */
 export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () => void }) {
   useRestoreFocus();
-  const { user } = useAuth();
+  const { user, hasScope } = useAuth();
+  const canWrite = hasScope(SCOPE.teamWrite);
   const client = useQueryClient();
   const detail = useTeam(listed.id);
   const team = detail.data ?? listed;
@@ -107,72 +130,104 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
     body = <Text c="dimmed">This team has no members.</Text>;
   } else {
     body = (
-      <Table.ScrollContainer minWidth={0}>
-        <Table withTableBorder aria-label={`Members of ${team.name}`}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Member</Table.Th>
-              <Table.Th>Added</Table.Th>
-              <ScopeGate scope={SCOPE.teamWrite}>
-                <Table.Th>Actions</Table.Th>
-              </ScopeGate>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {members.data.items.map((member) => (
-              <Table.Tr key={member.principalId}>
-                <Table.Td>
-                  <Person id={member.principalId} type={member.principalType} />
-                </Table.Td>
-                <Table.Td>
-                  <RelativeTime value={member.addedAt} />
-                </Table.Td>
-                <ScopeGate scope={SCOPE.teamWrite}>
-                  <Table.Td>
-                    <Button
-                      variant="default"
-                      size="compact-sm"
+      <DataTable<TeamMember>
+        {...dataTableDefaults}
+        minHeight={0}
+        aria-label={`Members of ${team.name}`}
+        idAccessor="principalId"
+        records={members.data.items}
+        columns={[
+          {
+            accessor: 'member',
+            title: 'Member',
+            render: (member) => (
+              <Group gap={8} wrap="nowrap" align="center">
+                <PersonAvatar
+                  type={principalType(member.principalType)}
+                  size="sm"
+                  {...(user && user.sub === member.principalId && user.name
+                    ? { name: user.name }
+                    : {})}
+                />
+                <Box miw={0}>
+                  <Text size="sm" className={classes.wrapAnywhere}>
+                    {personText(member.principalId, member.principalType, user)}
+                  </Text>
+                  {/* Below sm, "Added" is a meta line below the name, not a column (DP8). */}
+                  <Box className={classes.meta} hiddenFrom="sm">
+                    Added <RelativeTime value={member.addedAt} />
+                  </Box>
+                </Box>
+              </Group>
+            ),
+          },
+          {
+            accessor: 'addedAt',
+            title: 'Added',
+            noWrap: true,
+            visibleMediaQuery: (theme) => `(min-width: ${theme.breakpoints.sm})`,
+            render: (member) => (
+              <Text size="sm" c="dimmed" component="span">
+                <RelativeTime value={member.addedAt} />
+              </Text>
+            ),
+          },
+          ...(canWrite
+            ? [
+                {
+                  accessor: 'remove',
+                  title: <VisuallyHidden>Actions</VisuallyHidden>,
+                  textAlign: 'right' as const,
+                  width: 52,
+                  render: (member: TeamMember) => (
+                    <ActionIcon
+                      variant="subtle"
+                      color="gray"
+                      loading={removing === member.principalId}
                       aria-label={`Remove ${personText(member.principalId, member.principalType, user)}`}
                       onClick={() => removeMember(member)}
-                      loading={removing === member.principalId}
                     >
-                      Remove
-                    </Button>
-                  </Table.Td>
-                </ScopeGate>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+                      <IconUserMinus size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                    </ActionIcon>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
     );
   }
 
   return (
-    <Drawer
-      opened
-      onClose={onClose}
-      closeButtonProps={{ 'aria-label': 'Close' }}
-      attributes={{ header: { role: 'presentation' } }}
-      title={`Team ${team.name}`}
-      position="right"
-      size="lg"
-    >
-      <Stack>
-        {team.description ? <Text>{team.description}</Text> : null}
-        <ScopeGate scope={SCOPE.teamWrite}>
-          <Group>
-            <Button onClick={() => setAdding(true)}>Add member</Button>
-            {user && isUuid(user.sub) && members.data && !isMember ? (
-              <Button variant="default" onClick={addMe} loading={add.isPending}>
-                Add me
+    <SettingsDrawer title={team.name} onClose={onClose}>
+      <Stack gap="lg">
+        <Text size="sm" c="dimmed">
+          {team.description ?? 'No description'}
+        </Text>
+        <Group justify="space-between" align="center">
+          <Title order={3}>Members</Title>
+          <ScopeGate scope={SCOPE.teamWrite}>
+            <Group gap="xs">
+              {user && isUuid(user.sub) && members.data && !isMember ? (
+                <Button variant="default" size="sm" onClick={addMe} loading={add.isPending}>
+                  Add me
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                leftSection={
+                  <IconUserPlus size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                }
+                onClick={() => setAdding(true)}
+              >
+                Add member
               </Button>
-            ) : null}
-          </Group>
-        </ScopeGate>
+            </Group>
+          </ScopeGate>
+        </Group>
         {body}
       </Stack>
       {adding ? <AddMemberModal teamId={listed.id} onClose={() => setAdding(false)} /> : null}
-    </Drawer>
+    </SettingsDrawer>
   );
 }

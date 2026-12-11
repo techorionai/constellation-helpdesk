@@ -104,12 +104,13 @@ test.describe('assignment and teams', () => {
     const problems = watch(page);
     await login(page, USERS.agent!, `/tickets/${freeTicket.id}`);
     const panel = ticketPanel(page);
-    await expect(panel.getByRole('combobox', { name: 'Team' })).toBeVisible();
-    await choose(page, 'Team', teamName);
+    await expect(panel.getByRole('combobox', { name: /^Team:/ })).toBeVisible();
+    await panel.getByRole('combobox', { name: /^Team:/ }).click();
+    await page.getByRole('option', { name: teamName, exact: true }).click();
     await expect(page.getByText('Team changed')).toBeVisible();
     await page.getByRole('button', { name: 'Assign to me' }).click();
     await expect(page.getByText('The ticket is assigned to you.')).toBeVisible();
-    await expect(panel.getByRole('combobox', { name: 'Assignee' })).toHaveValue(
+    await expect(panel.getByRole('combobox', { name: /^Assignee:/ })).toContainText(
       'Alice Agent (you)',
     );
     await expect
@@ -148,7 +149,7 @@ test.describe('assignment and teams', () => {
     await page.getByRole('dialog', { name: 'New team' }).getByLabel('Name').fill(name);
     await page.getByRole('button', { name: 'Create team' }).click();
     await expect(page.getByText('The team is created.')).toBeVisible();
-    await page.getByRole('button', { name: `Actions for team ${name}` }).click();
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Rename' }).click();
     await page
       .getByRole('dialog', { name: 'Rename team' })
@@ -156,7 +157,7 @@ test.describe('assignment and teams', () => {
       .fill(renamed);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('The changes to the team are saved.')).toBeVisible();
-    const count = () => page.getByRole('row').filter({ hasText: renamed }).getByRole('cell').nth(2);
+    const count = () => page.getByRole('row').filter({ hasText: renamed }).getByRole('cell').nth(1);
     await expect(count()).toHaveText('0');
 
     // Add the agent by ID.
@@ -194,7 +195,7 @@ test.describe('assignment and teams', () => {
     await expect(count()).toHaveText('1');
 
     // Delete the team.
-    await page.getByRole('button', { name: `Actions for team ${renamed}` }).click();
+    await page.getByRole('button', { name: `Actions for ${renamed}` }).click();
     await page.getByRole('menuitem', { name: 'Delete team' }).click();
     await page
       .getByRole('dialog', { name: 'Delete team' })
@@ -218,7 +219,7 @@ test.describe('assignment and teams', () => {
     });
     expect(assigned.status).toBe(200);
     await page.reload();
-    await page.getByRole('button', { name: `Actions for team ${name}` }).click();
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Delete team' }).click();
     const dialog = page.getByRole('dialog', { name: 'Delete team' });
     await dialog.getByRole('button', { name: 'Delete team' }).click();
@@ -241,7 +242,9 @@ test.describe('assignment and teams', () => {
       await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
       expect((await new AxeBuilder({ page }).analyze()).violations, `${scheme} teams`).toEqual([]);
       await page.goto(`${ORIGIN}/tickets/${assignedTicket.id}`);
-      await expect(ticketPanel(page).getByRole('combobox', { name: 'Team' })).toHaveValue(teamName);
+      await expect(ticketPanel(page).getByRole('combobox', { name: /^Team:/ })).toContainText(
+        teamName,
+      );
       expect((await new AxeBuilder({ page }).analyze()).violations, `${scheme} ticket`).toEqual([]);
     }
   });
@@ -261,10 +264,11 @@ test.describe('assignment and teams', () => {
     await page.getByRole('button', { name: 'Close' }).click();
     await noScroll('tickets');
     await page.goto(`${ORIGIN}/teams`);
-    await expect(page.locator('ul[aria-label="Teams"]')).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Teams' })).toBeVisible();
     await noScroll('teams');
     await page.goto(`${ORIGIN}/tickets/${assignedTicket.id}`);
-    await expect(ticketPanel(page).getByRole('combobox', { name: 'Team' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Details' }).click();
+    await expect(ticketPanel(page)).toBeVisible();
     await noScroll('ticket');
   });
 });

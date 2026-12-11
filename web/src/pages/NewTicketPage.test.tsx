@@ -42,7 +42,7 @@ const posts = (requests: Recorded[]) =>
 async function chooseCustomer() {
   await userEvent.click(screen.getByRole('combobox', { name: 'Customer' }));
   await userEvent.click(
-    await screen.findByRole('option', { name: 'Carla Customer (carla@example.com)', hidden: true }),
+    await screen.findByRole('option', { name: /^Carla Customer/, hidden: true }),
   );
 }
 
@@ -83,12 +83,41 @@ describe('NewTicketPage', () => {
     expect(await screen.findByText('This customer does not exist.')).toBeInTheDocument();
   });
 
+  // U27
+  it('U27 the option shows the name and the email, and the value shows the name only', async () => {
+    setup();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Customer' }));
+    const option = await screen.findByRole('option', { name: /^Carla Customer/, hidden: true });
+    expect(option).toHaveTextContent('Carla Customer');
+    expect(option).toHaveTextContent('carla@example.com');
+    await userEvent.click(option);
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue('Carla Customer');
+  });
+
+  // U27, R16
+  it('U27 R16 the customer field in the error state keeps the placeholder color rule', async () => {
+    setup();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'A subject');
+    await userEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByText('Choose a customer.')).toBeInTheDocument();
+    const input = screen.getByRole('combobox', { name: 'Customer' });
+    expect(input).toHaveAttribute('data-error', 'true');
+    expect(input.className).toContain('keepPlaceholder');
+  });
+
+  // R20
+  it('R20 the email lookup is one row with a field and a button that share the width rule', () => {
+    setup();
+    const field = screen.getByRole('textbox', { name: 'Find a customer by email' });
+    const row = field.closest('[class*="lookupField"]')!.parentElement!;
+    expect(row.className).toContain('lookup');
+    expect(row.querySelector('button[class*="lookupButton"]')).toHaveTextContent('Find customer');
+  });
+
   // U15
   it('U15 sets the customer from the query string', async () => {
     setup(`/tickets/new?customerId=${CUSTOMER_ID}`);
-    expect(
-      await screen.findByDisplayValue('Carla Customer (carla@example.com)'),
-    ).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Carla Customer')).toBeInTheDocument();
   });
 
   // U16
@@ -109,9 +138,7 @@ describe('NewTicketPage', () => {
     expect(
       await screen.findByText('Found: Carla Customer (carla@example.com)'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue(
-      'Carla Customer (carla@example.com)',
-    );
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue('Carla Customer');
   });
 
   // U24

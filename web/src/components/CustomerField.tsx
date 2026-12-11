@@ -1,9 +1,12 @@
 import { useState, type FocusEventHandler, type ReactNode } from 'react';
-import { Button, Group, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Select, Stack, Text, TextInput } from '@mantine/core';
+import { IconSearch } from '@tabler/icons-react';
+import { ICON_SM, ICON_STROKE } from '@techorionai/constellation-ui-kit';
 import { schemaResolver, useForm } from '@mantine/form';
 import { useCustomer, useCustomers, useLookupCustomer, type Customer } from '../api/customers';
 import { lookupSchema, type LookupValues } from '../forms/schemas';
 import { LoadError } from './messages';
+import hd from './hd.module.css';
 
 export interface CustomerFieldProps {
   /** `form.key('customerId')`. A change of the key shows a value that the form set. */
@@ -77,9 +80,20 @@ export function CustomerField({
     <Stack gap="xs">
       <Select
         key={inputKey}
+        classNames={{ input: hd.keepPlaceholder ?? '' }}
         label="Customer"
         placeholder="Choose a customer"
-        data={[...options.values()].map((c) => ({ value: c.id, label: label(c) }))}
+        // The value is the name only. Each option has the email as a second line (DP9).
+        data={[...options.values()].map((c) => ({ value: c.id, label: c.name }))}
+        renderOption={({ option }) => (
+          <div>
+            <Text size="sm">{option.label}</Text>
+            <Text size="xs" c="dimmed">
+              {options.get(option.value)?.email}
+            </Text>
+          </div>
+        )}
+        withAsterisk
         defaultValue={defaultValue === '' ? null : defaultValue}
         onChange={(next) => onChange(next ?? '')}
         onFocus={onFocus}
@@ -89,16 +103,24 @@ export function CustomerField({
         searchable
       />
       {list.isError ? <LoadError problem={list.error} onRetry={() => void list.refetch()} /> : null}
-      <Group align="flex-start" gap="xs">
+      <div className={hd.lookup}>
         <TextInput
+          className={hd.lookupField}
           label="Find a customer by email"
+          placeholder="name@example.com"
+          leftSection={<IconSearch size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
           key={lookupForm.key('email')}
           {...lookupForm.getInputProps('email')}
         />
-        <Button variant="default" mt="lg" onClick={find} loading={lookup.isPending}>
+        <Button
+          variant="default"
+          className={hd.lookupButton}
+          onClick={find}
+          loading={lookup.isPending}
+        >
           Find customer
         </Button>
-      </Group>
+      </div>
       {found ? <Text role="status">Found: {found}</Text> : null}
     </Stack>
   );
