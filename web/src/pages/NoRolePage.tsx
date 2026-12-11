@@ -40,9 +40,7 @@ export function NoRolePage({
             </Title>
             <Text size="sm">{NO_ROLE_TEXT}</Text>
             <Text size="sm">After the admin gives you a role, select Try again.</Text>
-            {description ? (
-              <Text size="xs" c="dimmed">{`Details: ${description}`}</Text>
-            ) : null}
+            {description ? <Text size="xs" c="dimmed">{`Details: ${description}`}</Text> : null}
             <Group gap="md" mt="xs">
               <Button onClick={() => void login('/tickets')}>Try again</Button>
               <Anchor href={`${issuer.replace(/\/+$/, '')}/login/done`} size="sm">

@@ -5,7 +5,6 @@ import { customerKeys } from '../api/customers';
 import { slaPolicyKeys } from '../api/slaPolicies';
 import { ticketKeys } from '../api/tickets';
 import { UNSAVED_TEXT, UNSAVED_TITLE } from '../forms/useUnsavedChangesGuard';
-import { formatDateTime } from '../lib/format';
 import {
   CUSTOMER_ID,
   TICKET_ID,
@@ -50,9 +49,18 @@ async function confirmModal() {
 }
 
 const loaded = () => screen.findByRole('heading', { level: 1, name: '#1 Subject 1' });
+/** UD7: the edit views of the subject, the name, and the email open from "More actions". */
+const openMenuItem = async (name: string) => {
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name }));
+};
 const editSubject = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit subject' }));
+  await openMenuItem('Edit subject');
   return screen.getByRole('textbox', { name: 'Subject' });
+};
+const openPolicy = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit the Urgent policy' }));
+  return screen.findByRole('textbox', { name: 'First response, amount' });
 };
 
 describe('The ticket page after new data of the ticket (R8)', () => {
@@ -63,7 +71,7 @@ describe('The ticket page after new data of the ticket (R8)', () => {
     await userEvent.type(input, ' more');
     state.current = { ...state.current, priority: 'low', updatedAt: LATER };
     await act(() => queryClient.invalidateQueries({ queryKey: ticketKeys.detail(TICKET_ID) }));
-    await screen.findByRole('button', { name: /^Priority: Low priority/ });
+    await screen.findByRole('button', { name: /^Priority: Low/ });
     expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('Subject 1 more');
   });
 
@@ -84,7 +92,7 @@ describe('The ticket page after new data of the ticket (R8)', () => {
     await userEvent.type(input, ' more');
     state.current = { ...state.current, priority: 'low', updatedAt: LATER };
     await act(() => queryClient.invalidateQueries({ queryKey: ticketKeys.detail(TICKET_ID) }));
-    await screen.findByRole('button', { name: /^Priority: Low priority/ });
+    await screen.findByRole('button', { name: /^Priority: Low/ });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Subject changed');
     const patch = requests.filter((r: Recorded) => r.method === 'PATCH');
@@ -150,7 +158,7 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
       api,
     );
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    await openMenuItem('Edit name');
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' B');
     await act(() => router.navigate('/customers'));
     await userEvent.click((await confirmModal()).getByRole('button', { name: 'Stay on page' }));
@@ -165,16 +173,13 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
       }),
     );
     const { router } = renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
-    await screen.findByRole('textbox', { name: 'First response, amount' });
+    await screen.findByRole('button', { name: 'Edit the Urgent policy' });
     await act(() => router.navigate('/tickets'));
     await screen.findByText('Other page');
     expect(screen.queryByRole('dialog', { name: UNSAVED_TITLE })).toBeNull();
 
     await act(() => router.navigate('/settings/sla'));
-    await userEvent.type(
-      await screen.findByRole('textbox', { name: 'First response, amount' }),
-      '0',
-    );
+    await userEvent.type(await openPolicy(), '0');
     await act(() => router.navigate('/tickets'));
     await userEvent.click((await confirmModal()).getByRole('button', { name: 'Leave page' }));
     await screen.findByText('Other page');
@@ -195,7 +200,8 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
       ['Edit email', 'Email'],
       ['Edit phone', 'Phone'],
     ] as const) {
-      await userEvent.click(screen.getByRole('button', { name: button }));
+      if (button === 'Edit email') await openMenuItem('Edit email');
+      else await userEvent.click(screen.getByRole('button', { name: button }));
       await userEvent.type(screen.getByRole('textbox', { name: box }), '1');
       await act(() => router.navigate('/customers'));
       await userEvent.click((await confirmModal()).getByRole('button', { name: 'Stay on page' }));
@@ -216,7 +222,7 @@ describe('The unsaved changes guard (R11, guideline 7.4)', () => {
       }),
     );
     const { router } = renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
-    const first = await screen.findByRole('textbox', { name: 'First response, amount' });
+    const first = await openPolicy();
     await userEvent.clear(first);
     await userEvent.type(first, '9999999');
     await screen.findByText('Enter a value from 1 minute to 365 days.');
@@ -239,7 +245,7 @@ describe('The customer page after new data of the customer (R9)', () => {
       api,
     );
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    await openMenuItem('Edit name');
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' B');
     state.current = { ...state.current, phone: '+49 999', updatedAt: LATER };
     await act(() => queryClient.invalidateQueries({ queryKey: customerKeys.detail(CUSTOMER_ID) }));
@@ -258,7 +264,7 @@ describe('The SLA policy sections after new data of the policies (R10)', () => {
     };
     const { api } = fakeApi(() => jsonResponse({ items: state.current }));
     const { queryClient } = renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
-    const input = await screen.findByRole('textbox', { name: 'First response, amount' });
+    const input = await openPolicy();
     await userEvent.clear(input);
     await userEvent.type(input, '30');
     state.current = [
@@ -270,9 +276,9 @@ describe('The SLA policy sections after new data of the policies (R10)', () => {
       },
     ];
     await act(() => queryClient.invalidateQueries({ queryKey: slaPolicyKeys.all }));
-    await screen.findByText(formatDateTime('2026-12-02T10:00:00Z'));
+    await screen.findByText('1 hour');
     expect(screen.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('30');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save policy' })).toBeInTheDocument();
   });
 });
 
@@ -286,9 +292,7 @@ describe('The customer field when the customer list fails (R12)', () => {
     renderRoute(<NewTicketPage />, '/tickets/new', `/tickets/new?customerId=${CUSTOMER_ID}`, api);
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue(
-        'Carla Customer (carla@example.com)',
-      ),
+      expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue('Carla Customer'),
     );
     expect(requests.some((r) => r.url.pathname === `/v1/customers/${CUSTOMER_ID}`)).toBe(true);
   });

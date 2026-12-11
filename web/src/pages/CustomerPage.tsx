@@ -174,13 +174,17 @@ function CustomerView({ customerId }: { customerId: string }) {
                 </Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Item
-                    leftSection={<IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+                    leftSection={
+                      <IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                    }
                     onClick={() => setEditing('name')}
                   >
                     Edit name
                   </Menu.Item>
                   <Menu.Item
-                    leftSection={<IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+                    leftSection={
+                      <IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                    }
                     onClick={() => setEditing('email')}
                   >
                     Edit email
@@ -368,7 +372,12 @@ function CustomerTickets({ customerId }: { customerId: string }) {
                 </Box>
               ),
             },
-            { accessor: 'status', title: 'Status', width: 100, render: () => <Bar w={58} h={20} /> },
+            {
+              accessor: 'status',
+              title: 'Status',
+              width: 100,
+              render: () => <Bar w={58} h={20} />,
+            },
             { accessor: 'priority', title: 'Priority', width: 92, render: () => <Bar w={52} /> },
             { accessor: 'sla', title: 'SLA', width: 176, render: () => <Bar w={110} /> },
           ]}
@@ -471,7 +480,12 @@ function CustomerTickets({ customerId }: { customerId: string }) {
               <Group gap={10} mt={6} className={classes.tightRows}>
                 <TicketStatusDot status={ticket.status} />
                 <TicketPriorityLabel priority={ticket.priority} />
-                <SlaText sla={ticket.sla} priority={ticket.priority} policies={policies} now={now} />
+                <SlaText
+                  sla={ticket.sla}
+                  priority={ticket.priority}
+                  policies={policies}
+                  now={now}
+                />
               </Group>
               <div className={classes.meta}>
                 #{ticket.number} · Created <RelativeTime value={ticket.createdAt} />

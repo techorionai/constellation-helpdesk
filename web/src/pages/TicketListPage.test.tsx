@@ -523,7 +523,9 @@ describe('TicketListPage cards, SLA, and pager (plan 024)', () => {
     await findLink(1);
     expect((await screen.findAllByText('Carla Customer')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Clear customer filter' })).toBeNull();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Remove the customer filter' })[0]!);
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Remove the customer filter' })[0]!,
+    );
     await waitFor(() => expect(where()).not.toHaveTextContent('customerId'));
     expect(where()).toHaveTextContent('priority=high');
   });

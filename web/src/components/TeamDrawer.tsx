@@ -215,7 +215,9 @@ export function TeamDrawer({ team: listed, onClose }: { team: Team; onClose: () 
               ) : null}
               <Button
                 size="sm"
-                leftSection={<IconUserPlus size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+                leftSection={
+                  <IconUserPlus size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                }
                 onClick={() => setAdding(true)}
               >
                 Add member

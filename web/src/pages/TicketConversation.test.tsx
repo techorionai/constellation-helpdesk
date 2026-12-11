@@ -57,17 +57,16 @@ function setup(ticket: Record<string, unknown>, items: unknown[] = messages) {
 
 describe('ticket page conversation', () => {
   // R-U6
-  it('R-U6 shows the channel in the details text and no channel badge on the ticket page', async () => {
+  it('R-U6 shows the channel as plain text on the ticket page, with no badge', async () => {
     setup(ticketOf(1, { channel: 'email' }));
     await screen.findByRole('heading', { level: 1, name: '#1 Subject 1' });
-    expect(screen.getByRole('complementary', { name: 'Ticket details' })).toHaveTextContent(
-      'by email',
-    );
-    expect(screen.queryByText('Email')).toBeNull();
+    const side = screen.getByRole('complementary', { name: 'Details' });
+    const channel = within(side).getByText('Email');
+    expect(channel.closest('.mantine-Badge-root')).toBeNull();
   });
 
   // R-U6
-  it('R-U6 shows the channel badge in the ticket list', async () => {
+  it('R-U6 shows no channel in the ticket list', async () => {
     setViewportWidth(1200);
     const { api } = fakeApi((r) =>
       r.url.pathname === '/v1/teams'
@@ -79,17 +78,15 @@ describe('ticket page conversation', () => {
     renderRoute(<TicketListPage />, '/tickets', '/tickets', api);
     await screen.findByRole('table', { name: 'Tickets' });
     const rows = within(screen.getByRole('table', { name: 'Tickets' })).getAllByRole('row');
-    expect(within(rows[1]!).getByText('Email')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('API')).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText('Email')).toBeNull();
+    expect(within(rows[2]!).queryByText('API')).toBeNull();
   });
 
   // R-U15
-  it('R-U15 shows no channel words for an unknown channel and no error', async () => {
+  it('R-U15 shows the raw text for an unknown channel and no error', async () => {
     setup(ticketOf(1, { channel: 'web_form' }));
     await screen.findByRole('heading', { level: 1, name: '#1 Subject 1' });
-    expect(screen.getByRole('complementary', { name: 'Ticket details' })).toHaveTextContent(
-      /Created .*\. Changed /,
-    );
+    expect(screen.getByRole('complementary', { name: 'Details' })).toHaveTextContent('web_form');
   });
 
   // R-U8
@@ -156,10 +153,10 @@ describe('ticket page conversation', () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent('Carla Customer');
     expect(items[0]).toHaveTextContent('Customer');
-    expect(items[1]).toHaveTextContent('Reply');
+    expect(items[1]).toHaveTextContent('Staff');
     expect(items[1]).toHaveTextContent('User 0190f0e0');
     expect(items[0]!.className).not.toBe(items[1]!.className);
-    // Only the delivery state is a badge. The authors are person labels.
+    // The customer has no tag. The reply has the role tag. "Sent" is dimmed text (UD10).
     expect(items[0]!.querySelectorAll('.mantine-Badge-root')).toHaveLength(0);
     expect(items[1]!.querySelectorAll('.mantine-Badge-root')).toHaveLength(1);
   });

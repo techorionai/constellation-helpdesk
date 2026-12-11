@@ -93,9 +93,7 @@ function TicketBreadcrumbs({ number }: { number?: number }) {
       <Anchor component={Link} to="/tickets" size="sm">
         Tickets
       </Anchor>
-      {number !== undefined ? (
-        <Text size="sm" c="dimmed">{`#${number}`}</Text>
-      ) : null}
+      {number !== undefined ? <Text size="sm" c="dimmed">{`#${number}`}</Text> : null}
     </Breadcrumbs>
   );
 }
@@ -191,7 +189,9 @@ function TicketContent({ data }: { data: Ticket }) {
                 </Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Item
-                    leftSection={<IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+                    leftSection={
+                      <IconPencil size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                    }
                     onClick={() => setEditingSubject(true)}
                   >
                     Edit subject
@@ -354,7 +354,12 @@ function TicketContent({ data }: { data: Ticket }) {
       <Divider color="var(--constellation-border-subtle)" />
       <Stack gap="md">
         <div className="constellation-overline">SLA</div>
-        <SlaPanel sla={data.sla} priority={data.priority} policies={policies} hideResolution={belowMd} />
+        <SlaPanel
+          sla={data.sla}
+          priority={data.priority}
+          policies={policies}
+          hideResolution={belowMd}
+        />
       </Stack>
       <Divider color="var(--constellation-border-subtle)" />
       <Stack gap="sm">
@@ -546,12 +551,7 @@ function TicketSkeleton() {
               </Stack>
             </Stack>
           </Paper>
-          <Group
-            gap="lg"
-            mb="md"
-            pb={10}
-            className={classes.tabsLine}
-          >
+          <Group gap="lg" mb="md" pb={10} className={classes.tabsLine}>
             <Bar w={96} h={12} />
             <Bar w={56} h={12} />
           </Group>

@@ -1,14 +1,5 @@
 import { useState } from 'react';
-import {
-  ActionIcon,
-  Anchor,
-  Box,
-  Button,
-  Group,
-  Menu,
-  Text,
-  VisuallyHidden,
-} from '@mantine/core';
+import { ActionIcon, Anchor, Box, Button, Group, Menu, Text, VisuallyHidden } from '@mantine/core';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useSearchParams } from 'react-router';
 import { IconDots, IconPlus, IconUsersGroup } from '@tabler/icons-react';

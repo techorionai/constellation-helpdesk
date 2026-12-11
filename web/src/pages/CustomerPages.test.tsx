@@ -14,6 +14,7 @@ import {
   type Recorded,
 } from '../test/render';
 import { SCOPE } from '../lib/scopes';
+import { MATCH_TEXT, NO_MATCH_TITLE } from './CustomerListPage';
 import { CustomerListPage } from './CustomerListPage';
 import { CustomerPage } from './CustomerPage';
 import { NewCustomerPage } from './NewCustomerPage';
@@ -56,13 +57,13 @@ describe('CustomerListPage', () => {
   it('U5 puts the page in the URL, and a page size change clears it', async () => {
     const requests = setup();
     await screen.findByRole('link', { name: 'Carla Customer' });
-    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByText('1 to 2')).toBeInTheDocument();
     expect(requests[0]?.url.searchParams.get('pageSize')).toBe('25');
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() =>
       expect(screen.getByTestId('where')).toHaveTextContent('pageToken=tok-2&page=2'),
     );
-    expect(await screen.findByText('Page 2')).toBeInTheDocument();
+    expect(await screen.findByText('26 to 26')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Rows per page' }));
     await userEvent.click(await screen.findByRole('option', { name: '50', hidden: true }));
     await waitFor(() =>
@@ -94,7 +95,7 @@ describe('CustomerListPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'No customers', level: 2 }),
     ).toBeInTheDocument();
-    expect(document.querySelector('svg.tabler-icon-address-book-off')).not.toBeNull();
+    expect(document.querySelector('svg.tabler-icon-address-book')).not.toBeNull();
   });
 
   // U5
@@ -138,15 +139,38 @@ describe('CustomerListPage', () => {
     expect(requests.at(-1)?.url.searchParams.get('pageToken')).toBe('tok-2');
   });
 
-  // I9 in a unit test: a found customer opens its page
-  it('opens the customer page for a found customer', async () => {
+  const search = () => screen.getByRole('textbox', { name: 'Find a customer by email' });
+
+  // U11, D9
+  it('U11 has a visible label and the placeholder, and no "Find customer" button', async () => {
+    setup();
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(search()).toHaveAttribute('placeholder', 'name@example.com');
+    expect(document.querySelector(`label[for="${search().id}"]`)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Find customer' })).toBeNull();
+  });
+
+  // U11, D9: a match shows one row. Typing does not change the route.
+  it('U11 shows one row for a match 300 ms after the last key, and opens the page on a select', async () => {
+    const requests = setup(() => jsonResponse(customerOf()));
+    await screen.findByRole('link', { name: 'Carla Customer' });
+    await userEvent.type(search(), 'carla@example.com');
+    expect(await screen.findByText(MATCH_TEXT)).toBeInTheDocument();
+    expect(requests.filter((r) => r.url.pathname === '/v1/customers:lookup')).toHaveLength(1);
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/customers$/);
+    expect(screen.queryByRole('link', { name: 'Second Customer' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Pages of customers' })).toBeNull();
+    await userEvent.click(
+      within(screen.getByRole('table')).getByRole('link', { name: 'Carla Customer' }),
+    );
+    await screen.findByText('Other page');
+    expect(screen.getByTestId('where')).toHaveTextContent(`/customers/${CUSTOMER_ID}`);
+  });
+
+  it('U11 opens the customer page for a match when the user pushes Enter', async () => {
     setup(() => jsonResponse(customerOf()));
     await screen.findByRole('link', { name: 'Carla Customer' });
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Find a customer by email' }),
-      'carla@example.com',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    await userEvent.type(search(), 'carla@example.com{Enter}');
     await screen.findByText('Other page');
     expect(screen.getByTestId('where')).toHaveTextContent(`/customers/${CUSTOMER_ID}`);
   });
@@ -159,33 +183,29 @@ describe('CustomerListPage', () => {
         : problemResponse(404, 'customer_not_found'),
     );
     await screen.findByRole('link', { name: 'Carla Customer' });
-    const field = screen.getByRole('textbox', { name: 'Find a customer by email' });
-    await userEvent.type(field, 'bad value');
-    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    await userEvent.type(search(), 'bad value{Enter}');
     expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
     expect(requests.some((r) => r.url.pathname === '/v1/customers:lookup')).toBe(false);
-    await userEvent.clear(field);
-    await userEvent.type(field, 'a@b.co');
-    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    await userEvent.clear(search());
+    await userEvent.type(search(), 'a@b.co');
+    await waitFor(() =>
+      expect(requests.some((r) => r.url.pathname === '/v1/customers:lookup')).toBe(true),
+    );
     expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
-    expect(requests.some((r) => r.url.pathname === '/v1/customers:lookup')).toBe(true);
   });
 
   // U10
-  it('U10 shows the schema error, then the text for an email that no customer has', async () => {
+  it('U10 shows the schema error on Enter, then the empty state for an email that no customer has', async () => {
     const requests = setup();
     await screen.findByRole('link', { name: 'Carla Customer' });
-    await userEvent.type(screen.getByRole('textbox', { name: 'Find a customer by email' }), 'x@');
-    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
+    await userEvent.type(search(), 'x@{Enter}');
     expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
     expect(requests.some((r) => r.url.pathname === '/v1/customers:lookup')).toBe(false);
-    await userEvent.clear(screen.getByRole('textbox', { name: 'Find a customer by email' }));
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Find a customer by email' }),
-      'nobody@example.com',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Find customer' }));
-    expect(await screen.findByText('No customer has this email address.')).toBeInTheDocument();
+    await userEvent.clear(search());
+    await userEvent.type(search(), 'nobody@example.com');
+    expect(await screen.findByRole('heading', { name: NO_MATCH_TITLE })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'New customer' }).length).toBeGreaterThan(0);
   });
 
   // U21
@@ -226,8 +246,10 @@ describe('CustomerListPage cards (plan 025)', () => {
     expect(cards.className).toContain('mantine-hidden-from-sm');
     const items = within(cards).getAllByRole('listitem', { hidden: true });
     expect(items).toHaveLength(2);
-    expect(within(items[0]!).getByText('+49 123')).toBeInTheDocument();
-    expect(within(items[1]!).getByText('No phone number')).toBeInTheDocument();
+    expect(items[0]!.textContent).toContain('+49 123');
+    expect(items[1]!.textContent).toContain('No phone number');
+    // 48-U31: each card has an avatar before the name.
+    expect(items[0]!.querySelector('.mantine-Avatar-root')).not.toBeNull();
     expect(
       screen.getByRole('table', { name: 'Customers' }).closest('.mantine-visible-from-sm'),
     ).not.toBeNull();
@@ -253,7 +275,18 @@ describe('CustomerPage', () => {
     renderRoute(<CustomerPage />, '/customers/:customerId', path, api, undefined, scopes);
     return requests;
   }
-  const ticketLink = (n: number) => screen.findByRole('link', { name: `#${n} Subject ${n}` });
+  const ticketLink = async (n: number) =>
+    within(await screen.findByRole('table', { name: 'Tickets of the customer' })).findByRole(
+      'link',
+      {
+        name: `Subject ${n}`,
+      },
+    );
+  /** UD7: "Edit name" and "Edit email" are items of the menu "More actions". */
+  const openMenuItem = async (name: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name }));
+  };
 
   // U1, U18
   it('U1 U18 shows the customer, 2 tickets, and the links', async () => {
@@ -261,8 +294,13 @@ describe('CustomerPage', () => {
     expect(await screen.findByRole('heading', { name: 'Carla Customer', level: 1 })).toBeVisible();
     // 48-U1: the record detail layout, no "Label: value" line, no "Save" button.
     expect(screen.getByRole('complementary', { name: 'Customer details' })).toBeInTheDocument();
-    expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+    // 48-U28: the email is below the h1, in two parts. The contact panel has no email row.
+    expect(screen.getByText('carla@')).toBeInTheDocument();
+    expect(screen.getByText('example.com')).toBeInTheDocument();
     expect(screen.queryByText(/^Email:/)).toBeNull();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Customer details' })).queryByText('Email'),
+    ).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.getAllByText('Carla Customer')).toHaveLength(1);
     expect(await ticketLink(1)).toHaveAttribute('href', `/tickets/${ticketOf(1).id}`);
@@ -294,14 +332,16 @@ describe('CustomerPage', () => {
     const table = within(screen.getByRole('table', { name: 'Tickets of the customer' }));
     expect(table.getByText('Open')).toBeInTheDocument();
     expect(table.getByText('High')).toBeInTheDocument();
-    expect(screen.getByText('The list shows the first 25 tickets.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Newest first. The list shows the first 25 tickets.'),
+    ).toBeInTheDocument();
   });
 
   // U2
   it('U2 edits the email in place with one PATCH and no Undo', async () => {
     const requests = setup();
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit email' }));
+    await openMenuItem('Edit email');
     const email = screen.getByRole('textbox', { name: 'Email' });
     await userEvent.clear(email);
     await userEvent.type(email, 'new@example.com');
@@ -317,14 +357,14 @@ describe('CustomerPage', () => {
   it('U3 U19 shows the error of customer_email_taken on the email field', async () => {
     setup(() => problemResponse(409, 'customer_email_taken'));
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit email' }));
+    await openMenuItem('Edit email');
     const email = screen.getByRole('textbox', { name: 'Email' });
     await userEvent.clear(email);
     await userEvent.type(email, 'taken@example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Another customer has this email address.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+    expect(screen.getByText('carla@')).toBeInTheDocument();
   });
 
   // U4
@@ -356,7 +396,7 @@ describe('CustomerPage', () => {
   it('U5 edits the name from the header, and the title has no name', async () => {
     const requests = setup();
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    await openMenuItem('Edit name');
     const name = screen.getByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.type(name, 'Carla Changed');
@@ -373,7 +413,7 @@ describe('CustomerPage', () => {
   it('U28 keeps the edit open for a name save that fails, and sends no request for an empty name', async () => {
     const requests = setup(() => problemResponse(500, 'internal'));
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    await openMenuItem('Edit name');
     const name = screen.getByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -428,7 +468,7 @@ describe('CustomerPage', () => {
       problemResponse(503, 'unavailable'),
     );
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+    expect(await screen.findByText('carla@')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'New ticket' })).toBeNull();
   });
 
@@ -463,7 +503,7 @@ describe('CustomerPage', () => {
   it('U21 shows the role text for a 403 on save', async () => {
     setup(() => problemResponse(403, 'insufficient_scope'));
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit email' }));
+    await openMenuItem('Edit email');
     await userEvent.type(screen.getByRole('textbox', { name: 'Email' }), 'x');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Your role does not permit this action.')).toBeInTheDocument();
@@ -473,7 +513,7 @@ describe('CustomerPage', () => {
   it('U27 asks before the user leaves the customer page with an open name edit', async () => {
     setup();
     await screen.findByRole('heading', { name: 'Carla Customer' });
-    await userEvent.click(screen.getByRole('button', { name: 'Edit name' }));
+    await openMenuItem('Edit name');
     await userEvent.click(screen.getByRole('link', { name: 'Customers' }));
     expect(await screen.findByText('Unsaved changes')).toBeInTheDocument();
   });

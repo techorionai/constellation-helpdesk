@@ -9,7 +9,10 @@ import { usePageTitle } from '../lib/pageTitle';
 export function NotFound() {
   usePageTitle('Page not found');
   return (
-    <EmptyState pt={72} icon={<IconCompassOff size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}>
+    <EmptyState
+      pt={72}
+      icon={<IconCompassOff size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}
+    >
       <EmptyState.Title order={1} className={classes.h1}>
         Page not found
       </EmptyState.Title>

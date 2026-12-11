@@ -135,8 +135,7 @@ export function TicketListPage() {
   const count = filterCount(filters);
   const filtered = count > 0;
   const clear = () => list.clearFilters(FILTER_KEYS);
-  const empty =
-    query.isSuccess && query.data.items.length === 0 && paging.pageToken === undefined;
+  const empty = query.isSuccess && query.data.items.length === 0 && paging.pageToken === undefined;
   // With no ticket and no filter value, the page has no toolbar and no header button (UD30, DP4).
   const bare = empty && !filtered;
 
@@ -302,7 +301,9 @@ export function TicketListPage() {
               <Group gap="xs" justify="space-between">
                 <Button
                   variant="default"
-                  leftSection={<IconFilter size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+                  leftSection={
+                    <IconFilter size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+                  }
                   onClick={() => setDrawer(true)}
                 >
                   {count > 0 ? `Filters (${count})` : 'Filters'}

@@ -60,7 +60,11 @@ export function DescriptionField({
     );
   }
   return (
-    <Paper p={{ base: 'md', sm: 'lg' }} component="section" aria-labelledby="ticket-description-label">
+    <Paper
+      p={{ base: 'md', sm: 'lg' }}
+      component="section"
+      aria-labelledby="ticket-description-label"
+    >
       <Group justify="space-between" mb={6} wrap="nowrap">
         <Title order={2} id="ticket-description-label">
           Description

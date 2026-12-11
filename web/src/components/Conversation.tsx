@@ -36,15 +36,15 @@ export function Conversation({
             {count === 1 ? '1 message' : `${count} messages`}
           </Text>
         ) : null}
-      <Button
-        variant="default"
-        size="xs"
-        loading={refreshing}
-        leftSection={<IconRefresh size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
-        onClick={() => void query.refetch()}
-      >
-        Refresh
-      </Button>
+        <Button
+          variant="default"
+          size="xs"
+          loading={refreshing}
+          leftSection={<IconRefresh size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
+          onClick={() => void query.refetch()}
+        >
+          Refresh
+        </Button>
       </Group>
     </Group>
   );
@@ -62,7 +62,9 @@ export function Conversation({
     body = (
       <>
         {items.length === 0 ? (
-          <EmptyState icon={<IconMessageOff size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}>
+          <EmptyState
+            icon={<IconMessageOff size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}
+          >
             <EmptyState.Title order={3}>No messages</EmptyState.Title>
             <EmptyState.Description>The ticket has no message.</EmptyState.Description>
           </EmptyState>

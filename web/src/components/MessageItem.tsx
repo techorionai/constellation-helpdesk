@@ -59,7 +59,12 @@ function Delivery({ status }: { status: string }) {
   if (status === 'accepted' || status === 'sent') {
     return (
       <Group gap={4} wrap="nowrap">
-        <IconCheck size={ICON_XS} stroke={ICON_STROKE} color="var(--mantine-color-dimmed)" aria-hidden="true" />
+        <IconCheck
+          size={ICON_XS}
+          stroke={ICON_STROKE}
+          color="var(--mantine-color-dimmed)"
+          aria-hidden="true"
+        />
         <Text size="xs" c="dimmed">
           {label}
         </Text>
@@ -133,7 +138,8 @@ function ReplyAuthor({ message }: { message: TicketMessage }) {
   const actorId = message.actId ?? (role === 'agent' ? authorId : undefined);
   const nameOf = (id: string | undefined, type: string) =>
     id ? personText(id, type, user) : NO_AUTHOR_ID_NAME;
-  const name = role === 'agent' ? nameOf(actorId, 'agent') : nameOf(authorId, message.authorType ?? 'user');
+  const name =
+    role === 'agent' ? nameOf(actorId, 'agent') : nameOf(authorId, message.authorType ?? 'user');
   const forName = message.actId !== undefined && authorId ? nameOf(authorId, 'user') : undefined;
   return (
     <>
@@ -209,11 +215,15 @@ export function MessageItem({
           <ReplyAuthor message={message} />
         ) : (
           <>
-            {inbound && customer ? <PersonAvatar name={customer.name} size={small ? 'sm' : 'md'} /> : null}
+            {inbound && customer ? (
+              <PersonAvatar name={customer.name} size={small ? 'sm' : 'md'} />
+            ) : null}
             <Group gap={8} wrap="wrap" className={hd.tight}>
-              <Text size="sm" fw={500}>
-                {inbound ? (customer ? customer.name : 'Customer') : 'Message'}
-              </Text>
+              {inbound ? (
+                <Text size="sm" fw={500}>
+                  {customer ? customer.name : 'Customer'}
+                </Text>
+              ) : null}
               {other ? (
                 <Badge color="gray" size="sm">
                   {kindLabel(message.kind)}

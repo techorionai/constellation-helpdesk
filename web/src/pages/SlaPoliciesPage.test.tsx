@@ -8,6 +8,7 @@ import {
   jsonResponse,
   problemResponse,
   renderRoute,
+  setViewportWidth,
   type Recorded,
 } from '../test/render';
 import { SlaPoliciesPage } from './SlaPoliciesPage';
@@ -50,62 +51,77 @@ function setup(put?: (r: Recorded) => Response) {
 
 const puts = (requests: Recorded[]) => requests.filter((r) => r.method === 'PUT');
 
-async function sectionOf(name: string) {
-  return within(await screen.findByRole('region', { name }));
+/** Open the edit drawer of one priority and give its content (D12). */
+async function openDrawer(priority: string) {
+  await userEvent.click(await screen.findByRole('button', { name: `Edit the ${priority} policy` }));
+  return within(await screen.findByRole('dialog'));
 }
 
 const RANGE_TEXT = 'Enter a value from 1 minute to 365 days.';
 
 describe('SlaPoliciesPage', () => {
+  // U13
+  it('U13 shows a table of 4 rows with the columns, and the long text of each target', async () => {
+    setViewportWidth(1200);
+    setup();
+    const table = within(await screen.findByRole('table', { name: 'SLA policies' }));
+    expect(table.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+      'Priority',
+      'First response',
+      'Resolution',
+      'Changed',
+      'Actions',
+    ]);
+    expect(table.getAllByRole('row')).toHaveLength(5);
+    expect(table.getByText('15 minutes')).toBeInTheDocument();
+    expect(table.getAllByText('4 hours').length).toBeGreaterThan(0);
+    expect(table.getByText('1 day 1 hour')).toBeInTheDocument();
+    expect(table.getByText('7 days')).toBeInTheDocument();
+    expect(table.getAllByText('No target')).toHaveLength(2);
+    expect(document.body).not.toHaveTextContent('10080');
+  });
+
   // U18
-  it('U18 has no axe violation', async () => {
+  it('U18 has no axe violation, also with the drawer open', async () => {
     setup();
     await screen.findByRole('heading', { name: 'SLA policies' });
-    expect(await screen.findAllByRole('textbox', { name: 'First response, amount' })).toHaveLength(
-      4,
-    );
+    await screen.findByRole('table', { name: 'SLA policies' });
+    expect(await axeCheck()).toHaveNoViolations();
+    await openDrawer('Urgent');
     expect(await axeCheck()).toHaveNoViolations();
   });
 
   // U9
-  it('U9 shows the number and the unit, and no raw minutes', async () => {
+  it('U9 shows the number and the unit in the drawer, and no raw minutes', async () => {
     setup();
-    const normal = await sectionOf('Normal priority');
+    const normal = await openDrawer('Normal');
     expect(normal.getByRole('textbox', { name: 'Resolution, amount' })).toHaveValue('7');
     expect(normal.getByRole('combobox', { name: 'Resolution, unit' })).toHaveValue('days');
-    const high = await sectionOf('High priority');
-    expect(high.getByRole('textbox', { name: 'Resolution, amount' })).toHaveValue('25');
-    expect(high.getByRole('combobox', { name: 'Resolution, unit' })).toHaveValue('hours');
-    expect(document.body).not.toHaveTextContent('10080');
-    const low = await sectionOf('Low priority');
-    expect(low.getAllByText('No target')).toHaveLength(2);
+    expect(screen.getByText('Edit the Normal policy')).toBeInTheDocument();
+    expect(normal.getByText('An empty field means no target.')).toBeInTheDocument();
   });
 
   // U10
-  it('U10 shows Save and Cancel only after a change, and sends one PUT with both targets', async () => {
+  it('U10 sends one PUT with both targets from "Save policy", and shows the new text', async () => {
     const requests = setup();
-    const urgent = await sectionOf('Urgent priority');
-    expect(urgent.queryByRole('button', { name: 'Save' })).toBeNull();
-    await userEvent.clear(urgent.getByRole('textbox', { name: 'First response, amount' }));
-    await userEvent.type(urgent.getByRole('textbox', { name: 'First response, amount' }), '30');
-    const buttons = urgent.getAllByRole('button').map((b) => b.textContent);
-    expect(buttons.slice(-2)).toEqual(['Cancel', 'Save']);
-    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
+    const drawer = await openDrawer('Urgent');
+    await userEvent.clear(drawer.getByRole('textbox', { name: 'First response, amount' }));
+    await userEvent.type(drawer.getByRole('textbox', { name: 'First response, amount' }), '30');
+    await userEvent.click(drawer.getByRole('button', { name: 'Save policy' }));
     expect(await screen.findByText('SLA policy saved')).toBeInTheDocument();
     expect(screen.getByText('The targets of the Urgent priority are saved.')).toBeInTheDocument();
     expect(puts(requests)).toHaveLength(1);
     expect(puts(requests)[0]?.url.pathname).toBe('/v1/sla-policies/urgent');
     expect(puts(requests)[0]?.body).toEqual({ firstResponseMinutes: 30, resolutionMinutes: 240 });
-    await waitFor(() => expect(urgent.queryByRole('button', { name: 'Save' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   // U11
-  it('U11 sends no value for an empty target and shows "No target" below the field', async () => {
+  it('U11 sends no value for an empty target', async () => {
     const requests = setup();
-    const high = await sectionOf('High priority');
-    await userEvent.clear(high.getByRole('textbox', { name: 'Resolution, amount' }));
-    expect(high.getByText('No target')).toBeInTheDocument();
-    await userEvent.click(high.getByRole('button', { name: 'Save' }));
+    const drawer = await openDrawer('High');
+    await userEvent.clear(drawer.getByRole('textbox', { name: 'Resolution, amount' }));
+    await userEvent.click(drawer.getByRole('button', { name: 'Save policy' }));
     await waitFor(() => expect(puts(requests)).toHaveLength(1));
     expect(puts(requests)[0]?.body).toEqual({ firstResponseMinutes: 60 });
   });
@@ -113,21 +129,21 @@ describe('SlaPoliciesPage', () => {
   // U12, U26
   it('U12 U26 sends no request for a value out of range, also with a valid change in the other field', async () => {
     const requests = setup();
-    const urgent = await sectionOf('Urgent priority');
-    const first = urgent.getByRole('textbox', { name: 'First response, amount' });
+    const drawer = await openDrawer('Urgent');
+    const first = drawer.getByRole('textbox', { name: 'First response, amount' });
     await userEvent.clear(first);
     await userEvent.type(first, '525601');
-    expect(await urgent.findByText(RANGE_TEXT)).toBeInTheDocument();
-    const resolution = urgent.getByRole('textbox', { name: 'Resolution, amount' });
+    expect(await drawer.findByText(RANGE_TEXT)).toBeInTheDocument();
+    const resolution = drawer.getByRole('textbox', { name: 'Resolution, amount' });
     await userEvent.clear(resolution);
     await userEvent.type(resolution, '5');
-    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
+    await userEvent.click(drawer.getByRole('button', { name: 'Save policy' }));
     expect(puts(requests)).toHaveLength(0);
-    expect(urgent.getByText(RANGE_TEXT)).toBeInTheDocument();
+    expect(drawer.getByText(RANGE_TEXT)).toBeInTheDocument();
     await userEvent.clear(first);
     await userEvent.type(first, '525600');
-    await waitFor(() => expect(urgent.queryByText(RANGE_TEXT)).toBeNull());
-    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(drawer.queryByText(RANGE_TEXT)).toBeNull());
+    await userEvent.click(drawer.getByRole('button', { name: 'Save policy' }));
     await waitFor(() => expect(puts(requests)).toHaveLength(1));
     expect(puts(requests)[0]?.body).toEqual({
       firstResponseMinutes: 525600,
@@ -135,24 +151,58 @@ describe('SlaPoliciesPage', () => {
     });
   });
 
-  // U25
-  it('U25 keeps the values and the buttons after a failed save, and Cancel puts back the saved values', async () => {
-    setup(() =>
-      problemResponse(422, 'validation_failed', {
-        errors: [{ field: '/firstResponseMinutes', message: 'First is bad.' }],
-      }),
+  // U23, D18
+  it('U23 asks before the drawer closes with a change, and Stay on page keeps the value', async () => {
+    setup();
+    const drawer = await openDrawer('Urgent');
+    await userEvent.type(drawer.getByRole('textbox', { name: 'First response, amount' }), '0');
+    for (const close of [
+      () => userEvent.click(drawer.getByRole('button', { name: 'Close' })),
+      () => userEvent.click(drawer.getByRole('button', { name: 'Cancel' })),
+      () => userEvent.keyboard('{Escape}'),
+    ]) {
+      await close();
+      const modal = within(await screen.findByRole('dialog', { name: 'Unsaved changes' }));
+      await userEvent.click(modal.getByRole('button', { name: 'Stay on page' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Unsaved changes' })).toBeNull(),
+      );
+      expect(screen.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('150');
+    }
+    await userEvent.click(drawer.getByRole('button', { name: 'Cancel' }));
+    const modal = within(await screen.findByRole('dialog', { name: 'Unsaved changes' }));
+    await userEvent.click(modal.getByRole('button', { name: 'Leave page' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'First response, amount' })).toBeNull(),
     );
-    const urgent = await sectionOf('Urgent priority');
-    const first = urgent.getByRole('textbox', { name: 'First response, amount' });
+    expect(screen.getByText('15 minutes')).toBeInTheDocument();
+  });
+
+  it('U23 closes the drawer at once with no change', async () => {
+    setup();
+    const drawer = await openDrawer('Urgent');
+    await userEvent.click(drawer.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'First response, amount' })).toBeNull(),
+    );
+    expect(screen.queryByRole('dialog', { name: 'Unsaved changes' })).toBeNull();
+  });
+
+  // U30
+  it('U30 shows a ProblemAlert above the footer for a 500 and keeps the values', async () => {
+    setup(() => problemResponse(500, 'internal_error'));
+    const drawer = await openDrawer('Urgent');
+    const first = drawer.getByRole('textbox', { name: 'First response, amount' });
     await userEvent.clear(first);
     await userEvent.type(first, '30');
-    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
-    expect(await urgent.findByText('First is bad.')).toBeInTheDocument();
+    await userEvent.click(drawer.getByRole('button', { name: 'Save policy' }));
+    expect(await drawer.findByText('Problem internal_error')).toBeInTheDocument();
+    expect(drawer.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('30');
     expect(screen.queryByText('SLA policy saved')).toBeNull();
-    expect(urgent.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    await userEvent.click(urgent.getByRole('button', { name: 'Cancel' }));
-    expect(urgent.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('15');
-    expect(urgent.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(drawer.getByRole('textbox', { name: 'First response, amount' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
   });
 
   // U25
@@ -162,55 +212,23 @@ describe('SlaPoliciesPage', () => {
         errors: [{ field: '/resolutionMinutes', message: 'Resolution is bad.' }],
       }),
     );
-    const urgent = await sectionOf('Urgent priority');
-    const resolution = urgent.getByRole('textbox', { name: 'Resolution, amount' });
+    const drawer = await openDrawer('Urgent');
+    const resolution = drawer.getByRole('textbox', { name: 'Resolution, amount' });
     await userEvent.clear(resolution);
     await userEvent.type(resolution, '5');
-    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
-    expect(await urgent.findByText('Resolution is bad.')).toBeInTheDocument();
+    await userEvent.click(drawer.getByRole('button', { name: 'Save policy' }));
+    expect(await drawer.findByText('Resolution is bad.')).toBeInTheDocument();
     expect(puts(requests)).toHaveLength(1);
-    expect(urgent.getByRole('textbox', { name: 'Resolution, amount' })).toHaveValue('5');
-    expect(urgent.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(drawer.getByRole('textbox', { name: 'Resolution, amount' })).toHaveValue('5');
     expect(screen.queryByText('SLA policy saved')).toBeNull();
   });
 
-  // U25
-  it('U25 shows a general error above "Save" for a 500 and keeps the values and the buttons', async () => {
-    setup(() => problemResponse(500, 'internal_error'));
-    const urgent = await sectionOf('Urgent priority');
-    const first = urgent.getByRole('textbox', { name: 'First response, amount' });
-    await userEvent.clear(first);
-    await userEvent.type(first, '30');
-    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
-    expect(await urgent.findByRole('alert')).toBeInTheDocument();
-    expect(urgent.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('30');
-    expect(urgent.getByRole('button', { name: 'Save' })).toBeInTheDocument();
-    expect(urgent.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(screen.queryByText('SLA policy saved')).toBeNull();
-  });
-
-  // U25
-  it('U25 clears a range error with Cancel', async () => {
-    const requests = setup();
-    const urgent = await sectionOf('Urgent priority');
-    await userEvent.type(
-      urgent.getByRole('textbox', { name: 'First response, amount' }),
-      '9999999',
-    );
-    expect(await urgent.findByText(RANGE_TEXT)).toBeInTheDocument();
-    await userEvent.click(urgent.getByRole('button', { name: 'Cancel' }));
-    expect(urgent.getByRole('textbox', { name: 'First response, amount' })).toHaveValue('15');
-    expect(urgent.queryByText(RANGE_TEXT)).toBeNull();
-    expect(urgent.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(puts(requests)).toHaveLength(0);
-  });
-
-  it('shows the general text for a 404 sla_policy_not_found and for a 403', async () => {
+  it('shows the general text for a 404 sla_policy_not_found', async () => {
     setup(() => problemResponse(404, 'sla_policy_not_found'));
-    const urgent = await sectionOf('Urgent priority');
-    await userEvent.type(urgent.getByRole('textbox', { name: 'First response, amount' }), '0');
-    await userEvent.click(urgent.getByRole('button', { name: 'Save' }));
-    expect(await urgent.findByText('This SLA policy does not exist.')).toBeInTheDocument();
+    const drawer = await openDrawer('Urgent');
+    await userEvent.type(drawer.getByRole('textbox', { name: 'First response, amount' }), '0');
+    await userEvent.click(drawer.getByRole('button', { name: 'Save policy' }));
+    expect(await drawer.findByText('This SLA policy does not exist.')).toBeInTheDocument();
   });
 
   it('shows the permission text for a 403 load', async () => {
@@ -221,10 +239,11 @@ describe('SlaPoliciesPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the skeleton while the policies load', () => {
+  it('shows the skeleton with the column header row while the policies load', () => {
     const { api } = fakeApi(() => new Promise<Response>(() => {}));
     renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
-    expect(screen.getByRole('status', { name: 'Loading the SLA policies' })).toBeInTheDocument();
+    const status = screen.getByRole('status', { name: 'Loading the SLA policies' });
+    expect(within(status).getAllByRole('columnheader', { hidden: true }).length).toBeGreaterThan(0);
   });
 });
 
@@ -241,26 +260,21 @@ describe('SlaPoliciesPage without the write scope', () => {
     );
   }
 
-  // U23
-  it('U23 shows the read views with the labels above the values and no input', async () => {
+  // U14
+  it('U14 shows the read table with no edit button and no input', async () => {
     setupAgent();
-    const urgent = await sectionOf('Urgent priority');
-    expect(urgent.getByText('First response')).toBeInTheDocument();
-    expect(urgent.getByText('15 minutes')).toBeInTheDocument();
-    expect(urgent.getByText('4 hours')).toBeInTheDocument();
-    expect((await sectionOf('High priority')).getByText('25 hours')).toBeInTheDocument();
-    expect((await sectionOf('Normal priority')).getByText('7 days')).toBeInTheDocument();
-    expect((await sectionOf('Low priority')).getAllByText('No target')).toHaveLength(2);
+    const table = within(await screen.findByRole('table', { name: 'SLA policies' }));
+    expect(table.getByText('15 minutes')).toBeInTheDocument();
+    expect(table.getByText('7 days')).toBeInTheDocument();
     expect(screen.getByText('Your role can only read the SLA policies.')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent('10080');
+    expect(screen.queryByRole('button', { name: /^Edit the / })).not.toBeInTheDocument();
   });
 
   // U18
-  it('U18 the read views have no axe violation', async () => {
+  it('U18 the read table has no axe violation', async () => {
     setupAgent();
-    await sectionOf('Urgent priority');
+    await screen.findByRole('table', { name: 'SLA policies' });
     expect(await axeCheck()).toHaveNoViolations();
   });
 });

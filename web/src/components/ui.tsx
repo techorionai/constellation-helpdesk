@@ -35,7 +35,11 @@ export function TicketPriorityLabel({ priority }: { priority: string }) {
   const level = priorityLevel(priority);
   return (
     <span className={classes.inlineFlex}>
-      {level ? <PriorityLabel level={level} label={priorityLabel(priority)} /> : <Text size="sm">{priority}</Text>}
+      {level ? (
+        <PriorityLabel level={level} label={priorityLabel(priority)} />
+      ) : (
+        <Text size="sm">{priority}</Text>
+      )}
     </span>
   );
 }
@@ -115,7 +119,8 @@ export function Bar({
 }
 
 /** Placeholder records of a skeleton table. */
-export const skeletonRows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, i }));
+export const skeletonRows = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ id: `s${i}`, i }));
 
 /** The width of a skeleton bar changes from row to row, so the skeleton does not look like a grid. */
 export const vary = (i: number, base: number, step = 12) => `${base - (i % 3) * step}%`;

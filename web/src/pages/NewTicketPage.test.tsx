@@ -42,7 +42,7 @@ const posts = (requests: Recorded[]) =>
 async function chooseCustomer() {
   await userEvent.click(screen.getByRole('combobox', { name: 'Customer' }));
   await userEvent.click(
-    await screen.findByRole('option', { name: 'Carla Customer (carla@example.com)', hidden: true }),
+    await screen.findByRole('option', { name: /^Carla Customer/, hidden: true }),
   );
 }
 
@@ -86,9 +86,7 @@ describe('NewTicketPage', () => {
   // U15
   it('U15 sets the customer from the query string', async () => {
     setup(`/tickets/new?customerId=${CUSTOMER_ID}`);
-    expect(
-      await screen.findByDisplayValue('Carla Customer (carla@example.com)'),
-    ).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Carla Customer')).toBeInTheDocument();
   });
 
   // U16
@@ -109,9 +107,7 @@ describe('NewTicketPage', () => {
     expect(
       await screen.findByText('Found: Carla Customer (carla@example.com)'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue(
-      'Carla Customer (carla@example.com)',
-    );
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue('Carla Customer');
   });
 
   // U24
