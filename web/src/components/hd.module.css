@@ -1,0 +1,194 @@
+/* Shared surfaces of the help desk pages (plan 026, UD1). Only kit tokens, no local surface color. */
+
+/* The list card: the toolbar, the table, and the pager in one surface with one outer border. */
+.listCard {
+  background: var(--constellation-surface);
+  border: 1px solid var(--constellation-border);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--constellation-border-subtle);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-top: 1px solid var(--constellation-border-subtle);
+}
+
+.listCard :global(.mantine-datatable),
+.listCard :global(.mantine-datatable) table {
+  background: transparent;
+}
+
+/* A link that is the title of a row: the text color and weight 500, not link blue. */
+.rowTitle {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.rowTitle:hover {
+  text-decoration: underline;
+}
+
+.meta {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+/* The cards of a list below `sm`: one item for each row, in the list card. */
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cards > li {
+  padding: var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--constellation-border-subtle);
+}
+
+.cards > li:last-child {
+  border-bottom: 0;
+}
+
+/* A panel of a form or of a detail page. */
+.panel {
+  background: var(--constellation-surface);
+  border: 1px solid var(--constellation-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg);
+  border-top: 1px solid var(--constellation-border-subtle);
+}
+
+/* A public page: the canvas with one centered column. */
+.public {
+  min-height: 100vh;
+  background: var(--constellation-canvas);
+  padding: var(--mantine-spacing-xl) var(--mantine-spacing-md);
+}
+
+.publicColumn {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The customer filter pill: the raised surface and a border in both schemes. */
+.filterPill {
+  background: var(--constellation-surface-raised);
+  border: 1px solid var(--constellation-border);
+  color: var(--mantine-color-text);
+}
+
+/* The clear button of a filter has no fill at rest. */
+.clear:where(:not(:hover)) {
+  background: transparent;
+}
+
+/* An email address: the break is after the @ sign (UD26). */
+.emailPart {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* The drawer frame of kit-17 (UD23). */
+.drawerHeader {
+  border-bottom: 1px solid var(--constellation-border-subtle);
+  margin-bottom: var(--mantine-spacing-lg);
+}
+
+.drawerPanel {
+  padding: 0 !important;
+}
+
+.drawerBody {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100% - 81px);
+  padding-bottom: 0;
+}
+
+.drawerContent {
+  flex: 1;
+  padding-bottom: var(--mantine-spacing-lg);
+}
+
+.drawerFooter {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--mantine-spacing-xs);
+  margin-inline: calc(-1 * var(--mantine-spacing-lg));
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg);
+  border-top: 1px solid var(--constellation-border-subtle);
+  background: var(--constellation-surface);
+}
+
+/* A StatusDot or a PriorityLabel in a cell: a flex box, so all cells share one center line (UD25). */
+.inlineFlex {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  vertical-align: middle;
+}
+
+/* The page h1 style for the title of an EmptyState that is the h1 of a page. */
+.h1 {
+  font-size: var(--mantine-h1-font-size);
+  line-height: var(--mantine-h1-line-height);
+  font-weight: var(--mantine-h1-font-weight);
+}
+
+/* A link in a panel: the text color is the link color of the kit. */
+.fields :global(.mantine-InputWrapper-label) {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: normal;
+}
+
+/* The ring of an empty assignee: a dashed circle with an icon (UD3). */
+.emptyAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px dashed var(--constellation-border-control);
+  border-radius: 50%;
+  color: var(--mantine-color-dimmed);
+  flex-shrink: 0;
+}
+
+/* A filter field has a compact visible label (D8). */
+.filterLabel {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+  margin-bottom: 2px;
+}

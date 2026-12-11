@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import { axeCheck, renderApp } from '../test/render';
-import { SlaBadge } from './SlaBadge';
+import { SlaText } from './SlaText';
 import { SlaPanel } from './SlaPanel';
 import type { SlaPolicy, SlaTarget } from './sla';
 
@@ -81,11 +81,11 @@ describe('SlaPanel', () => {
   });
 });
 
-describe('SlaBadge', () => {
+describe('SlaText', () => {
   // 47-U13
   it('47-U13 shows the same text and color as the page, with the target name in the accessible name', () => {
     renderApp(
-      <SlaBadge
+      <SlaText
         now={NOW}
         priority="high"
         policies={POLICIES}
@@ -98,13 +98,14 @@ describe('SlaBadge', () => {
     expect(screen.getByText('Due in 30 minutes')).toBeInTheDocument();
     expect(screen.getByText('First response:')).toBeInTheDocument();
     expect(document.querySelector('[data-sla-status="due_soon"]')).not.toBeNull();
-    expect(document.querySelector('.mantine-Badge-root')?.textContent).toBe(
+    expect(document.querySelector('[data-sla-status="due_soon"]')?.textContent).toBe(
       'First response: Due in 30 minutes',
     );
+    expect(document.querySelector('.mantine-Badge-root')).toBeNull();
   });
 
   it('shows "No SLA" in dimmed text for a ticket with no sla', () => {
-    renderApp(<SlaBadge now={NOW} priority="high" policies={POLICIES} sla={undefined} />);
+    renderApp(<SlaText now={NOW} priority="high" policies={POLICIES} sla={undefined} />);
     expect(screen.getByText('No SLA')).toBeInTheDocument();
   });
 });

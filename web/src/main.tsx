@@ -3,6 +3,7 @@ import './lib/zod';
 import './lib/dayjs';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@techorionai/constellation-ui-kit/font.css';
 import '@mantine/core/styles.css';
 import '@mantine/dates/styles.css';
 import '@mantine/notifications/styles.css';

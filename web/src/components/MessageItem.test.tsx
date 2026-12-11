@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import { renderApp } from '../test/render';
-import { ChannelBadge } from './ChannelBadge';
+import { channelLabel } from '../lib/status';
 import { MessageItem, type TicketMessage } from './MessageItem';
 
 function messageOf(extra: Record<string, unknown>): TicketMessage {
@@ -18,9 +18,8 @@ function messageOf(extra: Record<string, unknown>): TicketMessage {
 
 describe('channel and message of the web form', () => {
   // U9
-  it('U9 the badge of the channel web is "Web form"', () => {
-    renderApp(<ChannelBadge channel="web" />);
-    expect(screen.getByText('Web form')).toBeInTheDocument();
+  it('U9 the text of the channel web is "Web form"', () => {
+    expect(channelLabel('web')).toBe('Web form');
   });
 
   // U9

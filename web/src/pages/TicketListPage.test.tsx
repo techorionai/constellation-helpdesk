@@ -13,6 +13,7 @@ import {
   OTHER_TEAM_ID,
   UUID_USER,
   assignmentOf,
+  customerOf,
   renderRoute,
   setViewportWidth,
   teamOf,
@@ -43,6 +44,7 @@ function setup(
   const { api } = fakeApi((r) => {
     if (r.url.pathname === '/v1/teams') return jsonResponse({ items: TEAMS });
     if (r.url.pathname === '/v1/sla-policies') return jsonResponse({ items: policies });
+    if (r.url.pathname.startsWith('/v1/customers/')) return jsonResponse(customerOf());
     requests.push(r);
     return inner(r);
   });
@@ -51,7 +53,7 @@ function setup(
 }
 
 const where = () => screen.getByTestId('where');
-const link = (n: number) => `#${n} Subject ${n}`;
+const link = (n: number) => `Subject ${n}`;
 // Both views are in the DOM in jsdom, because the CSS of `hiddenFrom` does not load (D11).
 // A test selects a link in the table.
 const tableOf = () => screen.findByRole('table', { name: 'Tickets' });
@@ -79,7 +81,7 @@ describe('TicketListPage', () => {
     expect(await findLink(1)).toBeInTheDocument();
     expect(requests[0]?.url.searchParams.get('status')).toBe('open');
     expect(requests[0]?.url.searchParams.get('pageSize')).toBe('50');
-    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('open');
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('Open');
     expect(screen.getByRole('combobox', { name: 'Rows per page' })).toHaveValue('50');
   });
 
@@ -87,13 +89,14 @@ describe('TicketListPage', () => {
   it('U2 puts the page in the URL, and a filter change clears it', async () => {
     const requests = setup('/tickets');
     await findLink(1);
-    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByText('1 to 2')).toBeInTheDocument();
+    expect(screen.queryByText('Page 1')).toBeNull();
     expect(screen.queryByRole('button', { name: 'First page' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(where()).toHaveTextContent('pageToken=tok-2&page=2'));
-    expect(await screen.findByText('Page 2')).toBeInTheDocument();
+    expect(await screen.findByText('26 to 26')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Status' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'pending', hidden: true }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Pending', hidden: true }));
     await waitFor(() => expect(where()).toHaveTextContent('status=pending'));
     expect(where()).not.toHaveTextContent('pageToken');
     expect(where()).not.toHaveTextContent('page=');
@@ -146,7 +149,7 @@ describe('TicketListPage', () => {
       jsonResponse({ items: [] }),
     );
     const heading = await screen.findByRole('heading', {
-      name: 'No tickets match this filter.',
+      name: 'No tickets match these filters',
       level: 2,
     });
     const state = heading.parentElement!.parentElement!;
@@ -161,7 +164,7 @@ describe('TicketListPage', () => {
     await findLink(1);
     expect(requests[0]?.url.searchParams.get('customerId')).toBe(CUSTOMER_ID);
     expect(requests[0]?.url.searchParams.get('priority')).toBe('high');
-    expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveValue('high');
+    expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveValue('High');
     expect(screen.getByRole('link', { name: 'New ticket' })).toHaveAttribute(
       'href',
       `/tickets/new?customerId=${CUSTOMER_ID}`,
@@ -221,10 +224,10 @@ describe('TicketListPage', () => {
   });
 
   // U18
-  it('U18 shows page 1 for a page with no token, and no page number for a bad page', async () => {
+  it('U18 shows the first range for a page with no token, and no range for a bad page', async () => {
     const requests = setup('/tickets?page=3');
     await findLink(1);
-    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByText('1 to 2')).toBeInTheDocument();
     expect(requests[0]?.url.searchParams.has('pageToken')).toBe(false);
   });
 
@@ -233,11 +236,12 @@ describe('TicketListPage', () => {
     setup('/tickets?pageToken=t&page=x');
     await findLink(3);
     expect(screen.queryByText(/^Page \d+$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+ to \d+$/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'First page' })).toBeEnabled();
   });
 
   // U19
-  it('U19 the status badge has the status color and the header has the 7 columns', async () => {
+  it('U3 the status is a dot badge, the priority is a label, and the header has the 5 columns', async () => {
     setViewportWidth(1200);
     setup('/tickets');
     await findLink(1);
@@ -245,17 +249,12 @@ describe('TicketListPage', () => {
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((th) => th.textContent);
-    expect(headers).toEqual([
-      'Ticket',
-      'Status',
-      'Priority',
-      'Assignee',
-      'SLA',
-      'Channel',
-      'Created',
-    ]);
+    expect(headers).toEqual(['Ticket', 'Status', 'Priority', 'Assignee', 'SLA']);
     const badge = within(table).getAllByText('Open')[0]!.closest('.mantine-Badge-root');
-    expect(badge?.getAttribute('style') ?? '').toContain('constellation');
+    expect(badge).toHaveAttribute('data-variant', 'dot');
+    expect(within(table).getAllByText('High').length).toBeGreaterThan(0);
+    expect(within(table).queryByText('Web form')).toBeNull();
+    expect(within(table).getAllByText(/^#\d+ · Created/).length).toBeGreaterThan(0);
   });
 
   // U20
@@ -311,15 +310,7 @@ describe('TicketListPage assignment', () => {
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((th) => th.textContent);
-    expect(headers).toEqual([
-      'Ticket',
-      'Status',
-      'Priority',
-      'Assignee',
-      'SLA',
-      'Channel',
-      'Created',
-    ]);
+    expect(headers).toEqual(['Ticket', 'Status', 'Priority', 'Assignee', 'SLA']);
     const rows = within(table).getAllByRole('row');
     expect(within(rows[1]!).getByText('Ada Agent')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('Unassigned')).toBeInTheDocument();
@@ -327,13 +318,14 @@ describe('TicketListPage assignment', () => {
   });
 
   // U4
-  it('U4 filters "Assigned to me" and "Unassigned" in the URL and the call, and hides Channel below md', async () => {
+  it('U4 filters "Assigned to me" and "Unassigned" in the URL and the call, and has no Channel column', async () => {
     const requests = setup('/tickets?pageToken=t&page=2', handler);
     await findLink(1);
     const headers = within(screen.getByRole('table', { name: 'Tickets' }))
       .getAllByRole('columnheader')
       .map((th) => th.textContent);
     expect(headers).not.toContain('Channel');
+    expect(headers).not.toContain('Created');
     await userEvent.click(screen.getByRole('combobox', { name: 'Assignee' }));
     await userEvent.click(
       await screen.findByRole('option', { name: 'Assigned to me', hidden: true }),
@@ -439,11 +431,11 @@ describe('TicketListPage cards, SLA, and pager (plan 024)', () => {
     );
     expect(within(card).getByText('Open')).toBeInTheDocument();
     expect(within(card).getByText('Due in 30 minutes')).toBeInTheDocument();
-    expect(within(card).getByText('Ada Agent')).toBeInTheDocument();
-    expect(within(items[1]!).getByText('Unassigned')).toBeInTheDocument();
-    // A card has no priority, channel, or created time (D11).
-    expect(within(card).queryByText('High')).toBeNull();
-    expect(card.querySelector('time')).toBeNull();
+    expect(card.textContent).toContain('#1 · Ada Agent · ');
+    expect(items[1]!.textContent).toContain('#2 · Unassigned · ');
+    // A card has the status, the priority, the SLA, and the meta line (UD4).
+    expect(within(card).getByText('High')).toBeInTheDocument();
+    expect(card.querySelector('time')).not.toBeNull();
   });
 
   // 47-U13
@@ -457,9 +449,10 @@ describe('TicketListPage cards, SLA, and pager (plan 024)', () => {
     );
     const table = within(await tableOf());
     await findLink(1);
-    const badge = table.getByText('Due in 30 minutes').closest('.mantine-Badge-root')!;
-    expect(badge.textContent).toBe('First response: Due in 30 minutes');
-    expect(badge.getAttribute('style') ?? '').toContain('orange');
+    const text = table.getByText('Due in 30 minutes').closest('[data-sla-status]')!;
+    expect(text.textContent).toBe('First response: Due in 30 minutes');
+    expect(text.getAttribute('style') ?? '').toContain('orange');
+    expect(text.closest('.mantine-Badge-root')).toBeNull();
     expect(table.getByText('No SLA')).toBeInTheDocument();
   });
 
@@ -489,11 +482,57 @@ describe('TicketListPage cards, SLA, and pager (plan 024)', () => {
   });
 
   // 47-U15
-  it('47-U15 gives the subject column a minimum width and no noWrap', async () => {
+  it('U3 the ticket cell has the subject and the meta line', async () => {
     setup('/tickets');
     const table = within(await tableOf());
     await findLink(1);
     const cell = table.getByRole('link', { name: link(1) }).closest('td')!;
-    expect(cell.className).toContain('subjectCell');
+    expect(cell.textContent).toMatch(/^Subject 1#1 · Created /);
+  });
+
+  // U4
+  it('U4 each filter has a visible label, the placeholder "Any", and options with capital letters', async () => {
+    setup('/tickets');
+    await findLink(1);
+    for (const name of ['Status', 'Priority', 'Assignee', 'Team', 'SLA breached']) {
+      const input = screen.getByRole('combobox', { name });
+      expect(input).toHaveAttribute('placeholder', 'Any');
+      const label = document.querySelector(`label[for="${input.id}"]`);
+      expect(label?.textContent).toContain(name);
+    }
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Status' }));
+    expect(await screen.findByRole('option', { name: 'Open', hidden: true })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'All', hidden: true })).toBeNull();
+  });
+
+  // U4
+  it('U4 a filter with a value has a clear button, and "Clear filters" shows', async () => {
+    setup('/tickets?status=open');
+    await findLink(1);
+    expect(document.querySelector('[aria-label="Clear Status"]')).not.toBeNull();
+    // The chevron is not in the field (D8).
+    const root = screen.getByRole('combobox', { name: 'Status' }).closest('.mantine-Select-root')!;
+    expect(root.querySelector('[data-combobox-chevron]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+  });
+
+  // U25
+  it('U25 the customer filter is a pill that the user removes', async () => {
+    setup(`/tickets?customerId=${CUSTOMER_ID}&priority=high`);
+    await findLink(1);
+    expect((await screen.findAllByText('Carla Customer')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Clear customer filter' })).toBeNull();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove the customer filter' })[0]!);
+    await waitFor(() => expect(where()).not.toHaveTextContent('customerId'));
+    expect(where()).toHaveTextContent('priority=high');
+  });
+
+  // U26
+  it('U26 an empty list has no toolbar and no header button', async () => {
+    setup('/tickets', () => jsonResponse({ items: [] }));
+    await screen.findByRole('heading', { name: 'No tickets', level: 2 });
+    expect(screen.queryByRole('combobox', { name: 'Status' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'New ticket' })).toHaveLength(1);
   });
 });

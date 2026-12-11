@@ -47,7 +47,7 @@ describe('ListPager', () => {
   it('47-U16 shows the range, "Next page", and no "First page" on the first page', () => {
     renderApp(<Pager token="t2" />, { path: '/' });
     expect(screen.getByText('1 to 25')).toBeInTheDocument();
-    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByText('1 to 25')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next page' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'First page' })).toBeNull();
     noButtonIsDisabled();

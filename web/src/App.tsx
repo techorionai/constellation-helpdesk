@@ -15,15 +15,12 @@ import {
   useRouteError,
   type RouteObject,
 } from 'react-router';
-import { IconHeadset } from '@tabler/icons-react';
 import {
   AppLayout,
   AuthCallback,
   AuthProvider,
   ConstellationProvider,
   ErrorBoundary,
-  ICON_MD,
-  ICON_STROKE_SM,
   RequireAuth,
   ScopeGate,
   UserMenu,
@@ -31,6 +28,7 @@ import {
   createAuthFetch,
   useAuth,
   type NavItem,
+  type NavLinkExtras,
 } from '@techorionai/constellation-ui-kit';
 import { ApiProvider } from './api/ApiContext';
 import { createApi } from './api/client';
@@ -54,7 +52,7 @@ import { TicketListPage } from './pages/TicketListPage';
 import { TicketPage } from './pages/TicketPage';
 
 /** One link of the navigation. It is active on its path and on the paths below it. */
-function AppNavLink({ item }: { item: NavItem }) {
+function AppNavLink({ item, extras }: { item: NavItem; extras: NavLinkExtras }) {
   const match = useMatch({ path: item.path, end: false });
   return (
     <NavLink
@@ -62,6 +60,7 @@ function AppNavLink({ item }: { item: NavItem }) {
       to={item.path}
       label={item.label}
       leftSection={item.icon}
+      rightSection={extras.rightSection}
       active={match !== null}
     />
   );
@@ -153,11 +152,10 @@ export function AuthedApp({ issuer }: { issuer: string }) {
     <ApiProvider api={api}>
       <AppSpotlight />
       <AppLayout
-        appName={APP_NAME}
-        appIcon={<IconHeadset size={ICON_MD} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+        appName="Help desk"
         withSpotlight
         navItems={navItems}
-        renderLink={(item) => <AppNavLink item={item} />}
+        renderLink={(item, extras) => <AppNavLink item={item} extras={extras} />}
         userMenu={<UserMenu />}
       >
         <ErrorBoundary>

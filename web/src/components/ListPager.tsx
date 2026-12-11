@@ -1,6 +1,14 @@
 import { useEffect, useId, useRef } from 'react';
-import { Button, Group, Loader, Select, Text } from '@mantine/core';
-import { ProblemAlert, formatListRange, type Problem } from '@techorionai/constellation-ui-kit';
+import { ActionIcon, Button, Group, Loader, Select, Text } from '@mantine/core';
+import { IconChevronRight, IconChevronsLeft } from '@tabler/icons-react';
+import {
+  ICON_SM,
+  ICON_STROKE,
+  ProblemAlert,
+  formatListRange,
+  type Problem,
+} from '@techorionai/constellation-ui-kit';
+import classes from './hd.module.css';
 import { PAGE_SIZES, type ListParams } from '../lib/paging';
 
 export const INVALID_PAGE_TEXT = 'This page link is not valid.';
@@ -9,7 +17,7 @@ const SIZE_OPTIONS = PAGE_SIZES.map((size) => String(size));
 
 /**
  * The pager of a list with a cursor (D2). The API gives no total count and no previous-page token,
- * so the pager has "First page", "Next page", the range text, and the text "Page N". The back
+ * so the pager has "First page", "Next page", and the range text (D11). The back
  * button of the browser goes to the previous page (D27 of plan 024):
  *
  * - With one page, the pager is not in the DOM. All items show, so the page size has no effect.
@@ -56,51 +64,60 @@ export function ListPager({
       ? formatListRange((paging.page - 1) * paging.pageSize + 1, count)
       : '';
   return (
-    <Group
-      mt="md"
-      justify="space-between"
-      align="center"
-      component="nav"
-      aria-label={`Pages of ${label}`}
-    >
-      <Group gap="xs">
-        {range ? <Text>{range}</Text> : null}
+    <nav className={classes.pager} aria-label={`Pages of ${label}`}>
+      <Group gap="xs" wrap="nowrap">
         {first ? (
-          <Button ref={firstButton} variant="default" onClick={() => list.firstPage()}>
-            First page
-          </Button>
+          <ActionIcon
+            ref={firstButton}
+            variant="default"
+            size={30}
+            aria-label="First page"
+            onClick={() => list.firstPage()}
+          >
+            <IconChevronsLeft size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+          </ActionIcon>
         ) : null}
-        {paging.page !== undefined ? <Text>Page {paging.page}</Text> : null}
+        {range ? (
+          <Text size="sm" c="dimmed">
+            {range}
+          </Text>
+        ) : null}
         {hasNext ? (
           // Not `disabled`: a disabled button loses the focus. The loader is the visible reason.
-          <Button
+          <ActionIcon
             variant="default"
+            size={30}
+            aria-label="Next page"
             aria-busy={loading || undefined}
-            leftSection={loading ? <Loader size={14} color="currentColor" /> : undefined}
             onClick={() => {
               if (!token) return;
               movedNext.current = true;
               list.nextPage(token);
             }}
           >
-            Next page
-          </Button>
+            {loading ? (
+              <Loader size={14} color="currentColor" />
+            ) : (
+              <IconChevronRight size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
+            )}
+          </ActionIcon>
         ) : null}
       </Group>
       <Group gap="xs" wrap="nowrap" component="div">
-        <Text component="label" htmlFor={sizeId}>
+        <Text component="label" htmlFor={sizeId} size="sm" c="dimmed">
           Rows per page
         </Text>
         <Select
           id={sizeId}
-          w={80}
+          size="xs"
+          w={72}
           data={SIZE_OPTIONS}
           value={String(paging.pageSize)}
           allowDeselect={false}
           onChange={(value) => value && list.setPageSize(Number(value))}
         />
       </Group>
-    </Group>
+    </nav>
   );
 }
 
