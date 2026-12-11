@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertTriangle, IconCheck, IconRobot } from '@tabler/icons-react';
@@ -130,7 +130,7 @@ export const NO_AUTHOR_ID_NAME = 'Unknown';
  * The header of a reply: the avatar, the name, the role tag, and the text "for <user>" when an
  * agent acts for a user (D13, UD27). The name has weight 500. The tag follows the name.
  */
-function ReplyAuthor({ message }: { message: TicketMessage }) {
+function ReplyAuthor({ message, meta }: { message: TicketMessage; meta: ReactNode }) {
   const { user } = useAuth();
   const small = useMediaQuery('(max-width: 47.99em)');
   const role = replyRole(message);
@@ -159,15 +159,18 @@ function ReplyAuthor({ message }: { message: TicketMessage }) {
         />
       )}
       <Group gap={8} wrap="wrap" className={hd.tight}>
-        <Text size="sm" fw={500}>
-          {name}
-        </Text>
-        <RoleTag role={role} />
-        {forName ? (
-          <Text size="xs" c="dimmed">
-            {`for ${forName}`}
+        <Group gap={8} wrap="nowrap">
+          <Text size="sm" fw={500}>
+            {name}
           </Text>
-        ) : null}
+          <RoleTag role={role} />
+          {forName ? (
+            <Text size="xs" c="dimmed">
+              {`for ${forName}`}
+            </Text>
+          ) : null}
+        </Group>
+        {meta}
       </Group>
     </>
   );
@@ -205,6 +208,22 @@ export function MessageItem({
   const other = !outbound && !inbound;
   const small = useMediaQuery('(max-width: 47.99em)');
 
+  // The time and the delivery state stay together. Below `sm` they go to the next line as one
+  // unit, so the separator dot is not at the start of a line and the time does not wrap (R17).
+  const meta = (
+    <Group gap={8} wrap="nowrap" className={classes.meta}>
+      {small ? null : (
+        <Text size="xs" c="dimmed" aria-hidden="true">
+          ·
+        </Text>
+      )}
+      <Text size="xs" c="dimmed">
+        <RelativeTime value={message.createdAt} />
+      </Text>
+      {message.deliveryStatus !== undefined ? <Delivery status={message.deliveryStatus} /> : null}
+    </Group>
+  );
+
   return (
     <li
       className={`${classes.item} ${outbound || other ? classes.outbound : ''}`}
@@ -212,33 +231,29 @@ export function MessageItem({
     >
       <Group gap="sm" wrap="nowrap" align={small ? 'flex-start' : 'center'}>
         {outbound ? (
-          <ReplyAuthor message={message} />
+          <ReplyAuthor message={message} meta={meta} />
         ) : (
           <>
             {inbound && customer ? (
               <PersonAvatar name={customer.name} size={small ? 'sm' : 'md'} />
             ) : null}
             <Group gap={8} wrap="wrap" className={hd.tight}>
-              {inbound ? (
-                <Text size="sm" fw={500}>
-                  {customer ? customer.name : 'Customer'}
-                </Text>
-              ) : null}
-              {other ? (
-                <Badge color="gray" size="sm">
-                  {kindLabel(message.kind)}
-                </Badge>
-              ) : null}
+              <Group gap={8} wrap="nowrap">
+                {inbound ? (
+                  <Text size="sm" fw={500}>
+                    {customer ? customer.name : 'Customer'}
+                  </Text>
+                ) : null}
+                {other ? (
+                  <Badge color="gray" size="sm">
+                    {kindLabel(message.kind)}
+                  </Badge>
+                ) : null}
+              </Group>
+              {meta}
             </Group>
           </>
         )}
-        <Text size="xs" c="dimmed" aria-hidden="true">
-          ·
-        </Text>
-        <Text size="xs" c="dimmed">
-          <RelativeTime value={message.createdAt} />
-        </Text>
-        {message.deliveryStatus !== undefined ? <Delivery status={message.deliveryStatus} /> : null}
       </Group>
       <Stack gap="xs" mt={6} pl={{ base: 0, sm: 50 }}>
         {unverified ? (

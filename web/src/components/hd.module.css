@@ -304,3 +304,46 @@
 .noShrink {
   flex-shrink: 0;
 }
+
+/* The short SLA text does not wrap, so a table cell keeps one line (R13). */
+.slaText {
+  white-space: nowrap;
+}
+
+/* The placeholder of a field in the error state keeps the placeholder color (R16, DP21). */
+:global([data-mantine-color-scheme]) .keepPlaceholder.keepPlaceholder[data-error] {
+  --input-placeholder-color: var(--mantine-color-placeholder);
+}
+
+/* The email lookup of the new ticket page: the field and the button share a row from `sm`. Below `sm`, both are full width (R20). */
+.lookup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--mantine-spacing-xs);
+}
+
+.lookupField {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.lookupButton {
+  margin-top: var(--mantine-spacing-lg);
+}
+
+@media (max-width: 47.99em) {
+  .lookupField {
+    flex-basis: 100%;
+  }
+
+  .lookupButton {
+    width: 100%;
+    margin-top: 0;
+  }
+}
+
+/* The value of a filter field ends with an ellipsis when it is longer than the field (R22). */
+.ellipsisInput {
+  text-overflow: ellipsis;
+}

@@ -239,7 +239,7 @@ describe('SlaPoliciesPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the skeleton with the column header row while the policies load', () => {
+  it('U29 shows the skeleton with the column header row while the policies load', () => {
     const { api } = fakeApi(() => new Promise<Response>(() => {}));
     renderRoute(<SlaPoliciesPage />, '/settings/sla', '/settings/sla', api);
     const status = screen.getByRole('status', { name: 'Loading the SLA policies' });

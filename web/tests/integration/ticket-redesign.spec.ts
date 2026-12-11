@@ -230,7 +230,8 @@ test.describe('ticket detail and list redesign', () => {
     await expect(ticketHeading(page)).toBeVisible();
     // I5: the triage card is above the tab list. The composer is in the "Conversation" tab, after the
     // last message, and it is not sticky. The side panel is in the "Details" tab (D7, D17).
-    const triage = await page.getByRole('combobox', { name: /^Assignee:/ }).boundingBox();
+    // The ticket has no team, so the assignee control is not a combobox. The team control is.
+    const triage = await page.getByRole('combobox', { name: /^Team:/ }).boundingBox();
     const tabs = await page.getByRole('tab', { name: 'Conversation' }).boundingBox();
     expect(triage!.y).toBeLessThan(tabs!.y);
     const composer = page.getByRole('form', { name: 'Reply to the customer' });

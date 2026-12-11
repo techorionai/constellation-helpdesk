@@ -53,7 +53,7 @@ import { Conversation } from '../components/Conversation';
 import { DescriptionField } from '../components/DescriptionField';
 import { LoadError } from '../components/messages';
 import { SlaPanel } from '../components/SlaPanel';
-import { ticketSla } from '../components/sla';
+import { shortTimerState, ticketSla } from '../components/sla';
 import { useNow } from '../components/useNow';
 import { Bar, EmailLine } from '../components/ui';
 import { SAVE_FAILED_TEXT, TextFieldEdit, problemText } from '../components/TextFieldEdit';
@@ -293,7 +293,7 @@ function TicketContent({ data }: { data: Ticket }) {
     <Group gap={8} wrap="nowrap" align="flex-start">
       <PersonAvatar name={customer.data.name} size="sm" />
       <Box miw={0}>
-        <Anchor component={Link} to={`/customers/${data.customerId}`} size="sm">
+        <Anchor component={Link} to={`/customers/${data.customerId}`} size="sm" underline="always">
           {customer.data.name}
         </Anchor>
         <EmailLine email={customer.data.email} />
@@ -322,7 +322,9 @@ function TicketContent({ data }: { data: Ticket }) {
     </Group>
   );
 
-  const nearest = ticketSla(data.sla, data.priority, policies, now)?.resolution ?? null;
+  const nearest = shortTimerState(
+    ticketSla(data.sla, data.priority, policies, now)?.resolution ?? null,
+  );
   const summary = (
     <Paper p="md" mb="md">
       <Stack gap="md">

@@ -80,6 +80,17 @@ describe('CustomerListPage', () => {
     expect(screen.getByRole('status', { name: 'Loading customers' })).toBeInTheDocument();
   });
 
+  // U29
+  it('U29 shows the real column header row while the customer list loads', () => {
+    const { api } = fakeApi(() => new Promise<Response>(() => {}));
+    renderRoute(<CustomerListPage />, '/customers', '/customers', api);
+    const status = screen.getByRole('status', { name: 'Loading customers' });
+    const headers = within(status)
+      .getAllByRole('columnheader', { hidden: true })
+      .map((th) => th.textContent);
+    expect(headers).toEqual(['Name', 'Email', 'Phone', 'Created']);
+  });
+
   // U5
   it('U5 shows the problem alert with "Try again" for a 503', async () => {
     const { api } = fakeApi(() => problemResponse(503, 'unavailable'));
@@ -335,6 +346,15 @@ describe('CustomerPage', () => {
     expect(
       screen.getByText('Newest first. The list shows the first 25 tickets.'),
     ).toBeInTheDocument();
+  });
+
+  // U12, U31
+  it('U12 U31 the tickets table has the row hover and no table border of its own', async () => {
+    setup();
+    await ticketLink(1);
+    const table = screen.getByRole('table', { name: 'Tickets of the customer' });
+    expect(table).toHaveAttribute('data-highlight-on-hover', 'true');
+    expect(table.closest('.mantine-datatable')).not.toHaveClass('mantine-datatable-with-border');
   });
 
   // U2

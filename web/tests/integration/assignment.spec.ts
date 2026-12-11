@@ -157,7 +157,7 @@ test.describe('assignment and teams', () => {
       .fill(renamed);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('The changes to the team are saved.')).toBeVisible();
-    const count = () => page.getByRole('row').filter({ hasText: renamed }).getByRole('cell').nth(2);
+    const count = () => page.getByRole('row').filter({ hasText: renamed }).getByRole('cell').nth(1);
     await expect(count()).toHaveText('0');
 
     // Add the agent by ID.

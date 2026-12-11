@@ -115,3 +115,25 @@ export function listSla(
   }
   return null;
 }
+
+const UNIT = '(?:years?|months?|weeks?|days?|hours?|minutes?|seconds?)';
+const TWO_UNITS = new RegExp(`(\\d+ ${UNIT}) \\d+ ${UNIT}`);
+const PAUSED_LEFT = /^Paused, .* left$/;
+
+/** A short form of the timer text for a side panel (R23). It keeps one time unit. */
+export function shortTimerText(text: string): string {
+  return text.replace(TWO_UNITS, '$1');
+}
+
+/**
+ * The timer text of a table cell and a card (R13, R23). It keeps one time unit and it drops the
+ * time that is left of a paused timer. The full text is in the tooltip.
+ */
+export function listTimerText(text: string): string {
+  return PAUSED_LEFT.test(text) ? 'Paused' : shortTimerText(text);
+}
+
+/** The timer state with the short text, for a `TimerProgress` in a narrow place. */
+export function shortTimerState(state: TimerState | null): TimerState | null {
+  return state ? { ...state, text: shortTimerText(state.text) } : null;
+}

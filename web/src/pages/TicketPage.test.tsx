@@ -10,6 +10,7 @@ import {
   assignmentOf,
   customerOf,
   fakeApi,
+  setViewportWidth,
   jsonResponse,
   problemResponse,
   renderRoute,
@@ -201,7 +202,7 @@ describe('TicketPage', () => {
     expect(patches(requests)[0]?.body).toEqual({ priority: 'urgent' });
   });
 
-  it('shows the error below the badge for a failed status change and keeps the old value', async () => {
+  it('U6 shows the error below the badge for a failed status change and keeps the old value', async () => {
     setup({ patch: () => problemResponse(500, 'internal') });
     await loaded();
     await pick('Status: Open. Change status', 'Pending');
@@ -366,6 +367,29 @@ describe('TicketPage', () => {
     expect(screen.getAllByRole('status', { name: 'Loading the ticket' })).toHaveLength(1);
   });
 
+  // U29
+  it('U29 shows the triage card skeleton and the tab row skeleton at 375 px, and neither at 1280 px', () => {
+    const pending = () => fakeApi(() => new Promise<Response>(() => {})).api;
+    setViewportWidth(375);
+    const small = renderRoute(
+      <TicketPage />,
+      '/tickets/:ticketId',
+      `/tickets/${TICKET_ID}`,
+      pending(),
+    );
+    const root = screen.getByRole('status', { name: 'Loading the ticket' });
+    expect(root.querySelector('.mantine-Paper-root')).not.toBeNull();
+    expect(root.querySelector('[class*="tabsLine"]')).not.toBeNull();
+    small.unmount();
+    setViewportWidth(1280);
+    renderRoute(<TicketPage />, '/tickets/:ticketId', `/tickets/${TICKET_ID}`, pending());
+    expect(
+      screen
+        .getByRole('status', { name: 'Loading the ticket' })
+        .querySelector('[class*="tabsLine"]'),
+    ).toBeNull();
+  });
+
   // 47-U25
   it('47-U25 shows the breadcrumb "Tickets" and "Try again" for a 503, and the ticket after the click', async () => {
     let calls = 0;
@@ -441,6 +465,14 @@ describe('TicketPage', () => {
       `/customers/${CUSTOMER_ID}`,
     );
     expect(screen.getByText('carla@example.com')).toBeInTheDocument();
+  });
+
+  // R15
+  it('R15 the customer link is underlined, so it differs from the email line without color', async () => {
+    setup();
+    await loaded();
+    const link = await screen.findByRole('link', { name: 'Carla Customer' });
+    expect(link).toHaveAttribute('data-underline', 'always');
   });
 
   // 47-U31

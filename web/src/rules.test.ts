@@ -25,4 +25,16 @@ describe('source rules', () => {
       expect(matches).toEqual([]);
     },
   );
+
+  // R2: the deprecated icon constants of the kit
+  it.each(['ICON_XL', 'ICON_STROKE_SM', 'ICON_STROKE_LG'])(
+    'no file of web/src uses the deprecated constant %s',
+    (pattern) => {
+      const re = new RegExp(`\\b${pattern}\\b`);
+      const matches = files(SRC)
+        .filter((path) => re.test(readFileSync(path, 'utf8')))
+        .map((path) => relative(SRC, path));
+      expect(matches).toEqual([]);
+    },
+  );
 });

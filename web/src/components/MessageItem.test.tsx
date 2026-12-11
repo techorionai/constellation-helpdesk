@@ -91,23 +91,23 @@ describe('reply author', () => {
     expect(document.querySelector('.tabler-icon-robot')).not.toBeNull();
   });
 
-  it('a reply with no authorType shows a user label', () => {
+  it('U10 a reply with no authorType shows a user label', () => {
     show(reply({}));
     expect(screen.getByText('User 0190f0e0')).toBeInTheDocument();
   });
 
-  it('a reply of the current user shows the name of the user', () => {
+  it('U10 a reply of the current user shows the name of the user', () => {
     show(reply({ authorType: 'user', authorId: 'test-user' }));
     expect(screen.getByText('Test User')).toBeInTheDocument();
   });
 
-  it('a reply with no authorId shows the text "Unknown" and no ID', () => {
+  it('U10 a reply with no authorId shows the text "Unknown" and no ID', () => {
     show(reply({ authorType: 'user', authorId: undefined }));
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.queryByText(/User /)).toBeNull();
   });
 
-  it('an agent reply with no authorId shows the agent badge with no "for" part', () => {
+  it('U10 an agent reply with no authorId shows the agent badge with no "for" part', () => {
     show(reply({ authorType: 'agent', actId: AGENT, authorId: undefined }));
     expect(screen.getByText('Agent 0190f0e0')).toBeInTheDocument();
     expect(badges()).toEqual(['Agent']);
@@ -216,5 +216,39 @@ describe('role tags (UD27)', () => {
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(tags()).toEqual(['Staff']);
     expect(document.querySelector('.tabler-icon-check')).toBeNull();
+  });
+});
+
+describe('message header at 375 px (R17)', () => {
+  it('R17 the time and the delivery state are one nowrap unit, with no separator dot below sm', () => {
+    (window as unknown as { __viewportWidth?: number }).__viewportWidth = 375;
+    try {
+      renderApp(
+        <ul>
+          <MessageItem
+            message={messageOf({
+              kind: 'agent_reply',
+              authorType: 'user',
+              authorId: '0190f0e0-0000-7000-8000-00000000b001',
+              deliveryStatus: 'sent',
+            })}
+          />
+        </ul>,
+      );
+      const time = document.querySelector('time')!;
+      expect(time.closest('[class*="meta"]')).not.toBeNull();
+      expect(screen.queryByText('\u00b7')).toBeNull();
+    } finally {
+      (window as unknown as { __viewportWidth?: number }).__viewportWidth = undefined;
+    }
+  });
+
+  it('R17 the header has the separator dot from sm', () => {
+    renderApp(
+      <ul>
+        <MessageItem message={messageOf({})} />
+      </ul>,
+    );
+    expect(screen.getByText('\u00b7')).toBeInTheDocument();
   });
 });

@@ -112,6 +112,21 @@ describe('SupportFormPage', () => {
     expect(await screen.findByText(expected)).toBeInTheDocument();
   });
 
+  // R19
+  it('R19 the service error is a red Alert with an icon and a title, and the values stay', async () => {
+    const { api } = server(() => {
+      throw new TypeError('network');
+    });
+    renderApp(<SupportFormPage solver={solver()} />, { api });
+    await fill();
+    await send();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveClass('mantine-Alert-root');
+    expect(alert).toHaveTextContent('The service is not available. Try again later.');
+    expect(alert.querySelector('svg.tabler-icon-alert-circle')).not.toBeNull();
+    expect(screen.getByLabelText(/^Subject/)).not.toHaveValue('');
+  });
+
   // U7
   it('U7 a network error on the send gives the service text', async () => {
     const { api } = server(() => {

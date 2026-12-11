@@ -81,6 +81,7 @@ export function ListEmpty({
   );
 }
 
+/** The button that removes all filter values of a list. It shows only when a filter has a value. */
 export function ClearFilters({
   text = 'Clear filters',
   onClick,
@@ -99,11 +100,14 @@ export function ClearFilters({
   );
 }
 
+/** The line height in px of the body text. A skeleton box has this height. */
+const TEXT_LINE_HEIGHT = 20;
+
 /** A skeleton bar in a box with the line height of the real text, so the row keeps its height (UD21). */
 export function Bar({
   w,
   h = 10,
-  lh = 20,
+  lh = TEXT_LINE_HEIGHT,
   circle = false,
 }: {
   w: number | string;
@@ -122,8 +126,11 @@ export function Bar({
 export const skeletonRows = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `s${i}`, i }));
 
+/** The number of different widths that the skeleton bars of a column use. */
+const VARY_STEPS = 3;
+
 /** The width of a skeleton bar changes from row to row, so the skeleton does not look like a grid. */
-export const vary = (i: number, base: number, step = 12) => `${base - (i % 3) * step}%`;
+export const vary = (i: number, base: number, step = 12) => `${base - (i % VARY_STEPS) * step}%`;
 
 /** An email address that breaks only after the `@` sign when each part fits on the line (UD26). */
 export function EmailText({ email }: { email: string }) {

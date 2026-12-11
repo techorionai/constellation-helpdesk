@@ -82,6 +82,16 @@ async function openDrawer() {
 }
 
 describe('TeamsPage', () => {
+  // U29
+  it('U29 shows the real column header row while the teams load', () => {
+    setup();
+    const status = screen.getByRole('status', { name: 'Loading teams' });
+    const headers = within(status)
+      .getAllByRole('columnheader', { hidden: true })
+      .map((th) => th.textContent);
+    expect(headers).toEqual(expect.arrayContaining(['Name', 'Members']));
+  });
+
   // U11
   it('U11 shows the skeleton, then the table', async () => {
     setup();
@@ -416,6 +426,14 @@ describe('TeamsPage members and cards (plan 025)', () => {
     expect(within(table).getByText(`Agent ${OTHER_ID.slice(0, 8)}`)).toBeInTheDocument();
     expect(table.querySelector('.mantine-Badge-root')).toBeNull();
     expect(within(table).getByRole('button', { name: 'Remove Ada Agent' })).toBeInTheDocument();
+  });
+
+  it('U12 the members table has the table border and the row hover', async () => {
+    setup();
+    await userEvent.click(await openDrawerButton());
+    const table = await screen.findByRole('table', { name: 'Members of Support' });
+    expect(table).toHaveAttribute('data-highlight-on-hover', 'true');
+    expect(table.closest('.mantine-datatable')).toHaveClass('mantine-datatable-with-border');
   });
 
   it('U21 shows "Add me" only for a user that is not a member', async () => {

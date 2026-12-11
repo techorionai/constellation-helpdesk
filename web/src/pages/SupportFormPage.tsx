@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Skeleton,
@@ -10,8 +11,8 @@ import {
   ThemeIcon,
   Title,
 } from '@mantine/core';
-import { IconCircleCheck, IconSend } from '@tabler/icons-react';
-import { ICON_SM, ICON_STROKE } from '@techorionai/constellation-ui-kit';
+import { IconAlertCircle, IconCircleCheck, IconSend } from '@tabler/icons-react';
+import { ICON_MD, ICON_SM, ICON_STROKE } from '@techorionai/constellation-ui-kit';
 import { schemaResolver, useForm } from '@mantine/form';
 import { useMutation } from '@tanstack/react-query';
 import { useHelpdeskApi } from '../api/ApiContext';
@@ -322,9 +323,15 @@ export function SupportFormPage({ solver = runSolver }: { solver?: Solver }) {
             />
           </Box>
           {errors?.text ? (
-            <Text role="alert" c="red">
-              {errors.text}
-            </Text>
+            <Alert
+              color="red"
+              variant="light"
+              role="alert"
+              title={errors.text}
+              icon={<IconAlertCircle size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}
+            >
+              <Text size="sm">Your text is kept. Try again in a few minutes.</Text>
+            </Alert>
           ) : null}
           {sending ? <Text role="status">Checking your request.</Text> : null}
         </Stack>

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  axeCheck,
   fakeApi,
   jsonResponse,
   renderRoute,
@@ -34,14 +35,28 @@ function cssFilesOf(dir: string): string[] {
 describe('the visual pass of plan 026', () => {
   // U24
   it('U24 has no local surface patch in a CSS module', () => {
-    const forbidden =
-      /background(-color)?\s*:[^;]*(--mantine-color-dark-|--mantine-color-body|default-hover)/;
-    const files = cssFilesOf(SRC);
-    const bad = files
-      .filter((path) => forbidden.test(readFileSync(path, 'utf8')))
-      .map((path) => relative(SRC, path));
-    expect(files.length).toBeGreaterThan(0);
+    // R8: the `background` shorthand, `background-color`, and `background-image` with a surface
+    // token, and the dark palette in any other property.
+    const forbidden = [
+      /background(-color|-image)?\s*:[^;]*(--mantine-color-dark-|--mantine-color-body|default-hover)/,
+      /--mantine-color-dark-\d/,
+    ];
+    const entries = cssFilesOf(SRC).map((path) => [
+      relative(SRC, path),
+      readFileSync(path, 'utf8'),
+    ]);
+    const bad = entries
+      .filter(([, css]) => forbidden.some((re) => re.test(css!)))
+      .map(([path]) => path);
+    expect(entries.length).toBeGreaterThan(0);
     expect(bad).toEqual([]);
+  });
+
+  // R6
+  it('U15 the not found page has no axe violation in both schemes', async () => {
+    const { api } = fakeApi(() => jsonResponse({}));
+    renderRoute(<NotFound />, '/x', '/x', api);
+    expect(await axeCheck()).toHaveNoViolations();
   });
 
   // U21

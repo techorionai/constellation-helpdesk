@@ -4,6 +4,7 @@ import {
   FIRST_RESPONSE_STOPPED_TEXT,
   NO_SLA_TEXT,
   SLA_LABELS,
+  shortTimerState,
   ticketSla,
   type SlaPolicy,
   type TicketSla,
@@ -40,7 +41,10 @@ export function SlaPanel({
   return (
     <Stack gap="md">
       <Stack gap={4}>
-        <TimerProgress label={SLA_LABELS.first_response} state={view.firstResponse} />
+        <TimerProgress
+          label={SLA_LABELS.first_response}
+          state={shortTimerState(view.firstResponse)}
+        />
         {view.firstResponseStopped ? (
           <Text size="xs" c="dimmed">
             {FIRST_RESPONSE_STOPPED_TEXT}
@@ -48,7 +52,7 @@ export function SlaPanel({
         ) : null}
       </Stack>
       {hideResolution ? null : (
-        <TimerProgress label={SLA_LABELS.resolution} state={view.resolution} />
+        <TimerProgress label={SLA_LABELS.resolution} state={shortTimerState(view.resolution)} />
       )}
     </Stack>
   );

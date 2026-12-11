@@ -121,6 +121,14 @@ export function TicketListPage() {
   const now = useNow();
   const policies = useSlaPolicyList();
   const [drawer, setDrawer] = useState(false);
+  const { hasScope } = useAuth();
+  // The names of the team and the customer filter are in the sentence of the empty list (R21).
+  const teams = useTeams({ pageSize: 200 });
+  const customerFilter = useCustomer(customerId ?? '', {
+    enabled: customerId !== undefined && hasScope(SCOPE.customerRead),
+  });
+  const teamName = teams.data?.items.find((team) => team.id === teamId)?.name;
+  const customerName = customerFilter.data?.name;
 
   const query = useTickets({
     pageSize: paging.pageSize,
@@ -212,7 +220,7 @@ export function TicketListPage() {
       <ListEmpty
         icon={<IconFilterOff size={ICON_MD} stroke={ICON_STROKE} aria-hidden="true" />}
         title="No tickets match these filters"
-        text={noMatchText(filters)}
+        text={noMatchText(filters, { team: teamName, customer: customerName })}
         action={<ClearFilters onClick={clear} />}
       />
     ) : (
@@ -334,19 +342,37 @@ export function TicketListPage() {
 }
 
 /** The sentence of the empty list with filters. It names the filter values. */
-function noMatchText(filters: Filters): string {
+function noMatchText(
+  filters: Filters,
+  names: { team: string | undefined; customer: string | undefined } = {
+    team: undefined,
+    customer: undefined,
+  },
+): string {
   const parts: string[] = [];
   if (filters.status) parts.push(`has the status ${statusLabel(filters.status)}`);
   if (filters.priority) parts.push(`has the priority ${priorityLabel(filters.priority)}`);
   if (filters.assigneeId) {
     parts.push(filters.assigneeId === 'me' ? 'is assigned to you' : 'has no assignee');
   }
-  if (filters.teamId) parts.push('is in the chosen team');
+  if (filters.teamId) {
+    parts.push(names.team ? `is in the ${names.team} team` : 'is in the chosen team');
+  }
   if (filters.slaBreached !== undefined) {
     parts.push(filters.slaBreached ? 'has a breached SLA' : 'has no breached SLA');
   }
-  if (filters.customerId) parts.push('is for the chosen customer');
-  return `No ticket ${parts.join(', ')}. Change or clear the filters.`;
+  if (filters.customerId) {
+    parts.push(names.customer ? `is for ${names.customer}` : 'is for the chosen customer');
+  }
+  // The last part follows "and" (R21).
+  const last = parts.pop();
+  const list =
+    parts.length === 0
+      ? (last ?? '')
+      : parts.length === 1
+        ? `${parts[0]} and ${last}`
+        : `${parts.join(', ')}, and ${last}`;
+  return `No ticket ${list}. Change or clear the filters.`;
 }
 
 function Assignee({ assignment }: { assignment: Ticket['assignment'] }) {
@@ -546,6 +572,9 @@ function TicketFilterInputs({ filters, list }: { filters: Filters; list: ListPar
     <Select
       label={label}
       styles={COMPACT_LABEL}
+      // A long value ends with an ellipsis. The full value is in the title (R22).
+      classNames={{ input: classes.ellipsisInput ?? '' }}
+      title={props.data.find((option) => option.value === props.value)?.label ?? ''}
       placeholder="Any"
       clearable
       clearSectionMode="clear"

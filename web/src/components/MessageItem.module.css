@@ -27,3 +27,8 @@
   background: var(--mantine-color-violet-light);
   color: var(--mantine-color-violet-light-color);
 }
+
+/* The time and the delivery state of a message: one unit that does not wrap (R17). */
+.meta {
+  white-space: nowrap;
+}

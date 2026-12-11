@@ -5,7 +5,7 @@ import { Spotlight } from '@mantine/spotlight';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { IconPlus, IconSearch, IconTicket, IconUser } from '@tabler/icons-react';
-import { ICON_SM, ICON_STROKE_SM, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
+import { ICON_SM, ICON_STROKE, useAuth, type Problem } from '@techorionai/constellation-ui-kit';
 import { useHelpdeskApi } from '../api/ApiContext';
 import { customerLookupQuery, customerQuery } from '../api/customers';
 import { ticketQuery } from '../api/tickets';
@@ -41,7 +41,7 @@ interface SpotlightItem {
 }
 
 const icon = (Icon: typeof IconPlus) => (
-  <Icon size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />
+  <Icon size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />
 );
 
 /**
@@ -111,7 +111,7 @@ export function AppSpotlight() {
       <Spotlight.Search
         placeholder="Search"
         aria-label="Search"
-        leftSection={<IconSearch size={ICON_SM} stroke={ICON_STROKE_SM} aria-hidden="true" />}
+        leftSection={<IconSearch size={ICON_SM} stroke={ICON_STROKE} aria-hidden="true" />}
       />
       <Spotlight.ActionsList>
         {shown.map((action) => (

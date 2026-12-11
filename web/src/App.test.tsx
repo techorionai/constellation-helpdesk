@@ -166,7 +166,7 @@ describe('AuthedApp', () => {
     expect(document.querySelectorAll('[aria-label="Page load progress"]')).toHaveLength(1);
   });
 
-  it('marks the link of the current page as active', async () => {
+  it('U2 marks the link of the current page as active', async () => {
     renderAuthed('/customers');
     const link = await screen.findByRole('link', { name: 'Customers' });
     expect(link).toHaveAttribute('data-active');

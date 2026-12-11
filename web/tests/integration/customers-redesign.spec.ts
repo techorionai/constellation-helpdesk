@@ -121,7 +121,9 @@ test.describe('customers, teams, SLA, and web form redesign', () => {
   });
 
   // 48-E6
-  test('E6 shows cards on the customer list and the teams list at 375 px', async ({ page }) => {
+  test('E6 shows cards on the customer list and a table on the teams page at 375 px', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await login(page, USERS.agent!, '/customers');
     await expect(page.locator('ul[aria-label="Customers"]')).toBeVisible();
@@ -130,8 +132,9 @@ test.describe('customers, teams, SLA, and web form redesign', () => {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
     await page.goto(`${ORIGIN}/teams`);
-    await expect(page.locator('ul[aria-label="Teams"]')).toBeVisible();
-    await expect(page.getByRole('table', { name: 'Teams' })).toBeHidden();
+    // The teams page shows a table at all widths (UD12). The "Changed" column is hidden.
+    await expect(page.getByRole('table', { name: 'Teams' })).toBeVisible();
+    await expect(page.locator('ul[aria-label="Teams"]')).toHaveCount(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

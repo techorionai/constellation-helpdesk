@@ -21,6 +21,7 @@ import {
   type Recorded,
 } from '../test/render';
 import type { AuthUser } from '@techorionai/constellation-ui-kit';
+import { SCOPE } from '../lib/scopes';
 import { statusColor } from '../lib/status';
 import { TicketListPage } from './TicketListPage';
 
@@ -60,7 +61,7 @@ const tableOf = () => screen.findByRole('table', { name: 'Tickets' });
 const findLink = async (n: number) => within(await tableOf()).findByRole('link', { name: link(n) });
 
 describe('TicketListPage', () => {
-  it('shows the rows with links and a Next page button that sends the page token', async () => {
+  it('U5 shows the rows with links and a Next page button that sends the page token', async () => {
     const requests = setup('/tickets');
     expect(await findLink(1)).toBeInTheDocument();
     expect(await findLink(2)).toHaveAttribute('href', `/tickets/${ticketOf(2).id}`);
@@ -104,7 +105,7 @@ describe('TicketListPage', () => {
     expect(requests.at(-1)?.url.searchParams.has('pageToken')).toBe(false);
   });
 
-  it('a page size change goes to page 1 and keeps the filters', async () => {
+  it('U5 a page size change goes to page 1 and keeps the filters', async () => {
     const requests = setup('/tickets?status=open&pageToken=tok-2&page=2');
     await findLink(3);
     await userEvent.click(screen.getByRole('combobox', { name: 'Rows per page' }));
@@ -375,7 +376,7 @@ describe('TicketListPage SLA', () => {
     expect(where()).toHaveTextContent('slaBreached=false');
   });
 
-  it('reads the filter from the URL and shows the SLA badge', async () => {
+  it('U16 reads the filter from the URL and shows the SLA badge', async () => {
     const requests = setup('/tickets?slaBreached=true', () =>
       jsonResponse({
         items: [
@@ -528,6 +529,65 @@ describe('TicketListPage cards, SLA, and pager (plan 024)', () => {
     );
     await waitFor(() => expect(where()).not.toHaveTextContent('customerId'));
     expect(where()).toHaveTextContent('priority=high');
+  });
+
+  // U25
+  it('U25 shows "Filters (1)" below sm with a customer filter, and the pill below the button', async () => {
+    setViewportWidth(375);
+    setup(`/tickets?customerId=${CUSTOMER_ID}`);
+    await findLink(1);
+    expect(screen.getByRole('button', { name: 'Filters (1)', hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear', hidden: true })).toBeInTheDocument();
+  });
+
+  // U25
+  it('U25 shows "One customer" in the pill without the customer read scope', async () => {
+    setup(`/tickets?customerId=${CUSTOMER_ID}`, undefined, [SCOPE.ticketRead]);
+    await findLink(1);
+    expect((await screen.findAllByText('One customer')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Carla Customer')).toBeNull();
+  });
+
+  // R21
+  it('R21 the sentence of an empty filtered list names the team and the customer, and ends with "and"', async () => {
+    setup(`/tickets?status=pending&teamId=${TEAMS[1]!.id}&customerId=${CUSTOMER_ID}`, () =>
+      jsonResponse({ items: [] }),
+    );
+    expect(
+      await screen.findByText(
+        'No ticket has the status Pending, is in the Billing team, and is for Carla Customer. Change or clear the filters.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  // R21
+  it('R21 the sentence of two filter parts joins them with "and" and no comma', async () => {
+    setup('/tickets?status=closed&priority=low', () => jsonResponse({ items: [] }));
+    expect(
+      await screen.findByText(
+        'No ticket has the status Closed and has the priority Low. Change or clear the filters.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  // R22
+  it('R22 a filter value has the full text in the title for the ellipsis', async () => {
+    setup(`/tickets?teamId=${TEAMS[1]!.id}`);
+    await findLink(1);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Team' })).toHaveValue('Billing'),
+    );
+    expect(screen.getByRole('combobox', { name: 'Team' })).toHaveAttribute('title', 'Billing');
+  });
+
+  // U29
+  it('U29 the ticket list shows the real column header row while it loads', () => {
+    setup('/tickets', () => new Promise<Response>(() => {}));
+    const status = screen.getByRole('status', { name: 'Loading tickets' });
+    const headers = within(status)
+      .getAllByRole('columnheader', { hidden: true })
+      .map((th) => th.textContent);
+    expect(headers).toEqual(['Ticket', 'Status', 'Priority', 'Assignee', 'SLA']);
   });
 
   // U26

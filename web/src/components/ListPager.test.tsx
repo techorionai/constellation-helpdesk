@@ -62,7 +62,7 @@ describe('ListPager', () => {
     noButtonIsDisabled();
   });
 
-  it('shows no range text with a page token and no page number (D4)', () => {
+  it('U5 shows no range text with a page token and no page number (D4)', () => {
     renderApp(<Pager token="t3" />, { path: '/?pageToken=t2' });
     expect(screen.queryByText(/ to /)).toBeNull();
   });
@@ -78,7 +78,7 @@ describe('ListPager', () => {
     expect(screen.getByTestId('search')).toHaveTextContent('?pageToken=t2&page=2');
   });
 
-  it('goes to the next page with the token when the page is loaded', async () => {
+  it('U5 goes to the next page with the token when the page is loaded', async () => {
     renderApp(<Pager token="t3" />, { path: '/?pageToken=t2&page=2' });
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getByTestId('search')).toHaveTextContent('?pageToken=t3&page=3');
