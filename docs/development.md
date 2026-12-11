@@ -49,7 +49,7 @@ Do not change the copies by hand. A change goes into `constellation-contracts` f
 
 ## Dockerfile
 
-The UI stage (`ui`) uses `node:26-alpine`. It runs `npm ci` and `npm run build` in `web/`. The build stage uses `golang:1.27.4-alpine`, copies the UI build, and builds with `-tags webui`. The final stage uses `gcr.io/distroless/static-debian12:nonroot`. Both images are pinned by digest. The entry point is `/helpdesk`. The container exposes the ports 8080 and 9090. The image workflow builds the image on each pull request and pushes it on a version tag.
+The UI stage (`ui`) uses `node:26-alpine`. It runs `npm ci` and `npm run build` in `web/`. The build stage uses `golang:1.27.5-alpine`, copies the UI build, and builds with `-tags webui`. The final stage uses `gcr.io/distroless/static-debian12:nonroot`. Both images are pinned by digest. The entry point is `/helpdesk`. The container exposes the ports 8080 and 9090. The image workflow builds the image on each pull request and pushes it on a version tag.
 
 ## The fixtures of the tests
 
